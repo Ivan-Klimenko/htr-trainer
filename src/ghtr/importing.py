@@ -28,6 +28,7 @@ from .roots import check_input, existing_run, records_home, run_folder
 OLD_CUT_FIELDS = ("for_cut_at", "box", "corners", "corners_before", "a_rect", "page", "frame", "status", "note")
 DUPLICATE = "the same save twice in the old ledger"
 WAIT_MAP = "not in the old catalogue's line map: waits for the page map (c2)"
+WAIT_BOX = "the old line map names a box, not a line: waits for the page map (c2)"
 TEST_CARDS = ("test", "teacher test")
 LABEL_CARRIED = "the owner's desk answer on this line carries the same text"
 LABEL_NOT_SHOWN = "typed by a person, origin not shown as the owner's (on the owner's list to confirm)"
@@ -142,7 +143,10 @@ def keyed_by_line_map(row, stem, entry, collection, line_map, roles):
     if not found or stem not in line_map:
         return "WAIT", WAIT_MAP, None
     doc = found.group("doc")
-    page, line = line_map[stem].split("|")
+    parts = line_map[stem].split("|")
+    if len(parts) != 2:
+        return "WAIT", WAIT_BOX, None
+    page, line = parts
     card = "cutfix" if collection == "cuts" else "testread" if roles.get(doc) in TEST_CARDS else "read"
     return collection, f"{card}/{doc}/{page}/{line}", fields_of(row, collection)
 

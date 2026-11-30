@@ -268,7 +268,8 @@ stem = '^ln1__(?P<doc>[a-z0-9]+)__'
 def _line_setup(setup, rows):
     folder = setup["data_root"] / "import"
     _register(setup, rows, LINE_TABLE)
-    line_map = {"ln1__a1__a1__p01__l01": "aaaa000000000001|l1", "ln1__t1__t1__p01__l02": "bbbb000000000002|l2"}
+    line_map = {"ln1__a1__a1__p01__l01": "aaaa000000000001|l1", "ln1__t1__t1__p01__l02": "bbbb000000000002|l2",
+                "ln1__a1__a1__p01__l03": "aaaa000000000001|box|1,2,3,4"}
     roles = {"a1": "training", "t1": "test"}
     extra = []
     for name, data in (("line_map", line_map), ("roles", roles)):
@@ -322,3 +323,13 @@ def test_exclusions_become_exclude_flags_and_a_family_may_fix_a_part(setup):
     flags = {e["key"]: e["fields"] for e in export["collections"]["flags"]}
     assert flags["read/d1/p01/l02"]["flag"] == "exclude" and flags["read/d1/p01/l02"]["reason"] == "made-up: printed"
     assert [e["key"] for e in export["collections"]["taps"]] == ["oldcard/convention/answer"]
+
+
+def test_a_box_in_the_line_map_waits(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    _line_setup(setup, _rows(extra=[("answer", "answer:ln1__a1__a1__p01__l03", "2026-01-06T09:00:00Z",
+                                     {"text": "made-up w"})]))
+    acc = importing.dry_run(_cfg(setup), "box", NOW)
+    assert acc["waiting"] == {importing.WAIT_BOX: 1} and acc["unexplained"] == 0
