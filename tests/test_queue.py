@@ -310,3 +310,55 @@ def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
     queue.work_once(cfg, gpu)
     assert out.read_text(encoding="utf-8") == seen
     assert _record(sample_setup, "done", "dev")["device"] == seen
+
+
+# --- The last two races (htr-e8; built with link 8b) ----------------------------------------------------------------
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (with link 8b)")
+
+
+@NOT_BUILT
+def test_fresh_claim_without_worker_is_not_dead(sample_setup):
+    """queue: Every GPU job goes through one queue"""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    record = {**_job("fresh", [_step("train", "pass")]), "added_at": "2026-01-01T00:00:00+00:00", "frozen": {},
+              "steps_run": []}
+    queue.save(cfg, "running", record)
+    assert queue.status(cfg)["running"] == ["fresh"]                    # just claimed: no worker identity yet
+    path = _home(sample_setup) / "running" / "fresh.json"
+    old = time.time() - queue.CLAIM_GRACE_SECONDS - 1
+    os.utime(path, (old, old))
+    assert queue.status(cfg)["failed"] == ["fresh"]
+    assert _record(sample_setup, "failed", "fresh")["reason"] == "the worker died during step None"
+
+
+@NOT_BUILT
+def test_stop_ends_the_steps_children_too(sample_setup, tmp_path):
+    """queue: Only own processes are stopped"""
+    import signal
+    import subprocess
+
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    child_pid = tmp_path / "child.pid"
+    code = ("import subprocess, sys, time; "
+            f"c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            f"open({str(child_pid)!r}, 'w').write(str(c.pid)); time.sleep(60)")
+    queue.add(cfg, _job("family", [_step("parent", code)]))
+    worker = threading.Thread(target=queue.work_once, args=(cfg, "cpu"))
+    worker.start()
+    for _ in range(200):
+        if child_pid.exists() and child_pid.read_text():
+            break
+        time.sleep(0.05)
+    queue.stop(cfg, "family")
+    worker.join(timeout=15)
+    pid = int(child_pid.read_text())
+    time.sleep(0.2)
+    alive = subprocess.run(["ps", "-o", "pid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert alive == ""
