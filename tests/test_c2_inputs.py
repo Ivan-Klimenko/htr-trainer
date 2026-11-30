@@ -177,3 +177,20 @@ def test_desk_stamp_refuses(sample_setup, tmp_path, capsys, case):
             "no reader": "the read names no reader"}[case]
     assert want in capsys.readouterr().out
     assert not (sample_setup["data_root"] / "desk_stamp" / "s.json").exists()
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the stamp folder made on first use (0.2.8)")
+def test_desk_stamp_makes_its_folder_the_first_time(sample_setup, tmp_path):
+    """ledger: Builds start from a fresh desk
+
+    On a new machine the desk_stamp input folder does not exist yet: the first stamp makes it (seen on the server,
+    2026-12-01, where the command stopped on a missing folder)."""
+    from ghtr.cli import main
+
+    shutil.rmtree(sample_setup["data_root"] / "desk_stamp")
+    read_at = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"read_at": read_at, "read_by": "a made-up reader", "desk": "a made-up desk",
+                                "newest": {"answers": "2026-01-07T09:10:00Z"}}), encoding="utf-8")
+    assert main(["desk", "stamp", str(live), "--name", "first", "--config", str(sample_setup["config"])]) == 0
+    assert (sample_setup["data_root"] / "desk_stamp" / "first.json").is_file()
