@@ -425,9 +425,10 @@ def test_owner_exclusion_wins_over_every_flag(sample_setup, home):
 
 
 
-def test_old_letter_in_a_modern_test_line_needs_a_check(sample_setup, home):
+@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+def test_one_old_letter_in_a_modern_test_line_raises_no_mark(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
-    _add_save(sample_setup, home, "answers", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", text="ჴელი",
+    _add_save(sample_setup, home, "answers", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", text="ჴელი და სახლი",
               cut=cut_id(layout_box("l01")))
     t = _line(_build(sample_setup, home), "docT", "p1", "l01")
-    assert (t["state"], t["reason"]) == ("needs a check", "old letter ჴ in a modern-set line.")
+    assert t["state"] == "in test"                                   # like a German word: no mark, nothing left out

@@ -2,11 +2,13 @@
 best is announced at once; Judge by the wider interval only; Every read-out says what it rests on; Per-line breakdown
 with every verdict; The number itself; Mtavruli and the old letters fold; The bootstrap's settings are printed.
 
-`scoring.line_errors(reference, reading)` -> {bucket: (errors, characters)} for the buckets Georgian, Latin, Cyrillic,
-after the Georgian view of both texts: NFC; punctuation (Unicode P*) removed, ⁇ kept (it is doubt, not punctuation);
+`scoring.line_errors(reference, reading)` -> {bucket: (errors, characters)} for the buckets of `scoring.buckets()`
+(Georgian, then each out-of-scope group of the scope table), after the Georgian view of both texts: NFC; punctuation (Unicode P*) removed, ⁇ kept (it is doubt, not punctuation);
 digits and everything in S* (№, +, =, currency signs) scored as Georgian-document content; "№", "N", "No" before a
-number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli folds to Mkhedruli (Q17);
-the five old letters ჱ ჲ ჳ ჴ ჵ are scored as themselves (owner 2026-11-30: no fold); spaces by rules a–e (a: trimmed
+number are one sign "№"; Mtavruli folds to Mkhedruli (Q17); every
+character out of scope (the script module's scope table: Latin, Cyrillic, old Georgian - ჱ ჲ ჳ ჴ ჵ ჶ ჷ ჸ and the other
+archaic letters, Asomtavruli, Nuskhuri - and other letters) is scored in its group's bucket, never folded and never in
+the Georgian number (owner 2026-11-30); spaces by rules a–e (a: trimmed
 and collapsed; b: a missing or extra word break is one error; c: a space
 next to a digit or № costs nothing and is not counted; d: a space next to ⁇ likewise; e: a space between two letters of
 one foreign phrase belongs to that foreign bucket). A ⁇ in the reference matches any reading there at no cost and is
@@ -20,6 +22,9 @@ import json
 import pytest
 
 
+NOT_BUILT_SCOPE = pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+
+
 def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
     return {"id": line, "label": line, "doc": doc, "set": set_name, "text": text, "read": read}
 
@@ -27,42 +32,72 @@ def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
 # --- The Georgian view, one planted row per rule (and where it must not apply) --------------------------------------
 
 TABLE = [
-    # reference, reading, Georgian (errors, chars), Latin (errors, chars), Cyrillic (errors, chars), why
-    ("გამარჯობა, მეგობარო!", "გამარჯობა მეგობარო", (0, 18), (0, 0), (0, 0), "punctuation is not scored"),
-    ("1892 წელი", "1893 წელი", (1, 8), (0, 0), (0, 0), "digits count; the space beside 1892 is not counted (c)"),
-    ("N 5 სახლი", "№5 სახლი", (0, 7), (0, 0), (0, 0), "N before a number is №, no Latin error"),
-    ("No 7 წერილი", "№ 7 წერილი", (0, 8), (0, 0), (0, 0), "No before a number is №"),
-    ("№ 5 სახლი", "N 5 სახლი", (0, 7), (0, 0), (0, 0), "a Latin N read for № costs nothing"),
-    ("ჶერი", "ფერი", (0, 4), (0, 0), (0, 0), "ჶ is ფ"),
-    ("ჷ", "ე", (1, 1), (0, 0), (0, 0), "ჷ stays itself"),
-    ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", (0, 9), (0, 0), (0, 0), "Mtavruli folds (Q17)"),
-    ("ჴელი", "ხელი", (1, 4), (0, 0), (0, 0), "an old letter is scored as itself (owner 2026-11-30)"),
-    ("  ორი   სამი ", "ორი სამი", (0, 8), (0, 0), (0, 0), "a: trimmed and collapsed"),
-    ("ორისამი", "ორი სამი", (1, 7), (0, 0), (0, 0), "a does not apply: an extra break inside a word"),
-    ("ორი სამი", "ორისამი", (1, 8), (0, 0), (0, 0), "b: a missing word break is one error"),
-    ("1892 წ", "1892წ", (0, 5), (0, 0), (0, 0), "b does not apply beside a digit (c does)"),
-    ("20 ივლისი", "20ივლისი", (0, 8), (0, 0), (0, 0), "c: a space beside a digit costs nothing"),
-    ("ა ბ", "აბ", (1, 3), (0, 0), (0, 0), "c does not apply between letters"),
-    ("სახლი ⁇ კარი", "სახლი კარი", (0, 9), (0, 0), (0, 0), "d: spaces beside ⁇ cost nothing"),
-    ("სახლი ⁇ კარი", "სახლი xyz კარი", (0, 9), (0, 0), (0, 0), "⁇ matches any reading there, foreign letters too"),
-    ("სახლი კარი ⁇", "სახლიკარი", (1, 10), (0, 0), (0, 0), "d does not apply to a space not beside ⁇"),
-    ("ქუჩა Golovin street", "ქუჩა Golovinstreet", (0, 5), (1, 14), (0, 0), "e: a space inside a foreign phrase is foreign"),
-    ("ქუჩა Golovin", "ქუჩაGolovin", (1, 5), (0, 7), (0, 0), "e does not apply between Georgian and Latin"),
-    ("ქუჩა Golovin", "ქუჩა Golovan", (0, 5), (1, 7), (0, 0), "a foreign word is scored in its own bucket"),
-    ("ა⁇ბ", "აXYZბ", (0, 2), (0, 0), (0, 0), "⁇ in the reference costs nothing"),
-    ("აბგ", "", (3, 3), (0, 0), (0, 0), "an empty reading costs every character"),
-    ("ქუჩა Головинская", "ქუჩა Головинский", (0, 5), (0, 0), (2, 11), "a Cyrillic word is scored in its own bucket"),
-    ("Привет мир", "Приветмир", (0, 0), (0, 0), (1, 10), "a space inside a Cyrillic phrase is Cyrillic"),
+    # reference, reading, {bucket: (errors, chars)} (a bucket not named: (0, 0)), why
+    ('გამარჯობა, მეგობარო!', 'გამარჯობა მეგობარო', {'Georgian': (0, 18)},
+     'punctuation is not scored'),
+    ('1892 წელი', '1893 წელი', {'Georgian': (1, 8)},
+     'digits count; the space beside 1892 is not counted (c)'),
+    ('N 5 სახლი', '№5 სახლი', {'Georgian': (0, 7)},
+     'N before a number is №, no Latin error'),
+    ('No 7 წერილი', '№ 7 წერილი', {'Georgian': (0, 8)},
+     'No before a number is №'),
+    ('№ 5 სახლი', 'N 5 სახლი', {'Georgian': (0, 7)},
+     'a Latin N read for № costs nothing'),
+    ('ჶერი', 'ფერი', {'Georgian': (0, 3), 'old Georgian': (1, 1)},
+     'ჶ is old Georgian, not ფ (owner 2026-11-30)'),
+    ('ჷ', 'ე', {'Georgian': (0, 0), 'old Georgian': (1, 1)},
+     'ჷ is old Georgian (owner 2026-11-30)'),
+    ('ᲒᲐᲛᲐᲠᲯᲝᲑᲐ', 'გამარჯობა', {'Georgian': (0, 9)},
+     'Mtavruli folds (Q17)'),
+    ('ჴელი', 'ხელი', {'Georgian': (0, 3), 'old Georgian': (1, 1)},
+     'an old letter is scored in the old-Georgian bucket'),
+    ('  ორი   სამი ', 'ორი სამი', {'Georgian': (0, 8)},
+     'a: trimmed and collapsed'),
+    ('ორისამი', 'ორი სამი', {'Georgian': (1, 7)},
+     'a does not apply: an extra break inside a word'),
+    ('ორი სამი', 'ორისამი', {'Georgian': (1, 8)},
+     'b: a missing word break is one error'),
+    ('1892 წ', '1892წ', {'Georgian': (0, 5)},
+     'b does not apply beside a digit (c does)'),
+    ('20 ივლისი', '20ივლისი', {'Georgian': (0, 8)},
+     'c: a space beside a digit costs nothing'),
+    ('ა ბ', 'აბ', {'Georgian': (1, 3)},
+     'c does not apply between letters'),
+    ('სახლი ⁇ კარი', 'სახლი კარი', {'Georgian': (0, 9)},
+     'd: spaces beside ⁇ cost nothing'),
+    ('სახლი ⁇ კარი', 'სახლი xyz კარი', {'Georgian': (0, 9)},
+     '⁇ matches any reading there, foreign letters too'),
+    ('სახლი კარი ⁇', 'სახლიკარი', {'Georgian': (1, 10)},
+     'd does not apply to a space not beside ⁇'),
+    ('ქუჩა Golovin street', 'ქუჩა Golovinstreet', {'Georgian': (0, 5), 'Latin': (1, 14)},
+     'e: a space inside a foreign phrase is foreign'),
+    ('ქუჩა Golovin', 'ქუჩაGolovin', {'Georgian': (1, 5), 'Latin': (0, 7)},
+     'e does not apply between Georgian and Latin'),
+    ('ქუჩა Golovin', 'ქუჩა Golovan', {'Georgian': (0, 5), 'Latin': (1, 7)},
+     'a foreign word is scored in its own bucket'),
+    ('ა⁇ბ', 'აXYZბ', {'Georgian': (0, 2)},
+     '⁇ in the reference costs nothing'),
+    ('აბგ', '', {'Georgian': (3, 3)},
+     'an empty reading costs every character'),
+    ('ქუჩა Головинская', 'ქუჩა Головинский', {'Georgian': (0, 5), 'Cyrillic': (2, 11)},
+     'a Cyrillic word is scored in its own bucket'),
+    ('Привет мир', 'Приветмир', {'Georgian': (0, 0), 'Cyrillic': (1, 10)},
+     'a space inside a Cyrillic phrase is Cyrillic'),
+    ('ქუჩა Ωmega', 'ქუჩა Omega', {'Georgian': (0, 5), 'Latin': (0, 4), 'other': (1, 1)},
+     'a letter of no named group is other'),
+    ('ⴀⴁ ⴂ', 'ⴀⴁⴂ', {'Georgian': (0, 0), 'old Georgian': (1, 4)},
+     'a space inside an old-Georgian phrase is old Georgian'),
 ]
 
 
-@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", TABLE, ids=[r[5] for r in TABLE])
-def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
+@NOT_BUILT_SCOPE
+@pytest.mark.parametrize("reference, reading, expected, why", TABLE, ids=[r[3] for r in TABLE])
+def test_scoring_table(reference, reading, expected, why):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
 
     got = scoring.line_errors(reference, reading)
-    assert (got["Georgian"], got["Latin"], got["Cyrillic"]) == (georgian, latin, cyrillic), why
+    assert {b: got[b] for b in scoring.buckets()} == {b: expected.get(b, (0, 0)) for b in scoring.buckets()}, why
 
 
 def test_fold_rule():
@@ -72,6 +107,7 @@ def test_fold_rule():
     assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ჳ ჲ ჱ ჵ ჴ"
 
 
+@NOT_BUILT_SCOPE
 def test_known_numbers_are_the_table(sample_setup):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -322,13 +358,25 @@ def test_readout_shows_fold_and_absorption(two_reads):
 # --- Review notes of link 10 (htr-e8) -------------------------------------------------------------------------------
 
 
-def test_known_table_has_cyrillic_counts():
+@NOT_BUILT_SCOPE
+def test_known_table_has_every_group():
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
 
     table = scoring.known_table()
-    assert all("cyrillic" in row for row in table)
-    assert sum(1 for row in table if row["cyrillic"][0] or row["cyrillic"][1]) >= 2
+    for group in scoring.buckets():
+        assert any(row["buckets"].get(group, (0, 0)) != [0, 0] for row in table), group
+
+
+@NOT_BUILT_SCOPE
+def test_adding_a_group_to_scope_is_one_table_change(monkeypatch):
+    """scoring: One scorer, the Georgian view"""
+    from ghtr import scoring, script
+
+    assert scoring.line_errors("ჶერი", "ფერი")["old Georgian"] == (1, 1)
+    monkeypatch.setitem(script.SCOPE, "in_scope", script.SCOPE["in_scope"] + ["old Georgian"])
+    got = scoring.line_errors("ჶერი", "ფერი")
+    assert got["Georgian"] == (1, 4) and "old Georgian" not in scoring.buckets()
 
 
 def test_interval_refuses_runs_of_different_lines():

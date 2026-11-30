@@ -7,6 +7,8 @@ Latin; digits and punctuation alone are "none"; ⁇ is not a letter.
 """
 import pytest
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+
 
 TABLE = [
     ("გამარჯობა ჩემო მეგობარო", "Georgian"),
@@ -21,7 +23,9 @@ TABLE = [
     ("⁇ ⁇", "none"),
     ("", "none"),
     ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "Georgian"),                       # Mtavruli capitals are Georgian
-    ("ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "Georgian"),                       # Nuskhuri is Georgian
+    pytest.param("ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "old Georgian", marks=NOT_BUILT),   # Nuskhuri: out of scope (owner 2026-11-30)
+    pytest.param("ჱ ჲ ჳ ჴ ჵ ჶ ჷ ჸ", "old Georgian", marks=NOT_BUILT),
+    ("გამარჯობა ჴ", "Georgian"),                    # one old letter in a modern line: still Georgian
 ]
 
 
@@ -53,3 +57,22 @@ def test_language_edges(text, script):
 
     assert SHARE == 0.9
     assert script_of(text) == script
+
+
+
+@NOT_BUILT
+def test_every_georgian_code_point_has_a_group():
+    """document-tags: One language function"""
+    import unicodedata
+
+    from ghtr.script import SCOPE, group_of
+
+    groups = set(SCOPE["groups"]) | {None}
+    for block in ((0x10A0, 0x10FF), (0x1C90, 0x1CBF), (0x2D00, 0x2D2F)):
+        for code in range(block[0], block[1] + 1):
+            ch = chr(code)
+            got = group_of(ch)
+            assert got in groups, (hex(code), got)
+            if unicodedata.category(ch).startswith("L"):
+                assert got is not None, hex(code)                     # every letter belongs to a named group
+    assert [ch for ch in map(chr, range(0x10D0, 0x10F1)) if group_of(ch) == "Georgian"] == list("აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ")

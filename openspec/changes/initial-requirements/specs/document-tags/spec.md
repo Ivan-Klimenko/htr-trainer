@@ -7,6 +7,10 @@ One function SHALL decide a text's script (Georgian, Cyrillic, Latin, mixed, non
 - **Mark:** **FIXED** (old: two taggers, and Roman numerals counted as Latin).
 - **Test:** `test_language_table`.
 
+#### Scenario: The scope table
+- **WHEN** a character is classified
+- **THEN** one table in the script module says: in scope (the 33 modern Mkhedruli letters, digits, symbols, space; Mtavruli folded first) or a named out-of-scope group (Latin, Cyrillic, old Georgian, other); every code point of the Georgian blocks has its place; a line is Georgian at 90 % in-scope letters, else its main group's own set, kept
+
 #### Scenario: Roman numerals and number signs
 - **WHEN** a line has "VIII" or "N 5" / "№ 5"
 - **THEN** it is Georgian-document content; digits alone are "none"

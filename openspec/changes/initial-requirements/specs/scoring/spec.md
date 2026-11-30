@@ -9,7 +9,7 @@
 
 #### Scenario: The table's rules
 - **WHEN** a line is scored
-- **THEN** punctuation is not scored (owner 2026-11-30, Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; Mtavruli folds (owner 2026-11-30, Q17) and the old letters are themselves; spaces follow rules a–e (owner 2026-11-30, Q1): a. trim and collapse whitespace; b. a missing or extra word break is one error; c. a space next to a digit or № is not scored; d. a space next to ⁇ is free; e. a space inside a foreign phrase is foreign
+- **THEN** punctuation is not scored (owner 2026-11-30, Q11); digits and symbols count; "№", "N", "No" before a number are one sign; Mtavruli folds (owner 2026-11-30, Q17); out-of-scope characters go to their group's bucket (owner 2026-11-30); spaces follow rules a–e (owner 2026-11-30, Q1): a. trim and collapse whitespace; b. a missing or extra word break is one error; c. a space next to a digit or № is not scored; d. a space next to ⁇ is free; e. a space inside a foreign phrase is foreign
 
 #### Scenario: A line with a Latin "N" before a number
 - **WHEN** it is scored
@@ -98,15 +98,15 @@ The Georgian score SHALL be 1 − (edit errors summed over all headline lines) �
 - **THEN** it adds 20 errors
 
 ### Requirement: Mtavruli and the old letters fold
-Mtavruli capitals SHALL fold to their Mkhedruli forms before scoring; the five old letters SHALL be scored as themselves.
+Mtavruli capitals SHALL fold to their Mkhedruli forms before scoring; every character out of scope SHALL be scored in its group's bucket, never folded.
 
 - **Source:** register `georgian_view_rules` (the rule text includes the fold; the owner's recorded answers of 2026-11-29 approve the proposal, but the fold's own words are not found).
-- **Mark:** **RIGHT** for Mtavruli (owner 2026-11-30, Q17); **FIXED** for the old letters (owner 2026-11-30, in DECISIONS.md).
+- **Mark:** **RIGHT** for Mtavruli (owner 2026-11-30, Q17, kept); **FIXED** for the old letters (owner 2026-11-30, in DECISIONS.md).
 - **Test:** `test_fold_rule`.
 
-#### Scenario: The old letters
-- **WHEN** a reference or a reading holds ჱ, ჲ, ჳ, ჴ or ჵ
-- **THEN** it is scored as itself (no fold); a line whose owner text holds one is shown for the owner's check, and every read-out says how many reference characters the Mtavruli fold touched
+#### Scenario: Out of scope, one rule
+- **WHEN** a reference or a reading holds a character outside the scope table (Latin, Cyrillic, old Georgian including ჶ ჷ ჸ, other)
+- **THEN** it is scored in its group's bucket, never folded and never in the Georgian number; a group enters scope by one change of the table; every read-out says how many characters the Mtavruli fold touched
 
 #### Scenario: Doubt absorbs readings, visibly
 - **WHEN** a ⁇ in the reference matches a long stretch of a reading

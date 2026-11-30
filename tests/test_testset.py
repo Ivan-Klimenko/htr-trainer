@@ -402,3 +402,12 @@ def test_cli_testset_build_and_check(sample_setup, capsys):
         "testset test_v1: headline 1, old-style 0, foreign 0, left out 0 (current)")
     assert main(["testset", "check", "--config", cfg]) == 0
     assert capsys.readouterr().out.strip() == "testset registry: 1 version, current test_v1, all files and pictures match"
+
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+def test_old_georgian_line_goes_to_the_foreign_set(sample_setup, ledger_home, tests_home):
+    """test-sets: Sets inside a version"""
+    _plant(sample_setup, ledger_home, "answers", {"text": "ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "cut": cut_id(layout_box("l01"))}, "nusk")
+    v = _version(sample_setup, ledger_home, tests_home, register=False)
+    assert [(r["set"], r["script"]) for r in v.lines] == [("foreign", "old Georgian")]

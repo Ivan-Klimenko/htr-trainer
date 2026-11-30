@@ -432,10 +432,20 @@ def test_known_bad_manifest_changed_since_the_build(sample_setup, ledger_home):
 
 
 
-def test_old_letter_in_a_training_line_is_left_out_with_its_reason(sample_setup, ledger_home):
+@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+def test_one_old_letter_in_a_training_line_stays(sample_setup, ledger_home):
     """training-set: Main model is Georgian only; languages are their own recipe"""
-    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "შჳლი", "cut": cut_id(layout_box("l01"))},
-           "old")
+    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "შჳლი და სახლი",
+           "cut": cut_id(layout_box("l01"))}, "old")
     ts = _built(sample_setup, ledger_home, write=False)
-    assert "docA/p1/l01" not in [r["label"] for r in ts.rows]
-    assert ts.plan["exclusions"]["old letter ჳ in a modern-set line (for the owner's check)"] == 1
+    assert "docA/p1/l01" in [r["label"] for r in ts.rows]           # like a German word in a Georgian line
+    assert not any("old letter" in reason for reason in ts.plan["exclusions"])
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
+def test_old_georgian_line_is_its_own_set(sample_setup, ledger_home):
+    """training-set: Main model is Georgian only; languages are their own recipe"""
+    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "ჱჲჳ ჴჵ",
+           "cut": cut_id(layout_box("l01"))}, "oldline")
+    ts = _built(sample_setup, ledger_home, write=False)
+    assert ts.plan["exclusions"]["main model is Georgian only: old Georgian"] == 1

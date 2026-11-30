@@ -52,9 +52,9 @@ Each line SHALL have one role, set by rules, never by hand, and SHALL never both
 - **Mark:** **RIGHT**.
 - **Test:** `test_one_role`, `test_every_test_line_has_reason`.
 
-#### Scenario: An old letter in a modern-set line
-- **WHEN** a test line's owner text holds ჱ, ჲ, ჳ, ჴ or ჵ
-- **THEN** its state is "needs a check" with the reason "old letter … in a modern-set line", for the owner's tap; a training line with one is left out with that reason; nothing is folded or dropped silently
+#### Scenario: An out-of-scope letter in a modern-set line
+- **WHEN** a line's owner text holds one old Georgian, Latin or other letter among Georgian ones
+- **THEN** it raises no mark and nothing is left out, the same for every group; the owner's tag decides old-style
 
 #### Scenario: Flags in order
 - **WHEN** a test line carries several flags
