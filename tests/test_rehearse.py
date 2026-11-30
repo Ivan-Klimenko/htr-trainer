@@ -6,9 +6,6 @@ is asserted here once; a later link changes only the expected states below, neve
 """
 import re
 
-import pytest
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 LINKS = ["config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "desk"]
@@ -37,7 +34,6 @@ def parse(out):
     return HEADER.match(head), states, m["at"]
 
 
-@NOT_BUILT
 def test_rehearse_level1(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import __version__
@@ -79,7 +75,6 @@ def test_known_bad_failing_link_stops_the_rehearsal(sample_setup, capsys, monkey
     assert all(states[link] == ("FAIL", "not run") for link in LINKS[1:])
 
 
-@NOT_BUILT
 def test_rehearsal_ledger_stays_in_its_run_folder(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr.cli import main

@@ -16,7 +16,6 @@ import pytest
 from conftest import write_config
 
 ROOT = Path(__file__).resolve().parent.parent
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 SRC = ROOT / "src" / "ghtr"
 
 # A machine path in code: a home, user, mount or temp folder, a drive letter, or a path starting at "~/".
@@ -195,7 +194,6 @@ def test_input_outside_data_root_refused(sample_setup, tmp_path):
             load(bad)
 
 
-@NOT_BUILT
 def test_config_inputs_are_read_only(sample_setup):
     """config: Inputs are registered"""
     from ghtr.config import load
@@ -205,7 +203,6 @@ def test_config_inputs_are_read_only(sample_setup):
         cfg.inputs["desk_export"] = frozenset({"train"})
 
 
-@NOT_BUILT
 def test_run_name_used_twice_is_refused(sample_setup):
     """config: The data root is read-only"""
     from ghtr.config import load
@@ -217,7 +214,6 @@ def test_run_name_used_twice_is_refused(sample_setup):
         run_folder(cfg, "rehearse", "20260101T000000Z")
 
 
-@NOT_BUILT
 def test_records_root_is_read(sample_setup):
     """config: One configuration file names every root"""
     from ghtr.config import load
@@ -225,7 +221,6 @@ def test_records_root_is_read(sample_setup):
     assert load(sample_setup["config"]).records_root == sample_setup["records_root"]
 
 
-@NOT_BUILT
 def test_missing_root_is_named(sample_setup, tmp_path):
     """config: One configuration file names every root"""
     from ghtr.config import ConfigError, load
@@ -235,7 +230,6 @@ def test_missing_root_is_named(sample_setup, tmp_path):
         load(write_config(tmp_path / "c.toml", roots, {}))
 
 
-@NOT_BUILT
 def test_records_root_outside_data_and_output_roots(sample_setup, tmp_path):
     """config: The data root is read-only"""
     from ghtr.config import ConfigError, load

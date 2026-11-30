@@ -16,7 +16,6 @@ import shutil
 
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
 
@@ -41,7 +40,6 @@ def exports(sample_setup):
     return sample_setup["data_root"] / "desk_export"
 
 
-@NOT_BUILT
 def test_sync_keeps_every_save_once(exports, tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -56,7 +54,6 @@ def test_sync_keeps_every_save_once(exports, tmp_path):
     assert ledger.read(home) == added
 
 
-@NOT_BUILT
 def test_overwritten_and_repeated_saves_are_kept_once(exports, tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -74,7 +71,6 @@ def test_overwritten_and_repeated_saves_are_kept_once(exports, tmp_path):
     assert {p: b for p, b in segment_files(home).items() if p in first} == first      # earlier segments untouched
 
 
-@NOT_BUILT
 def test_two_saves_on_one_line_later_is_current(exports, tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -87,7 +83,6 @@ def test_two_saves_on_one_line_later_is_current(exports, tmp_path):
     assert current[("answer", "sample/docA/p1/l01")]["at"] == "2026-01-06T08:30:00Z"
 
 
-@NOT_BUILT
 def test_same_export_twice_adds_nothing(exports, tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -99,7 +94,6 @@ def test_same_export_twice_adds_nothing(exports, tmp_path):
     assert segment_files(home) == before
 
 
-@NOT_BUILT
 def test_known_bad_save_without_time_is_refused(tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -111,7 +105,6 @@ def test_known_bad_save_without_time_is_refused(tmp_path):
     assert not (tmp_path / "ledger").exists()
 
 
-@NOT_BUILT
 def test_known_bad_unknown_collection_is_refused(tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -134,7 +127,6 @@ def _rewrite(path, change):
     path.write_text("\n".join(change(lines)) + "\n", encoding="utf-8")
 
 
-@NOT_BUILT
 def test_chain_catches_tampering(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -152,7 +144,6 @@ def test_chain_catches_tampering(exports, tmp_path):
             ledger.read(home)
 
 
-@NOT_BUILT
 def test_chain_catches_a_removed_segment(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -164,7 +155,6 @@ def test_chain_catches_a_removed_segment(exports, tmp_path):
         ledger.read(home)
 
 
-@NOT_BUILT
 def test_head_must_match_the_recorded_head(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -177,7 +167,6 @@ def test_head_must_match_the_recorded_head(exports, tmp_path):
         ledger.check(home, expect_head="0" * 64)
 
 
-@NOT_BUILT
 def test_known_bad_command_on_a_tampered_ledger_stops(sample_setup, capsys):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr.cli import main
@@ -192,7 +181,6 @@ def test_known_bad_command_on_a_tampered_ledger_stops(sample_setup, capsys):
     assert not (sample_setup["records_root"] / "ledger" / "000002").exists()
 
 
-@NOT_BUILT
 def test_cli_sync_and_check(sample_setup, capsys):
     """ledger: Every owner save is kept once, in order"""
     from ghtr.cli import main
@@ -207,7 +195,6 @@ def test_cli_sync_and_check(sample_setup, capsys):
     assert line.startswith("ledger: 13 records, head ") and len(line.split()[-1]) == 64
 
 
-@NOT_BUILT
 def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
     """config: Inputs are registered"""
     from conftest import write_config
@@ -218,7 +205,6 @@ def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
     assert "desk_export: not listed for read" in capsys.readouterr().err
 
 
-@NOT_BUILT
 def test_offset_times_are_ordered_in_utc(tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -232,7 +218,6 @@ def test_offset_times_are_ordered_in_utc(tmp_path):
         ("k1", "2026-01-07T09:00:00Z", "2026-01-07T09:00:00.000000Z")]
 
 
-@NOT_BUILT
 def test_known_bad_incomplete_times_are_refused(tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger
@@ -244,7 +229,6 @@ def test_known_bad_incomplete_times_are_refused(tmp_path):
         assert not (tmp_path / "ledger").exists()
 
 
-@NOT_BUILT
 def test_known_bad_second_sync_finds_the_lock(exports, tmp_path):
     """ledger: Every owner save is kept once, in order"""
     from ghtr import ledger

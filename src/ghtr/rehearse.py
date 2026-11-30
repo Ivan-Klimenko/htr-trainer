@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, ledger
 from .config import Config
-from .roots import input_folders, run_folder
+from .roots import InputRefused, check_input, input_folders, run_folder
 
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "desk")
@@ -34,7 +34,23 @@ def check_config(ctx):
         raise LinkFailed(f"registered input folders missing: {', '.join(missing)}")
 
 
-LINK_CHECKS = {"config": check_config}
+def check_ledger(ctx):
+    """Sync every sample export into a ledger inside this run's folder; a repeated sync adds nothing; the chain holds."""
+    home = ctx.folder / "ledger"
+    try:
+        exports = sorted(check_input(ctx.cfg, "desk_export", "read").glob("*.json"))
+        if not exports:
+            raise LinkFailed("no desk export in desk_export")
+        for export in exports:
+            ledger.sync(home, export)
+        if ledger.sync(home, exports[-1]):
+            raise LinkFailed(f"syncing {exports[-1].name} again added records")
+        ledger.check(home)
+    except (InputRefused, ledger.ExportError, ledger.ChainBroken, ledger.LedgerLocked) as e:
+        raise LinkFailed(str(e)) from None
+
+
+LINK_CHECKS = {"config": check_config, "ledger": check_ledger}
 
 
 def run_links(ctx):
