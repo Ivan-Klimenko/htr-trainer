@@ -54,3 +54,13 @@ def test_installed_rehearsal_without_the_browser_fails_at_desk(installed, tmp_pa
     assert done.returncode == 1
     assert "rehearse level 1: FAIL at desk" in done.stdout
     assert "playwright install chromium" in done.stdout
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_no_numpy_warning_on_the_command_line():
+    """rehearsal: One rehearsal command, two levels"""
+    import sys
+
+    done = subprocess.run([sys.executable, "-c", "import ghtr.models, torch; torch.zeros(1).sum()"],
+                          capture_output=True, text=True, cwd=ROOT)
+    assert "Failed to initialize NumPy" not in done.stderr
