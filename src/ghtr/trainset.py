@@ -13,10 +13,11 @@ from . import empty, synth
 from .loader import read_manifest
 from .machine_rows import (cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
                            machine_outcome, machine_plan, make_machine_row, readings)
+
 from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .roots import check_input, existing_run, records_home
-from .split import check_source, load_tags
+from .split import HELD_REASON, check_source, load_tags
 from .trainset_base import TrainingSet, TrainSetError, check_params
 from .trainset_folder import check, check_folder, write, write_into
 from .trainset_plan import make_plan, manifest_bytes
@@ -32,6 +33,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False):
     rows, validation, pictures, reasons, machine_out, disagree = [], [], {}, {}, [], []
     method, with_readings = params.get("label_method"), 0
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
+        if line["role"] == "held":                         # counted under its reason, never silently skipped
+            reasons[line["id"]] = HELD_REASON
+            continue
         if line["role"] not in ("training", "validation"):
             continue
         if line.get("old_cutter"):

@@ -18,7 +18,7 @@ from .cuts import PICTURE_KIND, crop
 from .roots import check_input, records_home, write_record
 from .script import script_of
 from .sealed import open_sealed, sealed_status
-from .split import TEST_ROLES, load_tags
+from .split import HELD_REASON, TEST_ROLES, load_tags
 
 TEACHER_DRAW = 10
 
@@ -299,12 +299,14 @@ def build(cfg, catalogue, now, home):
         else:
             left_out.append(item)
     check_headline(previous, rows, left_out, catalogue)
+    held = [x for x in catalogue.lines.values() if x["role"] == "held"]
     number = len(load_registry(home)["versions"]) + 1
     record = {"name": f"test_v{number}", "number": number, "built_at": now.astimezone(timezone.utc).isoformat(),
               "package": release.stamp(), "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
               "teacher_draw": draw, "picture_kind": PICTURE_KIND,
+              "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
                                        for i in draw if i not in catalogue.lines]}
     return Version(record["name"], rows, record, pictures)

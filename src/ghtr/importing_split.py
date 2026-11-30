@@ -10,7 +10,10 @@ source saying why) and listed for the owner: never training by default. Document
 script tag. Every row cites an import decision record naming its old record. A dry run writes under the output root;
 `apply_split` writes the split, tags, draw and decisions into the records root once.
 """
+import hashlib
 import json
+import tomllib
+from pathlib import Path
 
 from .importing import inputs
 from .script import script_of
@@ -196,15 +199,55 @@ def owner_text(summary):
     return "\n".join(lines) + "\n"
 
 
-def apply_split(cfg, name, words, via):
+def owner_placed(folder, words, via, owner_lists):
+    """The owner's lists for the documents no record places, checked by sha256: {doc: role} and their decisions."""
+    split_text = (folder / "split.toml").read_text(encoding="utf-8")
+    unplaced = {doc for doc, row in tomllib.loads(split_text).get("documents", {}).items()
+                if row["source"] == "decision:IMP-unplaced"}
+    docs, decisions = {}, []
+    for kind, role, decision in (("held", "held", "documents held by the owner to look at closely"),
+                                 ("training", "training", "documents no record placed, made training by the owner")):
+        if kind not in owner_lists:
+            continue
+        path, approved = owner_lists[kind]
+        if hashlib.sha256(Path(path).read_bytes()).hexdigest() != approved:
+            raise SplitImportError(f"the {kind} list {path} differs from the approved list (sha256 {approved})")
+        for doc in [x.strip() for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]:
+            if doc in docs:
+                raise SplitImportError(f"{doc} is in both the held and the training list")
+            if doc not in unplaced:
+                raise SplitImportError(f"{doc} is not among the documents no record places")
+            docs[doc] = role
+        decisions.append({"id": f"IMP-owner_{kind}", "decision": decision, "words": words, "lists": {kind: approved},
+                          "approved": {"words": words, "via": via}, "pending": False})
+    return docs, decisions
+
+
+def with_owner_places(path, placed):
+    """The dry run's split with each owner-placed document's role and source replaced (its old row's two lines)."""
+    lines, out, doc = Path(path).read_text(encoding="utf-8").splitlines(keepends=True), [], None
+    for line in lines:
+        if line.startswith("[documents."):
+            doc = line.strip()[len("[documents."):-1].strip('"')
+        if doc in placed and line.startswith("role = "):
+            line = f'role = "{placed[doc]}"\n'
+        elif doc in placed and line.startswith("source = "):
+            line = f'source = "decision:IMP-owner_{"held" if placed[doc] == "held" else "training"}"\n'
+        out.append(line)
+    return "".join(out)
+
+
+def apply_split(cfg, name, words, via, owner_lists=None):
     """Write the dry run's split, tags, draw and decisions into the records root, once, with the owner's words
-    approving the imported lists (the held-out documents' decision stays pending: only the owner places them)."""
+    approving the imported lists. The documents no record places stay held out under the import's pending decision,
+    except those the owner's lists place (owner_lists: {"held" | "training": (path, approved sha256)})."""
     release.require("applying the imported split", cfg=cfg)
     folder = existing_run(cfg, "import-split", name)
     if not words or not words.strip():
         raise SplitImportError("applying the imported split needs the owner's words approving the lists")
     if records_home(cfg, "split.toml").exists():
         raise SplitImportError("the records already hold a split; a change goes by decision, not by a second import")
+    placed, owner_decisions = owner_placed(folder, words, via, owner_lists or {})
     for path in sorted((folder / "decisions").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         if data["id"] != "IMP-unplaced":
@@ -212,5 +255,9 @@ def apply_split(cfg, name, words, via):
             data["pending"] = False
         write_record(records_home(cfg, "decisions") / path.name,
                      (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
-    for file in ("split.toml", "document_tags.toml", "teacher_draw.json"):
+    for data in owner_decisions:
+        write_record(records_home(cfg, "decisions") / f"{data['id']}.json",
+                     (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    for file in ("document_tags.toml", "teacher_draw.json"):
         write_record(records_home(cfg, file), (folder / file).read_bytes())
+    write_record(records_home(cfg, "split.toml"), with_owner_places(folder / "split.toml", placed).encode("utf-8"))

@@ -132,7 +132,8 @@ def test_every_test_line_says_where_it_stands(made):
     card = _card_of(built, "docT/p1/l01", "testread")
     assert (card["state"], card["reason"], card["mark"]) == ("in test", made["catalogue"].lines[card["line_id"]]["reason"],
                                                              None)
-    assert built.counts == {"needs your action": 0, "not yet read": built.counts["not yet read"]}
+    assert built.counts == {"needs your action": 0, "not yet read": built.counts["not yet read"], "held documents": 0,
+                            "held lines": 0}
 
 
 def test_mark_only_where_the_owner_must_act(made):

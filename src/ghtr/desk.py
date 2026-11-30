@@ -21,6 +21,7 @@ from .split import TEST_ROLES
 TEACHER_ROLES = ("teacher test", "teacher training")
 SECTIONS = {"test": "Modern test", "test candidate": "Modern test", "training": "Training lines",
             "validation": "Validation lines", "development": "Development lines", "excluded": "Excluded lines"}
+HELD = "Held documents (yours to look at closely)"
 OLD_STYLE = "Old-style (kept, not scored)"
 OTHER_SCRIPTS = "Other scripts (kept, not scored)"
 DOCUMENTS, MESSAGES = "Documents", "Messages"
@@ -268,7 +269,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     version_left = {x["id"]: x for x in testset.read_version(tests_home, current)[1]["left_out"]} if current else {}
     pages, cards, refresh, pictures = check_input(cfg, "pages", "read"), {}, [], {}
     lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
-    built_lines = [x for x in lines if not is_teacher_line(x)]
+    held_docs = sorted({x["doc"] for x in lines if x["role"] == "held"})
+    built_lines = [x for x in lines if not is_teacher_line(x) and x["role"] != "held"]   # held: by document only
     for line in built_lines:
         made = line_cards(line, hints, version_left)
         check_one_card_per_line(line, made)
@@ -281,7 +283,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     for doc in sorted({p["doc"] for p in catalogue.pages.values()}):
         for kind in ("doctag", "script"):
             cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,
-                                      "about": doc, "section": DOCUMENTS, "group": doc, "prefill": None, "mark": None}
+                                      "about": doc, "section": HELD if doc in held_docs else DOCUMENTS, "group": doc,
+                                      "prefill": None, "mark": None}
     cards["msg/box"] = {"id": "msg/box", "kind": "msg", "role": "message", "about": "box", "section": MESSAGES,
                         "group": "the owner", "prefill": None, "mark": None}
     for card in cards.values():
@@ -290,7 +293,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     test_lines = [x for x in lines if x["role"] in TEST_ROLES]
     held = check_held_out(cards, current, version_left)
     counts = {"needs your action": sum(1 for c in cards.values() if c.get("mark") == "!"),
-              "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read")}
+              "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read"),
+              "held documents": len(held_docs), "held lines": sum(1 for x in lines if x["role"] == "held")}
     record = {"version": version, "package": release.stamp(), "test_version": current,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
               "sections": sections_against(previous, cards, removals), "removals": list(removals),

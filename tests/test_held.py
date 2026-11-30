@@ -16,7 +16,7 @@ import pytest
 from conftest import stamp_for, sync_exports
 from test_import_split import _cfg, _run, setup  # noqa: F401  (the split import's fixture)
 
-building = pytest.mark.xfail(strict=True, reason="tests-first: (d) the held-by-owner place")
+
 NOW = datetime(2026, 1, 9, 10, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -39,7 +39,6 @@ def _catalogue(sample_setup, tmp_path):
     return cfg, catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
 
 
-@building
 def test_held_documents_leave_every_builder(sample_setup, tmp_path):
     """catalogue: Documents held by the owner"""
     from ghtr import cards, split, testset, trainset
@@ -57,7 +56,6 @@ def test_held_documents_leave_every_builder(sample_setup, tmp_path):
     assert not any(r["label"].startswith("docB/") for r in version.lines)
 
 
-@building
 def test_desk_shows_held_documents(sample_setup, tmp_path):
     """catalogue: Documents held by the owner"""
     from ghtr import desk, testset
@@ -84,7 +82,6 @@ def _lists(setup, held, training):
     return out
 
 
-@building
 def test_apply_holds_the_owners_list(setup):
     """catalogue: Documents held by the owner"""
     import tomllib
@@ -102,7 +99,6 @@ def test_apply_holds_the_owners_list(setup):
     assert split.not_the_owners(rows["u9"]["source"], setup["records_root"] / "decisions") is None
 
 
-@building
 @pytest.mark.parametrize("case", ["in both", "not unplaced", "changed after approval"])
 def test_apply_stops_on_a_bad_list(setup, case):
     """catalogue: Documents held by the owner

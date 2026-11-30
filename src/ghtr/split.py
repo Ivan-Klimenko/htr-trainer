@@ -9,7 +9,8 @@ from pathlib import Path
 from .script import SCOPE
 
 ROLES = ("training", "test", "test candidate", "development", "validation", "teacher test", "teacher training",
-         "excluded")
+         "excluded", "held")
+HELD_REASON = "held by the owner to look at closely"     # role "held": only an owner's decision sets it
 TEST_ROLES = ("test", "test candidate", "teacher test")
 SOURCE = re.compile(r"^(decision):(\S+)$|^(ledger):(\d+)$")
 
