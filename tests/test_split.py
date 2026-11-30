@@ -30,7 +30,8 @@ def test_split_roles(records_root):
     s = split.load(records_root / "split.toml", records_root / "decisions", ledger_count=0)
     assert s.role("docT") == "test"
     assert s.role("docA") == "training"                          # not listed: training
-    assert s.rows == {"docT": {"role": "test", "source": "decision:D0001"}}
+    assert s.rows == {"docT": {"role": "test", "source": "decision:D0001"},
+                      "docV": {"role": "validation", "source": "decision:D0005"}}
 
 
 @pytest.mark.parametrize("rows, message", [

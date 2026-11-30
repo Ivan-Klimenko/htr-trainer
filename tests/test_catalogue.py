@@ -86,10 +86,10 @@ def _line(cat, doc, page, line):
 def test_page_under_two_names_is_one(sample_setup, home):
     """catalogue: One record per physical line"""
     cat = _build(sample_setup, home)
-    assert len(cat.pages) == 3
+    assert len(cat.pages) == 4                                           # docA (two names), docB, docT, docV
     names = sorted(sorted(p["names"]) for p in cat.pages.values())
     assert ["docA/p1.png", "docA/p1_copy.png"] in names
-    assert len(cat.lines) == 7                                           # docA 5, docB 1, docT 1
+    assert len(cat.lines) == 9                                           # docA 5, docB 1, docT 1, docV 2
     assert len({r["id"] for r in cat.lines.values() if r["doc"] == "docA"}) == 5
 
 
@@ -207,7 +207,7 @@ def test_one_role(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     cat = _build(sample_setup, home)
     assert {(r["doc"], r["role"]) for r in cat.lines.values()} == {("docA", "training"), ("docB", "training"),
-                                                                    ("docT", "test")}
+                                                                    ("docT", "test"), ("docV", "validation")}
 
 
 def test_every_test_line_has_reason(sample_setup, home):
@@ -347,11 +347,11 @@ def test_cli_catalogue_build(sample_setup, capsys):
     capsys.readouterr()
     assert main(["catalogue", "build", "--stamp", "stamp.json", "--config", cfg]) == 0
     out = capsys.readouterr().out.strip()
-    assert out.startswith("catalogue build ") and out.endswith(": 3 pages, 7 lines, 0 conflicts, 18 saves (18 new)")
+    assert out.startswith("catalogue build ") and out.endswith(": 4 pages, 9 lines, 0 conflicts, 18 saves (18 new)")
     run = out.split()[2].rstrip(":")
     folder = sample_setup["output_root"] / "catalogue" / run
     assert sorted(p.name for p in folder.iterdir()) == ["build.json", "catalogue.jsonl", "conflicts.json"]
-    assert len((folder / "catalogue.jsonl").read_text(encoding="utf-8").splitlines()) == 7
+    assert len((folder / "catalogue.jsonl").read_text(encoding="utf-8").splitlines()) == 9
 
 
 # --- Review notes of link 4 (htr-e8) ---------------------------------------------------------------------------------
@@ -381,7 +381,7 @@ def test_same_layout_under_two_names_is_fine(sample_setup, home):
     """catalogue: One record per physical line"""
     layout = sample_setup["data_root"] / "layout" / "docA"
     shutil.copy(layout / "p1.json", layout / "p1_copy.json")
-    assert len(_build(sample_setup, home).lines) == 7
+    assert len(_build(sample_setup, home).lines) == 9
 
 
 def test_pages_without_a_layout_are_listed(sample_setup, home):

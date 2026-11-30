@@ -17,7 +17,6 @@ import pytest
 
 from conftest import add_saves, stamp_for, sync_exports
 
-LATER_TRAINING = pytest.mark.xfail(strict=True, reason="later link: training (processor, receipt)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 WORDS = "made-up words for the sample: yes, run it"
@@ -265,38 +264,3 @@ def test_sheet_from_model_input(sample_setup, prepared):
     assert [m["label"] for m in masked] == ["docB/p1/l01"] and masked[0]["greyed"] == "⁇"
     [folder] = (sample_setup["records_root"] / "sheets" / "C0001").iterdir()
     assert (folder / "sheet.png").stat().st_size > 0 and (folder / "sheet.json").is_file()
-
-
-@LATER_TRAINING
-def test_known_bad_sheet_drawn_before_the_processors_resize():
-    """cards: Sheets show the model's actual input"""
-    raise NotImplementedError("a sheet picture taken before the processor's resize is refused")
-
-
-@LATER_TRAINING
-def test_proof_names_differences():
-    """cards: Proof after the run"""
-    raise NotImplementedError("a run whose receipt differs from its card: the proof names each field")
-
-
-def test_known_bad_sheet_on_record_differs(sample_setup, prepared):
-    """cards: Sheets show the model's actual input"""
-    from ghtr import cards
-
-    card, _ = _ready(prepared, approve=False)
-    [folder] = (sample_setup["records_root"] / "sheets" / "C0001").iterdir()
-    record = folder / "sheet.json"
-    record.chmod(0o644)
-    record.write_text(record.read_text(encoding="utf-8").replace("docT/p1/l01", "docT/p1/l99"), encoding="utf-8")
-    with pytest.raises(cards.CardError, match="C0001: the sheet on record differs from the sheet this card now gives"):
-        cards.make_sheet(prepared["cfg"], card, prepared["tests_home"])
-
-
-def test_latest_approval(prepared):
-    """cards: A card before every run, approved by the owner"""
-    from ghtr import cards
-
-    _ready(prepared, approve=False)
-    assert cards.latest_approval(prepared["cfg"], "C0001") is None
-    cards.approve(prepared["cfg"], "C0001", words=WORDS, via="the sample")
-    assert cards.latest_approval(prepared["cfg"], "C0001")["words"] == WORDS

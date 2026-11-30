@@ -10,6 +10,7 @@ lines name the job, its GPU, its version and (last) its exit. The hashes of the 
 added; a change while it waits fails its preflight, a change during a step fails the job after that step.
 """
 import json
+import os
 import sys
 import threading
 import time
@@ -174,7 +175,7 @@ def test_stop_only_own_process(sample_setup):
     worker = threading.Thread(target=queue.work_once, args=(cfg, "cpu"))
     worker.start()
     for _ in range(100):
-        if queue.status(cfg)["running"] and _record(sample_setup, "running", "long").get("pid"):
+        if (_home(sample_setup) / "running" / "long.json").is_file() and _record(sample_setup, "running", "long").get("pid"):
             break
         time.sleep(0.05)
     queue.stop(cfg, "long")
@@ -217,3 +218,101 @@ def test_known_bad_wait_for_an_unknown_job(sample_setup):
 
     with pytest.raises(queue.QueueError, match="job read waits for nojob, which is not in the queue"):
         queue.add(_cfg(sample_setup), _job("read", [_step("only", "pass")], wait_for=["nojob"]))
+
+
+# --- Review notes of link 8a (htr-e8) -------------------------------------------------------------------------------
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+
+@NOT_BUILT
+def test_two_workers_take_a_job_once(sample_setup, tmp_path):
+    """queue: Every GPU job goes through one queue"""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    marks = tmp_path / "runs.txt"
+    queue.add(cfg, _job("once", [_step("mark", f"open({str(marks)!r}, 'a').write('ran\\\\n')")]))
+    results, start = [], threading.Barrier(2)
+
+    def worker(gpu):
+        start.wait()
+        results.append(queue.work_once(cfg, gpu))
+
+    threads = [threading.Thread(target=worker, args=(g,)) for g in ("0", "1")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert marks.read_text(encoding="utf-8") == "ran\n"
+    assert sorted(results, key=str) == [None, "once"] or sorted(results, key=str) == ["once", None]
+
+
+@NOT_BUILT
+def test_known_bad_recorded_pid_now_another_process(sample_setup):
+    """queue: Only own processes are stopped"""
+    import subprocess
+
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    stranger = subprocess.Popen([PY, "-c", "import time; time.sleep(30)"])
+    try:
+        record = {**_job("ghost", [_step("sleep", "pass")]), "added_at": "2026-01-01T00:00:00+00:00",
+                  "frozen": {}, "steps_run": ["sleep"], "step": "sleep", "pid": stranger.pid,
+                  "pid_started": "Thu Jan  1 00:00:00 1970", "worker_pid": os.getpid(),
+                  "worker_started": queue.process_started(os.getpid())}
+        queue.save(cfg, "running", record)
+        with pytest.raises(queue.QueueError, match=f"pid {stranger.pid} is not the process this queue started"):
+            queue.stop(cfg, "ghost")
+        assert stranger.poll() is None                                  # nothing was signalled
+    finally:
+        stranger.kill()
+        stranger.wait()
+
+
+@NOT_BUILT
+def test_dead_worker_leaves_no_job_running(sample_setup):
+    """queue: Every GPU job goes through one queue"""
+    import subprocess
+
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    gone = subprocess.Popen([PY, "-c", "pass"])
+    gone.wait()
+    record = {**_job("orphan", [_step("train", "pass")]), "added_at": "2026-01-01T00:00:00+00:00", "frozen": {},
+              "steps_run": ["train"], "step": "train", "pid": None, "worker_pid": gone.pid,
+              "worker_started": "Thu Jan  1 00:00:00 1970"}
+    queue.save(cfg, "running", record)
+    assert queue.status(cfg)["failed"] == ["orphan"]
+    assert _record(sample_setup, "failed", "orphan")["reason"] == "the worker died during step train"
+
+
+@NOT_BUILT
+def test_job_waiting_on_a_failed_job_is_held(sample_setup):
+    """queue: Jobs that must not share a GPU wait"""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    queue.add(cfg, _job("train", [_step("only", "raise SystemExit(2)")]))
+    queue.add(cfg, _job("read", [_step("only", "pass")], wait_for=["train"]))
+    assert queue.work_once(cfg, "cpu") == "train"
+    assert queue.work_once(cfg, "cpu") is None
+    assert queue.status(cfg)["held"] == ["read"]
+    assert _record(sample_setup, "held", "read")["reason"] == "waiting on train, which failed"
+
+
+@NOT_BUILT
+@pytest.mark.parametrize("gpu, seen", [("1", "1"), ("cpu", "")])
+def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
+    """queue: Every GPU job goes through one queue"""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    out = tmp_path / "device.txt"
+    queue.add(cfg, _job("dev", [_step("show", "import os; open(%r, 'w').write(os.environ['CUDA_VISIBLE_DEVICES'])"
+                                      % str(out), [str(out)])]))
+    queue.work_once(cfg, gpu)
+    assert out.read_text(encoding="utf-8") == seen
+    assert _record(sample_setup, "done", "dev")["device"] == seen

@@ -4,3 +4,7 @@
 [documents.docT]
 role = "test"
 source = "decision:D0001"
+
+[documents.docV]
+role = "validation"
+source = "decision:D0005"

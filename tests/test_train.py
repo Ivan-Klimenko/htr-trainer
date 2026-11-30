@@ -1,0 +1,254 @@
+"""training: Start receipt; One seed first; Early band and stop-both; Saved model and evaluation; The same model
+evaluated by any code gives the same numbers; The environment is recorded and compared; Every model provides one
+interface. cards: Sheets show the model's actual input; Proof after the run.
+
+Level 1 runs the tiny model ("tiny-sample": a small CRNN with CTC loss, written in the package, random weights from the
+seed) on one CPU thread. `ghtr.models.get(name)` gives a model's interface: processor (with named settings), target
+(with its doubt rule), loss, save / load (with a hash), read. `train.receipt(cfg, card)` writes what the job actually
+loads, before any model exists; `train.run(cfg, card_id, folder)` trains, logs the curve, keeps the card's checkpoints,
+chooses one by validation and saves it. The guards are functions over curves and queue records. PyTorch is imported only
+inside these tests: it is not installed until the owner allows the download.
+"""
+import json
+import math
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from conftest import stamp_for, sync_exports
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (waits for the owner's word on PyTorch)")
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
+NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+
+
+def _cfg(sample_setup):
+    from ghtr.config import load
+
+    return load(sample_setup["config"])
+
+
+@pytest.fixture
+def ready(sample_setup, tmp_path):
+    """The sample card's training set built, its sheet made and approved, the test version current."""
+    __import__("torch")                     # not installed until the owner allows it: an expected failure
+
+    from ghtr import cards, catalogue, testset, trainset
+
+    cfg = _cfg(sample_setup)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words: run the sample card", via="the test")
+    return {"cfg": cfg, "card": card, "tmp": tmp_path}
+
+
+def _run(ready, name="run"):
+    from ghtr import train
+
+    return train.run(ready["cfg"], "C0001", ready["tmp"] / name)
+
+
+# --- The model interface --------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_model_interface(ready):
+    """training: Every model provides one interface"""
+    from PIL import Image
+
+    from ghtr import models
+
+    model = models.get("tiny-sample", charset="აბგ", seed=1)
+    assert model.processor_settings() == {"height": 32, "grey": True, "keep_aspect": True, "pad": "to the batch"}
+    assert model.doubt_rule == "drop masked characters from the target"
+    assert model.target("ა⁇ბ", [[1, 2]]) == model.target("აბ", [])
+    image = Image.new("RGB", (120, 40), (255, 255, 255))
+    assert tuple(model.processor(image).shape[-2:])[0] == 32
+    path = ready["tmp"] / "m.pt"
+    digest = model.save(path)
+    again = models.load(path)
+    assert again.hash() == digest == model.hash()
+    assert again.read([image]) == model.read([image])
+
+
+# --- Start receipt and environment ----------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_receipt_stops_on_difference(ready):
+    """training: Start receipt"""
+    from ghtr import train
+
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["rows"] == {"real": 5, "samples": 30, "repeats": {"6": 5}}
+    assert receipt["validation_rows"] == 2 and receipt["masked_rows"] == 1
+    assert receipt["label_sources"] == {"owner": 5}
+    assert {k: receipt["recipe"][k] for k in ("lr", "steps", "batch", "seed")} == {
+        "lr": 0.003, "steps": 20, "batch": 4, "seed": 1}
+    assert receipt["processor"] == {"height": 32, "grey": True, "keep_aspect": True, "pad": "to the batch"}
+    assert receipt["starting_model"]["kind"] == "random init" and len(receipt["starting_model"]["sha256"]) == 64
+    assert receipt["model_loaded"] is False                             # written before any model exists
+
+
+@NOT_BUILT
+def test_known_bad_wrong_starting_model(ready, monkeypatch):
+    """training: Start receipt"""
+    from ghtr import train
+
+    monkeypatch.setattr(train, "starting_model_hash", lambda card: "0" * 64)
+    with pytest.raises(train.TrainingStopped, match=r"^init: "):
+        train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
+    assert not (ready["tmp"] / "run" / "model.pt").exists()
+
+
+@NOT_BUILT
+def test_environment_in_receipt(ready, monkeypatch):
+    """training: The environment is recorded and compared"""
+    import torch
+
+    from ghtr import train
+
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["environment"]["torch"] == torch.__version__
+    assert {"python", "pillow", "ghtr"} <= set(receipt["environment"])
+    monkeypatch.setattr(train, "installed_versions", lambda: {**receipt["environment"], "torch": "0.0.1"})
+    with pytest.raises(train.TrainingStopped, match=r"^environment: torch 0\.0\.1"):
+        train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
+
+
+@NOT_BUILT
+def test_checkpoint_choice_never_uses_test(ready, sample_setup):
+    """training: Saved model and evaluation"""
+    result = _run(ready)
+    curve = [json.loads(x) for x in (ready["tmp"] / "run" / "curve.jsonl").read_text().splitlines()]
+    val = {c["step"]: c["validation_loss"] for c in curve if "validation_loss" in c}
+    assert sorted(val) == [5, 10, 15, 20]
+    assert result["chosen"] == min((10, 20), key=lambda s: (val[s], s))
+    assert result["chosen_by"] == "lowest validation loss"
+    assert "test" not in json.dumps(result["inputs"])                    # no test version among the inputs
+
+
+@NOT_BUILT
+def test_known_bad_test_lines_as_validation(ready, monkeypatch):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    monkeypatch.setattr(train, "validation_rows", lambda cfg, card: [{"label": "docT/p1/l01", "doc": "docT"}])
+    with pytest.raises(train.TrainingStopped, match=r"^validation: docT/p1/l01 is a test line"):
+        train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
+
+
+# --- A short training -----------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_loss_is_finite_and_goes_down(ready):
+    """training: Saved model and evaluation"""
+    _run(ready)
+    curve = [json.loads(x) for x in (ready["tmp"] / "run" / "curve.jsonl").read_text().splitlines()]
+    losses = [c["loss"] for c in curve if "loss" in c]
+    assert len(losses) == 20 and all(math.isfinite(x) for x in losses)
+    assert sum(losses[-5:]) / 5 < sum(losses[:5]) / 5
+
+
+@NOT_BUILT
+def test_same_seed_same_numbers_on_cpu(ready):
+    """training: The same model evaluated by any code gives the same numbers"""
+    a, b = _run(ready, "a"), _run(ready, "b")
+    assert (ready["tmp"] / "a" / "curve.jsonl").read_bytes() == (ready["tmp"] / "b" / "curve.jsonl").read_bytes()
+    assert a["model_sha256"] == b["model_sha256"]
+
+
+@NOT_BUILT
+def test_same_model_same_eval(ready):
+    """training: The same model evaluated by any code gives the same numbers"""
+    from ghtr import models, train
+
+    result = _run(ready)
+    model = models.load(ready["tmp"] / "run" / "model.pt")
+    assert model.hash() == result["model_sha256"]
+    rows = train.validation_rows(ready["cfg"], ready["card"])
+    assert train.evaluate(model, ready["cfg"], rows) == train.evaluate(models.load(ready["tmp"] / "run" / "model.pt"),
+                                                                       ready["cfg"], rows)
+
+
+# --- Guards ---------------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_band_stops_run():
+    """training: Early band and stop-both"""
+    from ghtr import train
+
+    curve = [{"step": 250, "validation_loss": 0.55}]
+    assert train.band_check(curve, {250: (0.30, 0.50)}) == "validation loss 0.55 at step 250 is outside the band 0.30–0.50"
+    assert train.band_check([{"step": 250, "validation_loss": 0.40}], {250: (0.30, 0.50)}) is None
+
+
+@NOT_BUILT
+def test_pair_stops_both(sample_setup):
+    """training: Early band and stop-both"""
+    import sys
+
+    from ghtr import __version__, queue
+
+    cfg = _cfg(sample_setup)
+    step = lambda code: [{"name": "train", "command": [sys.executable, "-c", code], "writes": []}]   # noqa: E731
+    for name, code in (("P-s1", "raise SystemExit(4)"), ("P-s2", "pass")):
+        queue.add(cfg, {"name": name, "kind": "other", "version": __version__, "steps": step(code), "freeze": [],
+                        "wait_for": [], "package": "P"})
+    queue.work_once(cfg, "cpu")
+    assert queue.status(cfg)["failed"] == ["P-s1", "P-s2"]
+    s2 = json.loads((sample_setup["output_root"] / "queue" / "failed" / "P-s2.json").read_text())
+    assert s2["reason"] == "stopped: P-s1 of package P failed"
+
+
+@NOT_BUILT
+def test_further_seeds_wait(sample_setup, tmp_path):
+    """training: One seed first"""
+    import sys
+
+    from ghtr import __version__, queue
+
+    cfg = _cfg(sample_setup)
+    first_eval = tmp_path / "s1" / "first_evaluation.json"
+    queue.add(cfg, {"name": "s2", "kind": "other", "version": __version__, "freeze": [], "wait_for": [],
+                    "wait_for_files": [str(first_eval)],
+                    "steps": [{"name": "train", "command": [sys.executable, "-c", "pass"], "writes": []}]})
+    assert queue.work_once(cfg, "cpu") is None
+    first_eval.parent.mkdir()
+    first_eval.write_text("{}", encoding="utf-8")
+    assert queue.work_once(cfg, "cpu") == "s2"
+
+
+# --- Sheet and proof ------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_sheet_shows_the_processors_output(ready, sample_setup):
+    """cards: Sheets show the model's actual input"""
+    from ghtr import cards
+
+    [folder] = (sample_setup["records_root"] / "sheets" / "C0001").iterdir()
+    sheet = json.loads((folder / "sheet.json").read_text(encoding="utf-8"))
+    assert all(entry["model_input"]["height"] == 32 for entry in sheet["training"])
+    cards.check_sheet_input(ready["cfg"], ready["card"], sheet)
+    sheet["training"][0]["model_input"]["sha256"] = "0" * 64                # a picture taken before the resize
+    with pytest.raises(cards.CardError, match="is not the processor's output"):
+        cards.check_sheet_input(ready["cfg"], ready["card"], sheet)
+
+
+@NOT_BUILT
+def test_proof_names_differences(ready):
+    """cards: Proof after the run"""
+    from ghtr import cards
+
+    _run(ready)
+    proof = cards.proof(ready["cfg"], "C0001", ready["tmp"] / "run")
+    assert proof["differences"] == []
+    receipt = ready["tmp"] / "run" / "receipt.json"
+    data = json.loads(receipt.read_text(encoding="utf-8"))
+    data["recipe"]["steps"] = 30
+    receipt.chmod(0o644)
+    receipt.write_text(json.dumps(data), encoding="utf-8")
+    assert cards.proof(ready["cfg"], "C0001", ready["tmp"] / "run")["differences"] == ["steps: planned 20, ran 30"]

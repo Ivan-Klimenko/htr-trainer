@@ -25,7 +25,7 @@ from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 LATER_SYNTH = pytest.mark.xfail(strict=True, reason="later link: synthetic lines")
 LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
-EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
 TRAINING = ["docA/p1/l01", "docA/p1/l02", "docA/p1/l04", "docA/p1/l05", "docB/p1/l01"]
 
@@ -98,7 +98,7 @@ def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
     assert plan["rows"]["by_weight"] == {"confirmed": {"weight": 6, "rows": 5, "samples": 30}}
     assert plan["exclusions"] == {"flag 'no text'": 1}
     assert plan["synthetic"]["rows"] == 0
-    assert plan["catalogue"]["ledger_count"] == 18 and len(plan["catalogue"]["ledger_head"]) == 64
+    assert plan["catalogue"]["ledger_count"] == 20 and len(plan["catalogue"]["ledger_head"]) == 64
     assert plan["catalogue"]["stamp_taken_at"] == "2026-01-07T10:00:00Z"
     assert plan["language_function"] == VERSION
     assert plan["params"] == PARAMS
@@ -185,8 +185,9 @@ def test_development_and_validation_never_train(sample_setup, ledger_home):
 
     _split_row(sample_setup, "docB", "validation")
     ts = _built(sample_setup, ledger_home)
-    assert [r["label"] for r in read_manifest(_folder(sample_setup), "validation")] == ["docB/p1/l01"]
-    assert ts.plan["validation"] == {"rows": 1, "documents": ["docB"]}
+    assert [r["label"] for r in read_manifest(_folder(sample_setup), "validation")] == [
+        "docB/p1/l01", "docV/p1/l01", "docV/p1/l02"]
+    assert ts.plan["validation"] == {"rows": 3, "documents": ["docB", "docV"]}
     assert not any(r["doc"] == "docB" for r in ts.rows)
 
 
@@ -354,7 +355,7 @@ def test_cli_trainset_build_and_check(sample_setup, capsys):
     assert main(["trainset", "build", "--card", "C0001", "--stamp", "stamp.json", "--config", cfg]) == 0
     assert capsys.readouterr().out.strip().splitlines()[-1] == (
         "trainset C0001-train: 5 rows, 30 samples per pass (owner 5 rows / 30 samples), 1 left out, 0 synthetic, "
-        "validation 0")
+        "validation 2")
     assert main(["trainset", "check", "C0001-train", "--config", cfg]) == 0
     assert "plan, loader, pictures, canaries and documents agree" in capsys.readouterr().out
     plan = json.loads((_folder(sample_setup, "C0001-train") / "plan.json").read_text(encoding="utf-8"))
@@ -390,7 +391,7 @@ def test_known_bad_validation_picture_replaced(sample_setup, ledger_home):
 
     _split_row(sample_setup, "docB", "validation")
     _built(sample_setup, ledger_home)
-    [row] = read_manifest(_folder(sample_setup), "validation")
+    [row] = [r for r in read_manifest(_folder(sample_setup), "validation") if r["doc"] == "docB"]
     picture = _folder(sample_setup) / row["picture"]
     picture.chmod(0o644)
     picture.write_bytes(picture.read_bytes() + b"x")

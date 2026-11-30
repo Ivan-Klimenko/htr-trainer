@@ -19,6 +19,13 @@ weights = { confirmed = 6, unconfirmed = 2 }
 model = "tiny-sample"
 seed = 1
 steps = 20
+batch = 4
+lr = 0.003
+val_every = 5
+checkpoints = [10, 20]
+choose = "lowest validation loss"
+start = "random init"
+doubt = "drop masked characters from the target"
 
 [evaluation]
 test = "current"
@@ -30,3 +37,10 @@ weights = "the cards so far (6 confirmed, 2 not yet re-confirmed)"
 model = "the rehearsal's tiny model"
 seed = "one seed first (spec training)"
 steps = "the rehearsal needs only a few steps"
+batch = "the sample has five training rows"
+lr = "a rate the tiny model learns at in twenty steps"
+val_every = "spec training (validation loss at a fixed cadence), scaled to the tiny run"
+checkpoints = "spec training (checkpoints at the card's steps)"
+choose = "spec training (the checkpoint is chosen by validation, never by test)"
+start = "the tiny model starts from random weights drawn from the seed"
+doubt = "spec training (doubt per model: the CTC model drops masked characters)"
