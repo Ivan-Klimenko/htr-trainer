@@ -37,6 +37,10 @@ RECORDS = {"test_version": ("test_v85.jsonl", "".join(json.dumps(r) + "\n" for r
            "dev_docs": ("dev_docs.json", json.dumps(["e1"])),
            "training_mix": ("training_mix.json", json.dumps(["t1", "t2", "d1"])),
            "language_drop": ("language_drop.json", json.dumps({"g1": "German", "r1": "Russian"})),
+           "dev_pages": ("dev_pages.json", json.dumps(["e1", "e2"])),
+           "teacher_training": ("teacher_training.json", json.dumps(["tch_articles"])),
+           "tag_proposals": ("tag_proposals.json", json.dumps({"t2": {"script": "Latin", "evidence": "old tagger"}})),
+           "owner_texts": ("owner_texts.json", json.dumps({"t2": ["XII თავი ქალაქი"]})),
            "old_catalogue_roles": ("old_catalogue_roles.json", json.dumps({"t1": "training", "v1": "development"})),
            "documents_seen": ("documents_seen.json", json.dumps(
                {d: {"lines": 2, "owner_texts": 0} for d in ["d1", "d2", "d3", "d4", "d5", "s1", "v1", "e1", "t1",
@@ -78,7 +82,8 @@ def test_roles_come_from_records(setup):
     roles = {doc: row["role"] for doc, row in split.items()}
     assert roles == {"d1": "test", "d2": "test", "d3": "test", "d5": "test", "d4": "teacher test", "s1": "test",
                      "v1": "validation", "e1": "development", "t1": "training", "t2": "training",
-                     "r1": "test", "g1": "excluded", "u9": "excluded"}         # a tag never changes a role
+                     "r1": "test", "g1": "excluded", "u9": "excluded", "e2": "development",
+                     "tch_articles": "teacher training"}                        # a tag never changes a role
     decisions = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (folder / "decisions").glob("*.json")}
     for doc, row in split.items():
         assert row["source"].startswith("decision:") and row["source"][9:] in decisions, doc
@@ -128,8 +133,8 @@ def test_owner_lists_and_apply(setup):
     out, folder = _run(setup)
     owner = (folder / "owner.txt").read_text(encoding="utf-8").splitlines()
     assert owner[0] == "documents both in the current test and in the last approved training set: 1 (d1)"
-    assert ("documents by role: test 6, teacher test 1, validation 1, development 1, training 2, excluded 2"
-            in owner)
+    assert ("documents by role: test 6, teacher test 1, validation 1, development 2, training 2, "
+            "teacher training 1, excluded 2" in owner)
     assert not (setup["records_root"] / "split.toml").exists()              # nothing current before apply
     with pytest.raises(importing_split.SplitImportError, match=r"needs the owner's words"):
         importing_split.apply_split(_cfg(setup), "split1", "", via="the test")
@@ -173,3 +178,17 @@ def test_applied_import_decisions_carry_the_owners_words(setup):
     loaded = split.load(records / "split.toml", records / "decisions", 0)
     assert loaded.role("d2") == "test" and loaded.role("u9") == "excluded"
     assert split.load_tags(records / "document_tags.toml", records / "decisions", 0)["g1"]["script"] == "Latin"
+
+
+def test_two_development_records_and_tag_proposals(setup):
+    """document-tags: Who sets a document tag"""
+    out, folder = _run(setup)
+    assert out["per_record"]["dev_docs"] == 1 and out["per_record"]["dev_pages"] == 2
+    tomllib_split = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
+    assert tomllib_split["e2"]["role"] == "development" and tomllib_split["tch_articles"]["role"] == "teacher training"
+    [p] = out["proposals"]                                                  # proposed, never tagged by itself
+    assert (p["doc"], p["proposed"], p["new_function"]) == ("t2", "Latin", {"Georgian": 1})   # a Roman numeral
+    tags = tomllib.loads((folder / "document_tags.toml").read_text(encoding="utf-8"))["documents"]
+    assert "t2" not in tags and tomllib_split["t2"]["role"] == "training"
+    owner = (folder / "owner.txt").read_text(encoding="utf-8")
+    assert "tag proposals by the old tagger, not yet yours: 1 documents" in owner

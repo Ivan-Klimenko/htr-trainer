@@ -13,10 +13,12 @@ script tag. Every row cites an import decision record naming its old record. A d
 import json
 
 from .importing import inputs
+from .script import script_of
 from .roots import existing_run, records_home, run_folder, write_record
 
 ORDER = (("test_version", "test"), ("teacher_pages", "teacher test"), ("sealed_pages", "test"),
-         ("validation_docs", "validation"), ("dev_docs", "development"), ("training_mix", "training"))
+         ("validation_docs", "validation"), ("dev_docs", "development"), ("dev_pages", "development"),
+         ("training_mix", "training"), ("teacher_training", "teacher training"))
 SCRIPTS = {"German": "Latin", "English": "Latin", "French": "Latin", "Russian": "Cyrillic"}
 UNPLACED = ("no old record gives this document a role; held out until the owner decides (written by the import, "
             "not an owner decision)")
@@ -84,6 +86,8 @@ def dry_run(cfg, name, now):
         if doc in roles and roles[doc]["role"] != old:
             conflicts.append({"doc": doc, "kept": roles[doc]["role"], "also": old,
                               "why": "the old catalogue gives another role (a cross-check, not a source)"})
+    per_record = {record: len(docs_of(record, data[record])) for record, _ in ORDER if record in data}
+    proposals = tag_proposals(data, tags, roles, seen_rows)
     rows = data.get("test_version", [])
     draw = [r["line"] for r in rows if r.get("part") == "teacher"]
     veto = [r["line"] for r in rows if r.get("part") == "veto"]
@@ -105,15 +109,37 @@ def dry_run(cfg, name, now):
     leak = sorted(c["doc"] for c in conflicts if c["kept"] == "test" and c["also"] == "training")
     with_texts = [(doc, seen_rows.get(doc, {})) for doc in no_record if seen_rows.get(doc, {}).get("owner_texts")]
     summary = {"roles": counts(roles), "conflicts": conflicts, "no_record": no_record, "draw": draw, "veto": veto,
-               "tags": {doc: t["script"] for doc, t in tags.items()}, "leak": leak, "unplaced_with_texts": with_texts}
+               "tags": {doc: t["script"] for doc, t in tags.items()}, "leak": leak, "unplaced_with_texts": with_texts,
+               "per_record": per_record, "proposals": proposals}
     (folder / "owner.txt").write_text(owner_text(summary), encoding="utf-8")
     return summary
 
 
+def tag_proposals(data, tags, roles, seen_rows):
+    """Script tags a machine proposed (the old tagger) for documents the owner has not decided: never tags until the
+    owner taps them. Each with its evidence, the new script function's verdict over the owner's texts of the document
+    (the old tagger counted Roman numerals as Latin), and what stays in the Georgian sets meanwhile."""
+    out = []
+    texts = data.get("owner_texts", {})
+    for doc, row in sorted(data.get("tag_proposals", {}).items()):
+        if doc in tags:
+            continue                                         # the owner decided it: a tag, not a proposal
+        verdicts = {}
+        for text in texts.get(doc, []):
+            v = script_of(text)
+            verdicts[v] = verdicts.get(v, 0) + 1
+        seen = seen_rows.get(doc, {})
+        out.append({"doc": doc, "proposed": row["script"], "evidence": row.get("evidence", ""),
+                    "new_function": dict(sorted(verdicts.items())), "role": roles.get(doc, {}).get("role"),
+                    "lines": seen.get("lines", 0), "owner_texts": seen.get("owner_texts", 0)})
+    return out
+
+
 def label(record):
     return {"test_version": "test version", "training_mix": "training mix", "teacher_pages": "teacher pages",
-            "sealed_pages": "sealed page test", "validation_docs": "validation list", "dev_docs": "development list",
-            "language_drop": "language drop"}.get(record, record)
+            "sealed_pages": "sealed page test", "validation_docs": "validation list",
+            "dev_docs": "reader development list", "dev_pages": "cutter development pages",
+            "teacher_training": "teacher training pages", "language_drop": "language drop"}.get(record, record)
 
 
 def counts(roles):
@@ -124,7 +150,7 @@ def counts(roles):
 
 
 def owner_text(summary):
-    order = ("test", "teacher test", "validation", "development", "training", "excluded")
+    order = ("test", "teacher test", "validation", "development", "training", "teacher training", "excluded")
     leak = summary["leak"]
     lines = [f"documents both in the current test and in the last approved training set: {len(leak)}"
              + (f" ({', '.join(leak)})" if leak else "")]                    # first, every time, even when 0
@@ -134,7 +160,15 @@ def owner_text(summary):
             for doc, row in summary["unplaced_with_texts"]))
     lines.append("documents by role: " + ", ".join(f"{role} {summary['roles'][role]}" for role in order
                                                     if role in summary["roles"]))
+    lines.append("documents per record: " + ", ".join(f"{label(r)} {n}" for r, n in summary["per_record"].items()))
     lines.append(f"teacher draw: {len(summary['draw'])} rows; veto set: {len(summary['veto'])} rows")
+    if summary["proposals"]:
+        p = summary["proposals"]
+        lines.append(f"tag proposals by the old tagger, not yet yours: {len(p)} documents, "
+                     f"{sum(x['lines'] for x in p)} lines, {sum(x['owner_texts'] for x in p)} with your text; until "
+                     "you tap them they stay in the Georgian sets their records place them in")
+        lines += [f"  proposal: {x['doc']} {x['proposed']} (role {x['role']}; new function on your texts: "
+                  f"{x['new_function'] or 'no texts'})" for x in p]
     lines.append("tags: " + (", ".join(f"{doc} {script}" for doc, script in summary["tags"].items()) or "none"))
     lines += [f"conflict: {c['doc']} kept {c['kept']}, also {c['also']} ({c['why']})" for c in summary["conflicts"]]
     if summary["no_record"]:

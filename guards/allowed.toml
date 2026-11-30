@@ -561,3 +561,11 @@ why = "a planted string in a test (the first six letters)"
 [[georgian]]
 sha256 = "3c7945ef84a056f31517d33bc0023cb81d4101c770b54ece5d1664034ff98d1c"
 why = "a planted string in a test (one letter changed)"
+
+[[georgian]]
+sha256 = "26cf5b3b32c75c7fdd36630117c2e8ac36b9eceb0a03b021053cab4c1ff3d296"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "9fb1100198c47f569e0a0d6a01a2c86ea357b820e97f4869667df58c8d34cea6"
+why = "a planted string in a test"

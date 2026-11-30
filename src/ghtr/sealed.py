@@ -69,3 +69,18 @@ def sealed_status(cfg):
             lines.append(f"sealed test {name}: last opened {last['at']} for {last['for']} ({len(done)} opening"
                          f"{'s' if len(done) > 1 else ''})")
     return lines
+
+
+def import_history(cfg, name, log_sha256, last_change, source):
+    """The old project's opening log of a sealed set, imported once as the first opening record (kind history): its
+    fingerprint, where it came from and its last change, so the status does not start from "never"."""
+    if name not in sealed(cfg):
+        raise SealedError(f"{name} is not a sealed test")
+    if openings(cfg, name):
+        raise SealedError(f"{name} already has opening records; the history comes first, once")
+    folder = records_home(cfg, "openings") / name
+    folder.mkdir(parents=True, exist_ok=True)
+    record = {"id": f"{name}-000", "version": name, "kind": "imported history", "words": f"the old opening log ({source})",
+              "via": "the import", "for": "history", "at": last_change, "log_sha256": log_sha256}
+    create_record(folder / "000.json", (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    return record

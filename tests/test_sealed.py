@@ -63,3 +63,15 @@ def test_status_shows_the_last_opening(trained):
     assert line == f"sealed test {name}: last opened 2026-01-08T12:00:00+00:00 for r1 (1 opening)"
     folder = trained["cfg"].records_root / "openings" / name
     assert [json.loads(p.read_text())["for"] for p in sorted(folder.glob("*.json"))] == ["r1"]
+
+
+def test_old_opening_history_is_imported_first(trained):
+    """test-sets: The sealed page test"""
+    from ghtr import sealed
+
+    name = _seal(trained)
+    sealed.import_history(trained["cfg"], name, "0" * 64, "2026-01-02T14:30:00+00:00", "a made-up old log")
+    assert sealed.sealed_status(trained["cfg"]) == [f"sealed test {name}: last opened 2026-01-02T14:30:00+00:00 for "
+                                                    "history (1 opening)"]
+    with pytest.raises(sealed.SealedError, match=r"already has opening records"):
+        sealed.import_history(trained["cfg"], name, "0" * 64, "2026-01-02T14:30:00+00:00", "again")
