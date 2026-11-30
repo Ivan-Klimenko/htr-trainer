@@ -76,15 +76,27 @@ A check SHALL find pictures with no writing on them (blank or nearly blank crops
 - **THEN** all six are found
 
 ### Requirement: Handwriting versus print is checked, and adopted only with its bars
-A handwriting-versus-print check SHALL be adopted only if, on the owner's 120 labelled lines, it keeps ≥ 90 % of their handwritten lines and admits ≤ 10 % of the others; the old score filter SHALL not alone drop a Georgian line.
+A handwriting-versus-print check SHALL be adopted only by the owner's decision record, and only if on the owner's random 90 lines it keeps ≥ 90 % of handwritten and mixed lines and admits ≤ 10 % of the others.
 
-- **Source:** the owner's two handwriting cards of 2026-11-29 and their words "About another 90 lines - ok, I'll label them"; bars fixed 2026-11-29.
+- **Source:** the owner's handwriting cards of 2026-11-29 [S]; bars fixed 2026-11-29; mixed kept, owner 2026-11-30 (DECISIONS.md).
 - **Mark:** **FIXED** (old: a score filter alone dropped ~2,240 lines).
 - **Test:** `test_handwriting_check_bars`.
 
+#### Scenario: The old score filter alone
+- **WHEN** it fires on a Georgian line
+- **THEN** the line is not dropped for that alone
+
 #### Scenario: A check that keeps 85 % of the handwritten lines
-- **WHEN** it is evaluated on the 120
+- **WHEN** it is evaluated on the random 90
 - **THEN** it is not adopted
+
+#### Scenario: What the evaluation shows
+- **WHEN** a candidate is evaluated
+- **THEN** it shows the kept and admitted rates with their 95 % Wilson intervals, mixed lines as their own row, the 30 chosen lines (picked where the old filter fired) beside and never pooled, the old filter's own rates as a baseline (not a bar), and in words when a bar is met by the point rate only, with the interval's lower end beyond it
+
+#### Scenario: The lines have been seen
+- **WHEN** a candidate is evaluated on these lines
+- **THEN** the evaluation is logged with its candidate and threshold and shows how many evaluations were made on them so far; a changed threshold is a new candidate, the earlier result stays on record; without the records' rule for mixed lines no verdict is given
 
 ### Requirement: Lines that pass return as candidates
 Lines the old filter dropped that pass the adopted handwriting check SHALL return as training candidates with machine labels, counted in the plan as their own group.
