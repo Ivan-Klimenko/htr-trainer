@@ -271,10 +271,6 @@ def test_a_document_named_only_by_the_teachers_rows_is_teacher_test(setup):
     assert rows["w3"] == {"role": "teacher test", "source": "decision:IMP-test_version"}
 
 
-split_cli = pytest.mark.xfail(strict=True, reason="tests-first: split-apply takes the owner's lists (0.2.5)")
-
-
-@split_cli
 def test_split_apply_command_takes_the_owners_lists(setup, tmp_path):
     """catalogue: Documents held by the owner
 

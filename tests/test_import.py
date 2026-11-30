@@ -335,12 +335,10 @@ def test_a_box_in_the_line_map_waits(setup):
     assert acc["waiting"] == {importing.WAIT_BOX: 1} and acc["unexplained"] == 0
 
 
-dated = pytest.mark.xfail(strict=True, reason="tests-first: date-only old times (0.2.5)")
 TABLE_EX = TABLE.replace('[kinds]\n', '[kinds]\nexclusion = "flags"\n')
 CORNERS = [[1, 2], [9, 2], [9, 8], [1, 8]]
 
 
-@dated
 def test_a_date_only_row_takes_its_recording_bound(setup):
     """ledger: The existing owner ledger is imported once, completely
 
@@ -364,7 +362,6 @@ def test_a_date_only_row_takes_its_recording_bound(setup):
     assert acc["date_only"] == [{"seq": 11, "bound_seq": 10, "at": "2026-01-06T09:00:00Z", "state": "carried"}]
 
 
-@dated
 def test_every_imported_save_keeps_its_old_seq(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
@@ -375,7 +372,6 @@ def test_every_imported_save_keeps_its_old_seq(setup):
     assert saves and all(isinstance(e["fields"].get("old_seq"), int) for e in saves)
 
 
-@dated
 def test_a_date_only_row_without_a_bound_or_contradicted_stops(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
@@ -392,7 +388,6 @@ def test_a_date_only_row_without_a_bound_or_contradicted_stops(setup):
         importing.recording_bounds(later)
 
 
-@dated
 def test_a_recording_time_never_starts_the_two_minute_carry():
     """catalogue: A text belongs to the cut it was checked on"""
     from ghtr import texts

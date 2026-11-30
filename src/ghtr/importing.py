@@ -94,6 +94,44 @@ def stem_of(key):
     return stem.split("__", 1)[0], stem
 
 
+DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RECORDING = "the old ledger's recording time, not the moment the owner acted"
+DATE_ONLY_LISTED = "dated without a time and not placeable in the old chain (listed for the owner)"
+
+
+def bound_problems(rows):
+    """(bounds, problems): seq -> (bound seq, bound time) for every row the old ledger dated without a time (the time
+    of the last full-time row before it in the chain: the old ledger had recorded that row before this one), and
+    seq -> why a date-only row cannot be placed (no full time before it; a later save on its line earlier than the
+    bound, so the bound contradicts the record)."""
+    bounds, problems, last = {}, {}, None
+    for i, row in enumerate(rows):
+        if not DATE_ONLY.match(str(row["at"])):
+            last = row
+            continue
+        if last is None:
+            problems[row["seq"]] = f"seq {row['seq']}: a date-only time with no full time before it in the old ledger"
+            continue
+        stem = stem_of(row["key"])[1]
+        later = next((x for x in rows[i + 1:] if stem_of(x["key"])[1] == stem and not DATE_ONLY.match(str(x["at"]))
+                      and x["at"] < last["at"]), None)
+        if later is not None:
+            problems[row["seq"]] = (f"seq {row['seq']}: a later save on this line (seq {later['seq']}) is earlier than "
+                                    f"its recording bound ({last['at']})")
+            continue
+        bounds[row["seq"]] = (last["seq"], last["at"])
+    return bounds, problems
+
+
+def recording_bounds(rows):
+    """The recording bounds of the date-only rows; any row that cannot be placed stops it (the dry run lists such rows
+    for the owner instead of carrying them)."""
+    bounds, problems = bound_problems(rows)
+    if problems:
+        raise ImportStopped(problems[min(problems)])
+    return bounds
+
+
 def label_store_reason(row, answers):
     """A label-store row is never an owner text by itself: either the owner's own desk answer on the line carries the
     same text (carried there), or nothing shows the owner behind it (listed, and on the owner's list to confirm)."""
@@ -191,7 +229,24 @@ def dry_run(cfg, name, now):
             answers.setdefault(stem_of(row["key"])[1], set()).add(row["payload"]["text"].strip())
     by_kind, texts = {}, {"in": 0, "carried": 0, "waiting": 0, "listed": 0}
     waiting, waiting_rows = {}, []
+    (bounds, unplaceable), date_only = bound_problems(rows), []
     for row in rows:
+        if row["seq"] in unplaceable:            # listed for the owner, never carried at a guessed place
+            why = DATE_ONLY_LISTED
+            acc = by_kind.setdefault(row["kind"], {"read": 0, "carried": 0, "listed": {}})
+            acc["read"] += 1
+            texts["in"] += typed_text(row)
+            acc["listed"][why] = acc["listed"].get(why, 0) + 1
+            listed.append({"seq": row["seq"], "kind": row["kind"], "key": row["key"], "reason": why,
+                           "detail": unplaceable[row["seq"]]})
+            texts["listed"] += typed_text(row)
+            date_only.append({"seq": row["seq"], "state": "listed for the owner", "why": unplaceable[row["seq"]]})
+            continue
+        dated = row["seq"] in bounds
+        if dated:
+            bound_seq, bound_at = bounds[row["seq"]]
+            given = row["at"]
+            row = {**row, "at": bound_at}
         acc = by_kind.setdefault(row["kind"], {"read": 0, "carried": 0, "listed": {}})
         acc["read"] += 1
         texts["in"] += typed_text(row)
@@ -208,6 +263,9 @@ def dry_run(cfg, name, now):
         else:
             seen.add(identity)
             collection, why, fields = translate(row, table, rules, line_map, roles)
+        if dated and collection in (None, "WAIT"):
+            date_only.append({"seq": row["seq"], "bound_seq": bound_seq, "at": bound_at,
+                              "state": "waiting" if collection == "WAIT" else "listed"})
         if collection == "WAIT":
             waiting[why] = waiting.get(why, 0) + 1
             stem = stem_of(row["key"])[1]
@@ -222,6 +280,11 @@ def dry_run(cfg, name, now):
             listed.append({"seq": row["seq"], "kind": row["kind"], "key": row["key"], "reason": why})
             texts["listed"] += typed_text(row)
             continue
+        fields = {**fields, "old_seq": row["seq"]}
+        if dated:
+            fields.update(at_given=given, at_from=f"recorded in the old ledger after seq {bound_seq} at {bound_at}; the "
+                                                  "old record gave only a date", at_kind=RECORDING)
+            date_only.append({"seq": row["seq"], "bound_seq": bound_seq, "at": bound_at, "state": "carried"})
         collections.setdefault(collection, []).append({"key": why, "at": row["at"], "fields": fields})
         acc["carried"] += 1
         texts["carried"] += typed_text(row)
@@ -236,6 +299,7 @@ def dry_run(cfg, name, now):
                   "waiting_detail": {"stems": len({w["key"] for w in waiting_rows}),
                                      "with_owner_text": sum(w["owner_text"] for w in waiting_rows),
                                      "test_lines": sum(w["test_line"] for w in waiting_rows)},
+                  "date_only": date_only,
                   "unexplained": len(rows) - carried - len(waiting_rows) - len(listed)
                   + (texts["in"] - texts["carried"] - texts["waiting"] - texts["listed"]),
                   "old_ledger": {"rows": len(rows), "last_seq": rows[-1]["seq"] if rows else 0,
@@ -319,6 +383,12 @@ def summary(acc):
     for name, row in acc["store"].items():
         lines.append(f"desk store {name}: {row['store']} lines = {row['carried']} carried + {row.get('waiting', 0)} "
                      f"waiting, missing {len(row['missing'])}" + (f": {', '.join(row['missing'])}" if row["missing"] else ""))
+    for d in acc.get("date_only", []):
+        if "bound_seq" in d:
+            lines.append(f"date only: seq {d['seq']} {d['state']}, its time the old ledger's recording bound (after "
+                         f"seq {d['bound_seq']}, {d['at']}), not the moment the owner acted")
+        else:
+            lines.append(f"date only: {d['why']}; {d['state']}")
     lines.append(f"unexplained: {acc['unexplained']}")
     return "\n".join(lines) + "\n"
 

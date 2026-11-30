@@ -39,6 +39,8 @@ def text_entries(line):
         typed = {"cut": save["fields"]["cut"], "text": save["fields"]["text"], "ledger": save["n"],
                  "utc": save["utc"], "checked_by": "typed"}
         entries.append(typed)
+        if str(save["fields"].get("at_kind", "")).startswith("the old ledger's recording time"):
+            continue                   # a recording time is not the moment the owner acted: no own-cut-fix carry
         for fix in fixes:
             seconds = (utc_moment(fix["utc"]) - utc_moment(save["utc"])).total_seconds()
             fixed_cut = cut_id(fix["fields"].get("corners") or fix["fields"]["box"])
