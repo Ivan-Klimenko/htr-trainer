@@ -204,7 +204,6 @@ def test_writer_cap_counts_machine_rows():
     assert all(o in kept for o in owner)                                  # owner-typed lines are never capped
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: rows without a writer are not capped (0.2.10)")
 def test_rows_without_a_writer_are_counted_not_capped_as_one_writer():
     """training-set: The per-writer cap
 

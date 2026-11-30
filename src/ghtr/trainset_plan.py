@@ -7,7 +7,7 @@ from datetime import timezone
 
 from . import release, script
 from .cuts import PICTURE_KIND
-from .machine_rows import machine_rows_out
+from .machine_rows import machine_rows_out, without_writer
 
 
 def counts(rows, synthetic=()):
@@ -67,7 +67,8 @@ def make_plan(name, params, now, catalogue, rows, validation, reasons, never, re
             "never_train": {"documents": sorted(never), "reason": never,
                             "rows_out": machine_rows_out(rows, lambda r: r["doc"] in never),
                             "owner_rows_kept": sum(1 for r in rows if r["doc"] in never)},
-            "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
+            "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False),
+                           "rows_without_a_writer": without_writer(rows)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
             "synthetic": section or {"rows": 0, "draw": None, "note": "the card draws no synthetic lines"},
             "split": catalogue.record["split"], "picture_kind": params.get("picture_kind", PICTURE_KIND),

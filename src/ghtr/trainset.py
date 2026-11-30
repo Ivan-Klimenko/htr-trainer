@@ -12,7 +12,7 @@ import tomllib
 
 from . import empty, synth
 from .loader import read_manifest
-from .machine_rows import (cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
+from .machine_rows import (without_writer, cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
                            machine_outcome, machine_plan, make_machine_row, readings)
 
 from .cuts import PICTURE_KIND
@@ -25,7 +25,7 @@ from .trainset_base import TrainingSet, TrainSetError, check_params
 from .trainset_folder import check, check_folder, write, write_into
 from .trainset_plan import make_plan, manifest_bytes
 
-__all__ = ["KEPT_OUT", "NO_TEXT", "TrainSetError", "TrainingSet", "build", "cap_writers", "check", "check_folder",
+__all__ = ["KEPT_OUT", "NO_TEXT", "TrainSetError", "TrainingSet", "build", "cap_writers", "without_writer", "check", "check_folder",
            "check_labels", "check_language", "doubt_masked", "machine_mask", "machine_outcome", "write", "write_into"]
 
 

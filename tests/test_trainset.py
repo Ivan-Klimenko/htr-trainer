@@ -266,7 +266,7 @@ def test_writer_cap_field(sample_setup, ledger_home):
     with pytest.raises(trainset.TrainSetError, match="writer_cap is not given"):
         _built(sample_setup, ledger_home, params={"weights": PARAMS["weights"]}, write=False)
     ts = _built(sample_setup, ledger_home, params={**PARAMS, "writer_cap": 1})
-    assert ts.plan["rows"]["real"] == 5 and ts.plan["writer_cap"] == {"cap": 1, "rows_out": 0}   # owner text never capped
+    assert ts.plan["rows"]["real"] == 5 and ts.plan["writer_cap"] == {"cap": 1, "rows_out": 0, "rows_without_a_writer": 0}   # owner text never capped
 
 
 # Machine rows under the cap: tests/test_labels.py::test_writer_cap_counts_machine_rows

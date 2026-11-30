@@ -62,12 +62,17 @@ def cap_writers(rows, cap):
     -> (rows kept, rows out)."""
     kept, out, seen = [], [], {}
     for row in rows:
-        if row["label_source"] == "owner":
+        if row["label_source"] == "owner" or row.get("writer") is None:   # no writer named: the cap cannot apply
             kept.append(row)
             continue
         seen[row["writer"]] = seen.get(row["writer"], 0) + 1
         (kept if seen[row["writer"]] <= cap else out).append(row)
     return kept, out
+
+
+def without_writer(rows):
+    """Machine rows the cap cannot act on: no writer is named for them (counted in the plan)."""
+    return sum(1 for row in rows if row["label_source"] != "owner" and row.get("writer") is None)
 
 
 def take_out(rows, rule):
