@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import labels, ledger, release, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
-                             settle_cut, stop_if_owner_lines_vanished)
+                             settle_cut, settle_pictures, stop_if_owner_lines_vanished)
 from .pages_layout import page_reader, read_layout, read_pages
 from .roots import records_home
 from .split import check_change, from_record, load
@@ -179,7 +179,7 @@ def page_sizer(page_bytes):
     return size
 
 
-def build(cfg, ledger_home, stamp_path, now, previous=None):
+def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     """The build, as a sequence: stamp and split, pages and layouts, lines and identities, saves, each line settled."""
     records = ledger.read(ledger_home)
     stamp = json.loads(Path(stamp_path).read_text(encoding="utf-8"))
@@ -208,7 +208,10 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     geometry = load_geometry(cfg, lines)
     for line in lines.values():
         settle_texts(line, conflicts, page_size)
-        settle_cut(line, cutters, page_bytes, straight=geometry is not None)
+        settle_cut(line, cutters, page_bytes, straight=geometry is not None, pictures=workers <= 1)
+    if workers > 1:
+        settle_pictures(lines, page_bytes, workers)
+    for line in lines.values():
         settle_state(line)
     count_applied(lines, accounting)
     record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,

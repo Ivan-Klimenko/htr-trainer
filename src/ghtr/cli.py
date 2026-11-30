@@ -375,12 +375,12 @@ def cmd_ledger_check(args):
     return 0
 
 
-def build_catalogue(cfg, stamp_name, now):
+def build_catalogue(cfg, stamp_name, now, workers=1):
     """Build and write a catalogue from a desk stamp; print its summary line; -> the catalogue."""
     stamp = file_in(cfg, "desk_stamp", stamp_name)
     last = latest_run(cfg, "catalogue")
     previous = json.loads((last / "build.json").read_text(encoding="utf-8")) if last else None
-    built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous)
+    built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous, workers=workers)
     run = run_name(now)
     folder = run_folder(cfg, "catalogue", run)
     catalogue.write(folder, built)
@@ -407,7 +407,7 @@ def build_catalogue(cfg, stamp_name, now):
 
 
 def cmd_catalogue_build(args):
-    build_catalogue(from_args(args.config), args.stamp, datetime.now(timezone.utc))
+    build_catalogue(from_args(args.config), args.stamp, datetime.now(timezone.utc), workers=args.workers)
     return 0
 
 
@@ -655,6 +655,7 @@ def parser():
                                                                                     required=True)
     b = cat.add_parser("build", help="build the catalogue from the pages, layout, split and ledger")
     b.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    b.add_argument("--workers", type=int, default=1, help="processes making the pictures, page by page (default 1)")
     b.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     b.set_defaults(run=cmd_catalogue_build)
     ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)

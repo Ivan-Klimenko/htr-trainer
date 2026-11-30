@@ -160,7 +160,58 @@ def stop_if_owner_lines_vanished(vanished, routed):
 def current_entry(line):
     return next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
 
-def settle_cut(line, cutters, page_bytes, straight=False):
+def line_pictures(page_bytes, outline, band, straight, baseline):
+    """(the pictures' summary, whether the picture looks empty) of one line's current cut; PictureError when none."""
+    if straight:
+        made = make_straight(page_bytes, outline, baseline)
+        return summary_straight(made), is_empty(made["T"]["bytes"])
+    made = make(page_bytes, outline, band)
+    return summary(made), is_empty(made["T"]["bytes"])
+
+
+def pictures_of_page(page_bytes, items):
+    """A worker's part: every listed line of one page -> (id, summary, empty) or (id, None, the error)."""
+    out = []
+    for line_id, outline, band, straight, baseline in items:
+        try:
+            pictures, empty = line_pictures(page_bytes, outline, band, straight, baseline)
+            out.append((line_id, pictures, empty))
+        except PictureError as e:
+            out.append((line_id, None, str(e)))
+    return out
+
+
+def picture_job(line, straight):
+    current = current_entry(line)
+    return (line["id"], current["outline"], line.get("band"), straight,
+            baseline_of(line, line["current_cut"]) if straight else None)
+
+
+def settle_pictures(lines, page_bytes, workers):
+    """Every line's pictures made page by page in `workers` processes (each page read once); applied in line order.
+    A line without a picture stops the build, named."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    by_page = {}
+    for line in lines.values():
+        by_page.setdefault(line["page"], []).append(line)
+    results = {}
+    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+        futures = [pool.submit(pictures_of_page, page_bytes(group[0]), [picture_job(x, x["_straight"]) for x in group])
+                   for group in by_page.values()]
+        for future in futures:
+            for line_id, pictures, extra in future.result():
+                results[line_id] = (pictures, extra)
+    for line in lines.values():
+        pictures, extra = results[line["id"]]
+        if pictures is None:
+            raise BuildStopped(f"{line['label']}: the picture of its cut cannot be made ({extra})")
+        line["pictures"], line["empty_candidate"] = pictures, extra
+        del line["_straight"]
+
+
+def settle_cut(line, cutters, page_bytes, straight=False, pictures=True):
     """After the texts: an unmatched line's text on a cutter cut goes to a check; the old-cutter mark, the turned
     angle and the pictures of the current cut."""
     current = current_entry(line)
@@ -169,17 +220,14 @@ def settle_cut(line, cutters, page_bytes, straight=False):
         line["text"] = None
     line["old_cutter"] = current["by"] in ("layout", "earlier cutter") and current["cutter"] in cutters["retired"]
     line["cutter"] = next((c["cutter"] for c in reversed(line["cuts"]) if c["cutter"]), None)
+    baseline = baseline_of(line, line["current_cut"]) if straight else None
+    line["turned"] = turned(writing_frame(current["outline"], baseline) if straight else current["outline"])
+    if not pictures:                                 # made page by page in workers (settle_pictures)
+        line["_straight"] = straight
+        return
     try:
-        if straight:                                 # T/2, V2/2: the line straightened from its frame
-            baseline = baseline_of(line, line["current_cut"])
-            made = make_straight(page_bytes(line), current["outline"], baseline)
-            line["turned"] = turned(writing_frame(current["outline"], baseline))
-            line["pictures"] = summary_straight(made)
-        else:
-            line["turned"] = turned(current["outline"])
-            made = make(page_bytes(line), current["outline"], line.get("band"))
-            line["pictures"] = summary(made)
-        line["empty_candidate"] = is_empty(made["T"]["bytes"])
+        line["pictures"], line["empty_candidate"] = line_pictures(page_bytes(line), current["outline"],
+                                                                  line.get("band"), straight, baseline)
     except PictureError as e:
         raise BuildStopped(f"{line['label']}: the picture of its cut cannot be made ({e})") from None
 

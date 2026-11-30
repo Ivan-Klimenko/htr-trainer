@@ -11,7 +11,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-parallel = pytest.mark.xfail(strict=True, reason="tests-first: pictures page by page in workers (0.2.10)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
 
@@ -33,7 +32,6 @@ def _build(sample_setup, tmp_path, workers, straight):
     return lines, {k: v for k, v in built.record.items() if k != "built_at"}, built.conflicts
 
 
-@parallel
 @pytest.mark.parametrize("straight", [False, True])
 def test_pictures_in_workers_equal_the_serial_build(sample_setup, tmp_path, straight):
     """catalogue: One record per physical line"""
@@ -41,7 +39,6 @@ def test_pictures_in_workers_equal_the_serial_build(sample_setup, tmp_path, stra
     assert _build(sample_setup, tmp_path, 3, straight) == serial
 
 
-@parallel
 def test_catalogue_build_takes_workers(sample_setup, tmp_path, capsys):
     """catalogue: One record per physical line"""
     from ghtr.cli import main
@@ -51,11 +48,11 @@ def test_catalogue_build_takes_workers(sample_setup, tmp_path, capsys):
         assert main(["ledger", "sync", name, "--config", cfg]) == 0
     stamp = stamp_for(sample_setup["records_root"] / "ledger", sample_setup["data_root"] / "desk_stamp",
                       datetime.now(timezone.utc))
+    capsys.readouterr()
     assert main(["catalogue", "build", "--stamp", stamp.name, "--workers", "2", "--config", cfg]) == 0
     assert capsys.readouterr().out.splitlines()[0].startswith("catalogue build ")
 
 
-@parallel
 def test_a_failing_page_in_a_worker_stops_the_build_named(sample_setup, tmp_path):
     """catalogue: One record per physical line
 
