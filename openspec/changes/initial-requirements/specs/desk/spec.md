@@ -132,3 +132,26 @@ A label SHALL come only from the owner or from the machine readers; no agent SHA
 #### Scenario: A label whose source is an agent
 - **WHEN** any build reads it
 - **THEN** it is refused
+
+### Requirement: Card kinds and their writes are data, checked against routing
+Each card kind SHALL be data naming its buttons and what each writes (collection, key shape, fields); a button whose save has no route, or a route no button can produce, SHALL fail the build.
+
+- **Source:** research session review 2026-11-30 (the 233 unrouted card-level answers); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_known_bad_button_without_route_and_route_without_button`.
+
+#### Scenario: A new card kind before its route
+- **WHEN** the desk is built
+- **THEN** it fails and names the button and its key shape
+
+### Requirement: A desk never shrinks silently
+A build SHALL print, per section, cards in and out against the previous desk, and SHALL refuse a shrink without a recorded reason.
+
+- **Source:** research session review 2026-11-30 (the rule of test versions); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_known_bad_shrink_without_a_recorded_reason`.
+
+#### Scenario: Lines leave the catalogue
+- **WHEN** the next desk is built
+- **THEN** it refuses and names the section and the count
+
