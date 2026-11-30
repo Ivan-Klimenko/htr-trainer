@@ -48,20 +48,40 @@ def test_every_test_names_a_requirement():
     assert wrong == []
 
 
+def marked_tests():
+    """{(spec, title): [test names]} of the tests marked not built yet (strict xfail), by their requirement."""
+    out = {}
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        if path.name == Path(__file__).name:
+            continue
+        text = path.read_text(encoding="utf-8")
+        marks = {m for m in re.findall(r"^(\w+) = pytest\.mark\.xfail\(", text, re.M)}
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                decorated = any((isinstance(d, ast.Name) and d.id in marks) or "xfail" in ast.unparse(d)
+                                for d in node.decorator_list)
+                if decorated:
+                    lines = (ast.get_docstring(node) or "").splitlines()
+                    spec, _, title = (lines[0] if lines else "").partition(": ")
+                    out.setdefault((spec, title), []).append(f"{path.name}::{node.name}")
+    return out
+
+
 def test_every_requirement_has_a_test():
     """release: Every requirement has a passing test"""
-    found = named_tests()
-    without = sorted(f"{spec}: {title}" for spec, title in requirements() - set(LATER) if (spec, title) not in found)
+    found, marked = named_tests(), marked_tests()
+    passing = {key: [n for n in names if n not in marked.get(key, [])] for key, names in found.items()}
+    without = sorted(f"{spec}: {title}" for spec, title in requirements() - set(LATER) if not passing.get((spec, title)))
     assert without == []
-    marked = sorted(path.name for path in (ROOT / "tests").glob("test_*.py") if path.name != Path(__file__).name
-                    and "xfail(" in path.read_text(encoding="utf-8"))
-    assert marked == []                                                     # a test marked to fail does not pass
+    outside = sorted(name for key, names in marked.items() if key not in LATER for name in names)
+    assert outside == []        # a test marked to fail is allowed only for a pending (LATER) requirement
 
 
 def test_later_list_only_shrinks():
     """release: Every requirement has a passing test"""
-    found = named_tests()
-    assert [key for key in LATER if key in found] == []                  # its test arrived: the entry leaves LATER
+    found, marked = named_tests(), marked_tests()
+    done = [key for key in LATER if [n for n in found.get(key, []) if n not in marked.get(key, [])]]
+    assert done == []                                     # its test passes unmarked: the entry leaves LATER
     assert set(LATER) <= requirements()
 
 
