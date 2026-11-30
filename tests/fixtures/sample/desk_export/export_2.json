@@ -1,0 +1,118 @@
+{
+ "exported_at": "2026-01-06T10:00:00Z",
+ "collections": {
+  "answers": [
+   {
+    "key": "sample/docA/p1/l01",
+    "at": "2026-01-06T08:30:00Z",
+    "fields": {
+     "text": "გამარჯობა, ჩემო მეგობარო"
+    }
+   },
+   {
+    "key": "sample/docA/p1/l02",
+    "at": "2026-01-05T09:01:00Z",
+    "fields": {
+     "text": "დღეს კარგი ამინდია"
+    }
+   },
+   {
+    "key": "sample/docB/p1/l01",
+    "at": "2026-01-05T09:02:00Z",
+    "fields": {
+     "text": "წერილი ⁇ სახლიდან"
+    }
+   },
+   {
+    "key": "sample/docA/p1/l04",
+    "at": "2026-01-06T08:10:00Z",
+    "fields": {
+     "text": "ერთი, ორი, სამი, ოთხი"
+    }
+   }
+  ],
+  "cuts": [
+   {
+    "key": "sample/docA/p1/l02",
+    "at": "2026-01-05T09:03:00Z",
+    "fields": {
+     "box": [
+      10,
+      40,
+      610,
+      92
+     ]
+    }
+   }
+  ],
+  "tags": [
+   {
+    "key": "sample/docB",
+    "at": "2026-01-05T09:04:00Z",
+    "fields": {
+     "tag": "script",
+     "value": "Georgian"
+    }
+   }
+  ],
+  "flags": [
+   {
+    "key": "sample/docA/p1/l03",
+    "at": "2026-01-05T09:05:00Z",
+    "fields": {
+     "flag": "no text"
+    }
+   }
+  ],
+  "notes": [
+   {
+    "key": "sample/docB/p1/l01",
+    "at": "2026-01-05T09:06:00Z",
+    "fields": {
+     "note": "the second word is hard to read"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "key": "sample/msg/001",
+    "at": "2026-01-05T09:07:00Z",
+    "fields": {
+     "text": "please check the cut of line 2"
+    }
+   }
+  ],
+  "taps": [
+   {
+    "key": "sample/docA/p1/l01",
+    "at": "2026-01-05T09:08:00Z",
+    "fields": {
+     "choice": "yes"
+    }
+   },
+   {
+    "key": "sample/docB/p1/l01",
+    "at": "2026-01-06T08:20:00Z",
+    "fields": {
+     "choice": "no"
+    }
+   }
+  ],
+  "answers_log": [
+   {
+    "key": "sample/docA/p1/l01",
+    "at": "2026-01-05T09:00:00Z",
+    "fields": {
+     "text": "გამარჯობა ჩემო მეგობარო"
+    }
+   },
+   {
+    "key": "sample/docA/p1/l04",
+    "at": "2026-01-06T08:00:00Z",
+    "fields": {
+     "text": "ერთი, ორი, სამი"
+    }
+   }
+  ]
+ }
+}

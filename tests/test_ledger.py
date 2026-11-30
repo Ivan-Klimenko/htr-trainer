@@ -1,0 +1,215 @@
+"""ledger: Every owner save is kept once, in order; The ledger is a hash chain, anchored in git.
+
+The ledger is a folder of segments, one per sync that added something: <home>/<NNNNNN>/records.jsonl (one record per line)
+and segment.json (export, sync time, first record number, count, head before and after, package version). Segments are
+written once and never rewritten. The command's home is <output root>/ledger; the rehearsal uses a home inside its own
+run folder. A record: n, kind, collection, key, at, fields, source, id (the save's identity: collection, key, at and fields,
+so a save seen first as current and later in the write log is one save), prev (the previous record's hash), hash.
+The two later ledger requirements (a fresh desk stamp, saves after a build) come with the first build, the catalogue.
+"""
+import json
+import shutil
+
+import pytest
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
+         "taps": "tap"}
+
+
+def export_file(folder, name, collections, exported_at="2026-01-07T10:00:00Z"):
+    path = folder / name
+    path.write_text(json.dumps({"exported_at": exported_at, "collections": collections}, ensure_ascii=False),
+                    encoding="utf-8")
+    return path
+
+
+def save(key, at, **fields):
+    return {"key": key, "at": at, "fields": fields}
+
+
+def segment_files(home):
+    return {p.relative_to(home): p.read_bytes() for p in sorted(home.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture
+def exports(sample_setup):
+    return sample_setup["data_root"] / "desk_export"
+
+
+@NOT_BUILT
+def test_sync_keeps_every_save_once(exports, tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    added = ledger.sync(home, exports / "export_1.json")
+    assert len(added) == 9
+    assert {r["kind"] for r in added} == set(KINDS.values())
+    assert [r["n"] for r in added] == list(range(1, 10))
+    assert [r["at"] for r in added] == sorted(r["at"] for r in added)
+    assert all(r["source"] == f"export_1.json:{r['collection']}" for r in added)
+    assert ledger.read(home) == added
+
+
+@NOT_BUILT
+def test_overwritten_and_repeated_saves_are_kept_once(exports, tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    first = segment_files(home)
+    added = ledger.sync(home, exports / "export_2.json")
+    assert [(r["key"], r["at"]) for r in added] == [
+        ("sample/docA/p1/l04", "2026-01-06T08:00:00Z"), ("sample/docA/p1/l04", "2026-01-06T08:10:00Z"),
+        ("sample/docB/p1/l01", "2026-01-06T08:20:00Z"), ("sample/docA/p1/l01", "2026-01-06T08:30:00Z")]
+    assert [r["source"] for r in added][:1] == ["export_2.json:answers_log"]
+    records = ledger.read(home)
+    assert len(records) == 13 and [r["n"] for r in records] == list(range(1, 14))
+    assert {p: b for p, b in segment_files(home).items() if p in first} == first      # earlier segments untouched
+
+
+@NOT_BUILT
+def test_two_saves_on_one_line_later_is_current(exports, tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    ledger.sync(home, exports / "export_2.json")
+    current = ledger.current(ledger.read(home))
+    assert current[("answer", "sample/docA/p1/l04")]["fields"]["text"] == "ერთი, ორი, სამი, ოთხი"
+    assert current[("answer", "sample/docA/p1/l01")]["at"] == "2026-01-06T08:30:00Z"
+
+
+@NOT_BUILT
+def test_same_export_twice_adds_nothing(exports, tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    before = segment_files(home)
+    assert ledger.sync(home, exports / "export_1.json") == []
+    assert segment_files(home) == before
+
+
+@NOT_BUILT
+def test_known_bad_save_without_time_is_refused(tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    bad = export_file(tmp_path, "bad.json", {"answers": [save("k1", "2026-01-07T09:00:00Z", text="ა"),
+                                                          {"key": "k2", "fields": {"text": "ბ"}}]})
+    with pytest.raises(ledger.ExportError, match=r"bad\.json: answers: k2: no time"):
+        ledger.sync(tmp_path / "ledger", bad)
+    assert not (tmp_path / "ledger").exists()
+
+
+@NOT_BUILT
+def test_known_bad_unknown_collection_is_refused(tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    bad = export_file(tmp_path, "bad.json", {"answrs": [save("k1", "2026-01-07T09:00:00Z", text="ა")]})
+    with pytest.raises(ledger.ExportError, match="unknown collection 'answrs'"):
+        ledger.sync(tmp_path / "ledger", bad)
+
+
+def _synced_twice(exports, home):
+    from ghtr import ledger
+
+    ledger.sync(home, exports / "export_1.json")
+    ledger.sync(home, exports / "export_2.json")
+    return home / "000001" / "records.jsonl", home / "000002" / "records.jsonl"
+
+
+def _rewrite(path, change):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join(change(lines)) + "\n", encoding="utf-8")
+
+
+@NOT_BUILT
+def test_chain_catches_tampering(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    cases = {
+        "edited": lambda lines: [lines[0].replace("გამარჯობა", "გამარჯობათ")] + lines[1:],
+        "removed": lambda lines: lines[:2] + lines[3:],
+        "reordered": lambda lines: [lines[1], lines[0]] + lines[2:],
+    }
+    for name, change in cases.items():
+        home = tmp_path / name
+        first, _ = _synced_twice(exports, home)
+        _rewrite(first, change)
+        with pytest.raises(ledger.ChainBroken, match=r"record \d+"):
+            ledger.read(home)
+
+
+@NOT_BUILT
+def test_chain_catches_a_removed_segment(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    _synced_twice(exports, home)
+    shutil.rmtree(home / "000001")
+    with pytest.raises(ledger.ChainBroken):
+        ledger.read(home)
+
+
+@NOT_BUILT
+def test_head_must_match_the_recorded_head(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    _synced_twice(exports, home)
+    head = ledger.check(home)
+    assert ledger.check(home, expect_head=head) == head
+    with pytest.raises(ledger.HeadMismatch, match=head):
+        ledger.check(home, expect_head="0" * 64)
+
+
+@NOT_BUILT
+def test_known_bad_command_on_a_tampered_ledger_stops(sample_setup, capsys):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr.cli import main
+
+    cfg = str(sample_setup["config"])
+    assert main(["ledger", "sync", "export_1.json", "--config", cfg]) == 0
+    records = sample_setup["output_root"] / "ledger" / "000001" / "records.jsonl"
+    _rewrite(records, lambda lines: [lines[0].replace("გამარჯობა", "გამარჯობათ")] + lines[1:])
+    capsys.readouterr()
+    assert main(["ledger", "sync", "export_2.json", "--config", cfg]) == 2
+    assert "ledger chain broken at record 1" in capsys.readouterr().err
+    assert not (sample_setup["output_root"] / "ledger" / "000002").exists()
+
+
+@NOT_BUILT
+def test_cli_sync_and_check(sample_setup, capsys):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr.cli import main
+
+    cfg = str(sample_setup["config"])
+    assert main(["ledger", "sync", "export_1.json", "--config", cfg]) == 0
+    assert main(["ledger", "sync", "export_2.json", "--config", cfg]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["ledger sync export_1.json: 9 added, 9 records", "ledger sync export_2.json: 4 added, 13 records"]
+    assert main(["ledger", "check", "--config", cfg]) == 0
+    line = capsys.readouterr().out.strip()
+    assert line.startswith("ledger: 13 records, head ") and len(line.split()[-1]) == 64
+
+
+@NOT_BUILT
+def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
+    """config: Inputs are registered"""
+    from conftest import write_config
+    from ghtr.cli import main
+
+    cfg = write_config(tmp_path / "list_only.toml", sample_setup["data_root"], sample_setup["output_root"],
+                       sample_setup["model_root"], {"desk_export": ["list"]})
+    assert main(["ledger", "sync", "export_1.json", "--config", str(cfg)]) == 2
+    assert "desk_export: not listed for read" in capsys.readouterr().err

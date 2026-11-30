@@ -16,6 +16,7 @@ import pytest
 from conftest import write_config
 
 ROOT = Path(__file__).resolve().parent.parent
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 SRC = ROOT / "src" / "ghtr"
 
 # A machine path in code: a home, user, mount or temp folder, a drive letter, or a path starting at "~/".
@@ -193,3 +194,25 @@ def test_input_outside_data_root_refused(sample_setup, tmp_path):
                            sample_setup["model_root"], {folder: ["read"]})
         with pytest.raises(ConfigError, match="is not a folder under the data root"):
             load(bad)
+
+
+@NOT_BUILT
+def test_config_inputs_are_read_only(sample_setup):
+    """config: Inputs are registered"""
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    with pytest.raises(TypeError):
+        cfg.inputs["desk_export"] = frozenset({"train"})
+
+
+@NOT_BUILT
+def test_run_name_used_twice_is_refused(sample_setup):
+    """config: The data root is read-only"""
+    from ghtr.config import load
+    from ghtr.roots import RunNameUsed, run_folder
+
+    cfg = load(sample_setup["config"])
+    run_folder(cfg, "rehearse", "20260101T000000Z")
+    with pytest.raises(RunNameUsed, match="run name already used: rehearse/20260101T000000Z"):
+        run_folder(cfg, "rehearse", "20260101T000000Z")

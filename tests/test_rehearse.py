@@ -6,6 +6,10 @@ is asserted here once; a later link changes only the expected states below, neve
 """
 import re
 
+import pytest
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
 LINKS = ["config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "desk"]
 HEADER = re.compile(r"^rehearse level 1 run (?P<run>\d{8}T\d{6}Z) version (?P<version>\S+)$")
@@ -14,7 +18,7 @@ VERDICT = re.compile(r"^rehearse level 1: (?:PASS|FAIL at (?P<at>[a-z-]+))$")
 
 # What each link prints today. A new link's implementation commit moves it from "FAIL not built yet" to "PASS" and
 # moves the stopping point one link on.
-EXPECTED = {"config": ("PASS", None), "ledger": ("FAIL", "not built yet")}
+EXPECTED = {"config": ("PASS", None), "ledger": ("PASS", None), "routing": ("FAIL", "not built yet")}
 EXPECTED.update({link: ("FAIL", "not run") for link in LINKS if link not in EXPECTED})
 
 
@@ -33,6 +37,7 @@ def parse(out):
     return HEADER.match(head), states, m["at"]
 
 
+@NOT_BUILT
 def test_rehearse_level1(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import __version__
@@ -72,3 +77,14 @@ def test_known_bad_failing_link_stops_the_rehearsal(sample_setup, capsys, monkey
     assert code == 1 and at == "config"
     assert states["config"] == ("FAIL", "planted fault")
     assert all(states[link] == ("FAIL", "not run") for link in LINKS[1:])
+
+
+@NOT_BUILT
+def test_rehearsal_ledger_stays_in_its_run_folder(sample_setup, capsys):
+    """rehearsal: One rehearsal command, two levels"""
+    from ghtr.cli import main
+
+    main(["rehearse", "--config", str(sample_setup["config"])])
+    run = HEADER.match(capsys.readouterr().out.split("\n")[0])["run"]
+    assert not (sample_setup["output_root"] / "ledger").exists()
+    assert (sample_setup["output_root"] / "rehearse" / run / "ledger" / "000001" / "records.jsonl").exists()

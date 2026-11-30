@@ -1,7 +1,7 @@
 """Shared test helpers: the synthetic sample and a configuration file that points at a copy of it.
 
-The sample lives in tests/fixtures/sample (synthetic pictures with their render records, a hand-written ledger and desk
-export). Tests never use it in place: `sample_setup` copies it into a temporary data root and writes a configuration file
+The sample lives in tests/fixtures/sample (synthetic pictures with their render records, hand-written desk
+exports). Tests never use it in place: `sample_setup` copies it into a temporary data root and writes a configuration file
 naming that data root, an output root and a model root, all under the test's temporary folder.
 """
 import json
@@ -15,7 +15,6 @@ SAMPLE = ROOT / "tests" / "fixtures" / "sample"
 
 # The input registry the sample is used with: folder (relative to the data root) -> allowed uses.
 SAMPLE_INPUTS = {
-    "ledger": ["read", "list"],
     "desk_export": ["read", "list"],
     "lines": ["train", "test", "read", "list"],
 }
