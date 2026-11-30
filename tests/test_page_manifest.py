@@ -155,3 +155,40 @@ def test_pages_are_added_never_changed(sample_setup, tmp_path):
     twin.write_bytes(open(entries[0]["path"], "rb").read())
     with pytest.raises(BuildStopped, match=r"docA/p1\.jpg and docC/p1\.jpg hold the same picture"):
         pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.jpg", "path": str(twin)}], add=True)
+
+
+in_split = pytest.mark.xfail(strict=True, reason="tests-first: real data names every document in the split (0.2.4)")
+
+
+@in_split
+def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_path):
+    """catalogue: The split is a records file changed only by decisions
+
+    With pages from a manifest (real data), every document with a page, a layout or a ledger save must appear in the
+    split by name with a source; any that does not is listed and the build stops (the sample's folder of pages keeps
+    "a document not listed is training")."""
+    import shutil
+    from datetime import datetime, timedelta, timezone
+
+    from conftest import stamp_for, sync_exports
+    from ghtr import catalogue, pages_layout
+    from ghtr.config import load
+    from ghtr.stops import BuildStopped
+
+    cfg = load(sample_setup["config"])
+    pages = sample_setup["data_root"] / "pages"
+    lying = tmp_path / "lying"
+    shutil.copytree(pages, lying)
+    for p in pages.rglob("*.png"):
+        p.unlink()
+    entries = [{"doc": p.parent.name, "name": p.relative_to(lying).as_posix(), "path": str(p)}
+               for p in sorted(lying.rglob("*.png")) if p.name != "p1_copy.png"]
+    pages_layout.register_pages(cfg, entries)
+    split = sample_setup["records_root"] / "split.toml"
+    split.write_text(split.read_text(encoding="utf-8") + '\n[documents.docA]\nrole = "training"\nsource = "decision:D0001"\n',
+                     encoding="utf-8")
+    now = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
+                                                                          "export_3.json", "export_4.json"))
+    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docB"):
+        catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
