@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_register_pool.py": "synthetic register-pool"}    # tests-first files of the step in progress
+BUILDING = {"test_register_pool.py": "synthetic register-pool", "test_train.py": "the configuration hash in the receipt"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 

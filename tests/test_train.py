@@ -535,3 +535,24 @@ def test_a_loss_that_is_not_finite_stops_the_run(ready, monkeypatch):
     with pytest.raises(train.TrainingStopped, match="^loss: not a finite number at step 3"):
         _run(ready)
     assert not (ready["tmp"] / "run" / "model.pt").exists()
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the configuration's hash in the plan and the receipt (0.2.12)")
+def test_the_receipt_carries_the_configurations_hash(ready):
+    """training: Start receipt
+
+    The machine's configuration is written by hand by its nature: the training set's plan records its sha256, the
+    receipt carries it, and a change between the set's build and the run stops the job before any model exists."""
+    import hashlib
+
+    from ghtr import train
+
+    cfg, card = ready["cfg"], ready["card"]
+    digest = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
+    got = train.receipt(cfg, card)
+    assert got["config_sha256"] == digest
+    plan = json.loads((train.trainset_folder(cfg, card) / "plan.json").read_text(encoding="utf-8"))
+    assert plan["config_sha256"] == digest
+    cfg.path.write_text(cfg.path.read_text(encoding="utf-8") + "# a hand change\n", encoding="utf-8")
+    with pytest.raises(train.TrainingStopped, match=r"^configuration: .* changed since the training set was built"):
+        train.check_receipt(cfg, card, train.receipt(cfg, card))
