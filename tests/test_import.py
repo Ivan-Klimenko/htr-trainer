@@ -203,3 +203,18 @@ def test_import_writes_nothing_under_the_repository(setup):
     importing.dry_run(_cfg(setup), "first", NOW)
     importing.apply(_cfg(setup), "first")
     assert stray.stray(before, stray.tree_state(root)) == []
+
+
+def test_labels_typed_by_a_person_are_owner_texts(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    rows = _rows(extra=[("label_store", "label:rd1__d1__d1__p01__l07", "2026-01-06T10:00:00Z",
+                         {"label": "made-up typed label", "by": "human:audit", "why": ""})])
+    _register(setup, rows, TABLE.replace('[kinds_listed]\nlabel_store = "machine labels: they come with the machine-label '
+                                         'files, not as owner saves"\n', '[kinds_listed]\n').replace(
+        'msg = "messages"\n', 'msg = "messages"\nlabel_store = "answers"\n'))
+    acc = importing.dry_run(_cfg(setup), "labels", NOW)
+    assert acc["texts"] == {"in": 6, "carried": 3, "listed": 3}            # the person-typed label is an owner text
+    export = json.loads((setup["output_root"] / "import" / "labels" / "export.json").read_text(encoding="utf-8"))
+    assert "made-up typed label" in [e["fields"].get("text") for e in export["collections"]["answers"]]

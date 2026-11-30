@@ -106,8 +106,8 @@ def translate(row, table, rules):
 def fields_of(row, collection):
     payload = row["payload"]
     fields = {}
-    if collection in ("answers", "messages", "notes") and "text" in payload:
-        fields["text"] = payload["text"]
+    if collection in ("answers", "messages", "notes") and ("text" in payload or "label" in payload):
+        fields["text"] = payload["text"] if "text" in payload else payload["label"]   # a label-store row's label
     if collection == "flags":
         fields["flag"] = payload.get("kind")
     if collection == "cuts" and payload.get("corners"):
@@ -122,7 +122,13 @@ def fields_of(row, collection):
 # --- The dry run ------------------------------------------------------------------------------------------------------
 
 def typed_text(row):
-    return row["kind"] == "answer" and bool((row["payload"].get("text") or "").strip())
+    """An owner's typed text: an answer's text, or a label typed by a person into the label store."""
+    payload = row["payload"]
+    if row["kind"] == "answer":
+        return bool((payload.get("text") or "").strip())
+    if row["kind"] == "label_store":
+        return str(payload.get("by", "")).startswith("human") and bool((payload.get("label") or "").strip())
+    return False
 
 
 def dry_run(cfg, name, now):
