@@ -31,6 +31,12 @@ TEXT_RULES = [
     ("a document number", re.compile(r"\b[a-z][a-z0-9]*__\d{4,}|(?i:\b(?:doc(?:ument)?s?|pages?|fonds?|delo|opis)\b)"
                                      r"[^0-9\n]{0,12}(?<![\d.])[1-9]\d{4,6}(?!\d)")),
 ]
+EXAMPLES = {     # each rule's planted example: the guard's own positive controls (tests/test_public_repo.py)
+    "an e-mail address": "write to someone@example.org",
+    "a home or server path": 'ROOT = "/home/someone/project"',
+    "a host name or address": "ssh server.local or 10.1.2.3",
+    "a document number": "#### Scenario: Known-bad: documents 12345 (German) and 67890 (Russian)",
+}
 LETTER = "\u10a0-\u10c5\u10c7\u10cd\u10d0-\u10ff\u1c90-\u1cba\u1cbd-\u1cbf\u2d00-\u2d25\u2d27\u2d2d"
 GEORGIAN_RUN = re.compile(f"[{LETTER}](?:[{LETTER}0-9 ,.;:!?()\\-\u2014\u2013\u00ab\u00bb\u201e\u201c\u2047\u2116/]*"
                           f"[{LETTER}\u2047])?")

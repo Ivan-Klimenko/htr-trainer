@@ -1,7 +1,9 @@
 # How the project changes (from the baseline on)
 
 Decided by the owner on 2026-11-30 (DECISIONS.md: "1 yes, 2 yes, 3 yes"). OpenSpec holds the requirements; this page
-says how they change.
+says how they change. It takes effect after the build: setting up and running OpenSpec (its configuration, archiving
+the baseline) is the owner's own activity then (owner 2026-11-30: "I want to finish our project building and then I
+will configure the openspec properly, it will be a separate activity").
 
 ## 1. Closing the baseline
 When the widening's closing test passes (every requirement has a passing test), the change `initial-requirements` is

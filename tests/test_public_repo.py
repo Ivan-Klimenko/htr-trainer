@@ -92,3 +92,24 @@ def test_hooks_run_the_guard():
         assert "guards/public_repo.py" in text, hook
     assert subprocess.run(["git", "config", "core.hooksPath"], cwd=ROOT, capture_output=True,
                           text=True).stdout.strip() == ".githooks"
+
+
+def test_every_pattern_hits_its_example():
+    """release: The repository is public, so what may enter it is checked"""
+    guard = _guard()
+    assert [label for label, _ in guard.TEXT_RULES] == list(guard.EXAMPLES)
+    for label, rule in guard.TEXT_RULES:
+        assert rule.search(guard.EXAMPLES[label]), label                  # a pattern that matches nothing fails here
+    assert guard.GEORGIAN_RUN.findall("x ქალაქი თბილისი, 1885 y") == ["ქალაქი თბილისი"]
+
+
+def test_the_numbers_that_got_through_are_caught(tmp_path):
+    """release: The repository is public, so what may enter it is checked"""
+    guard = _guard()
+    lines = ["#### Scenario: Known-bad: documents 12345 (German) and 67890 (Russian)",
+             '| Q2 | Answers on tags | They become proposals, shown to you as one tap ("Yes, tag document 12345 '
+             'German"). |']
+    (tmp_path / "spec.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    found = guard.findings(tmp_path, files=["spec.md"], allowed={"files": {}, "lines": [], "georgian": []})
+    assert [f.split(": ", 2)[:2] for f in found] == [["spec.md:1", "a document number"],
+                                                     ["spec.md:2", "a document number"]]

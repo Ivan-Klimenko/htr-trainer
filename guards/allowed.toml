@@ -509,3 +509,47 @@ why = "the scorer's known-answer table"
 [[georgian]]
 sha256 = "faf55ce244833c2740bd423423a6210ed486570412620cd4c19cd9536294867c"
 why = "the scorer's known-answer table"
+
+[[lines]]
+path = "guards/public_repo.py"
+sha256 = "055bccbcf2b6d6e9b4e131a48e5124480ff997eda3cfa6fe2b41800d28f149b6"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[lines]]
+path = "guards/public_repo.py"
+sha256 = "4d8bd3960189292708488c645395f278dcac1cc966f9fbdeecf2d35bee0f3f5e"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[lines]]
+path = "guards/public_repo.py"
+sha256 = "61ae1da8e23335d8fe5488c7ae839b6d0ae46df4c73df607f2a6f32f0056f93b"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[lines]]
+path = "guards/public_repo.py"
+sha256 = "46df2e5b130244ccfb89b115d92f4985bc5a455047e4acc9ce7b3d1e4358de00"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "dc07cc985061af6fc1bbf5d6d65cb41db79c021cd4e05f2b31d3a710616fdc1f"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "a36b238a14c3a0c32c14728a37c806365523e8cb757c83b432571e62b6ba5b69"
+why = "a planted known-bad example (the guard's positive control)"
+
+[[georgian]]
+sha256 = "60f6102335e6cf8a0e7dde8d4b23dfe36c8df9e02da8ec602d156997600ebaec"
+why = "a planted string in a test"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "ae36acaa1f910ad14b262878f87da2b4856f439dab9d6838c2e77b9b48f5181d"
+why = "a planted known-bad example in a test (made-up numbers)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "d182d7797bbcfe8820e4e1b249d295565f62e4b3e5d59137171cec68f33a898e"
+why = "a planted known-bad example in a test (made-up numbers)"
