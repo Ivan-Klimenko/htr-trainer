@@ -110,6 +110,17 @@ The split SHALL be a records-root file, one row per non-training document, each 
 - **WHEN** the existing ledger is imported
 - **THEN** the first split is derived from the data (the current test's, development and teacher documents) and shown to the owner as a list to confirm
 
+### Requirement: Documents held by the owner
+A document the owner holds, to look at closely before giving it a role, SHALL have the role "held", set only by an owner's decision; every builder (training set, test version, development selection) SHALL leave its lines out and count them under the reason "held by the owner to look at closely"; the desk SHALL show held documents in their own section with their count; the owner's lists SHALL be applied by their sha256, and a later owner decision may give a held document any role.
+
+- **Source:** the owner 2026-11-30 (the documents no old record places: "Leave them held, I meant"; the amended decision approved "Approve as written"); research session review 2026-11-30; added after approval.
+- **Mark:** **FIXED** (new).
+- **Test:** `test_held_documents_leave_every_builder`, `test_desk_shows_held_documents`, `test_apply_holds_the_owners_list`, `test_apply_stops_on_a_bad_list`.
+
+#### Scenario: Known-bad: a document in both the held list and the training list
+- **WHEN** the owner's lists are applied
+- **THEN** the apply stops and names the document; a list changed after approval or a document no record left unplaced stops it too, and nothing is written
+
 ### Requirement: Routed test lines agree with roles
 An answer routed as a test line on a line whose role is not test, or routed as a line on a test line, SHALL stop the build and name the line.
 

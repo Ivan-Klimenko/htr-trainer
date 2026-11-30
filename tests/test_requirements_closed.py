@@ -15,8 +15,8 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {}    # tests-first files of the step in progress
-LATER = {}    # later steps' requirements, each with its step, until its test arrives
+BUILDING = {"test_held.py": "(d) the held-by-owner place"}    # tests-first files of the step in progress
+LATER = {("catalogue", "Documents held by the owner"): "(d) the held-by-owner place"}    # later steps' requirements, each with its step, until its test arrives
 
 
 def requirements():
