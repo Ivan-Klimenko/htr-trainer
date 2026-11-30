@@ -16,6 +16,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from . import __version__, reading, testset
+from .script import is_mtavruli, letter_script, to_mkhedruli
 from .roots import records_home, run_folder, write_record
 
 BUCKETS = ("Georgian", "Latin", "Cyrillic")
@@ -36,12 +37,8 @@ class ScoreError(Exception):
 # --- The Georgian view ----------------------------------------------------------------------------------------------
 
 def fold(ch):
-    code = ord(ch)
-    if 0x1C90 <= code <= 0x1CBA:                              # Mtavruli -> Mkhedruli
-        return chr(code - 0x1C90 + 0x10D0)
-    if 0x1CBD <= code <= 0x1CBF:
-        return chr(code - 0x1CBD + 0x10FD)
-    return OLD_LETTERS.get(ch, ch)
+    """Mtavruli and the five old letters (and ჶ) to their Mkhedruli forms."""
+    return OLD_LETTERS.get(ch, to_mkhedruli(ch))
 
 
 def view(text):
@@ -51,16 +48,9 @@ def view(text):
 
 
 def script(ch):
-    code = ord(ch)
-    if 0x10A0 <= code <= 0x10FF or 0x1C90 <= code <= 0x1CBF or 0x2D00 <= code <= 0x2D2F:
-        return "Georgian"
-    if ch.isalpha():
-        name = unicodedata.name(ch, "")
-        if name.startswith("LATIN"):
-            return "Latin"
-        if name.startswith("CYRILLIC"):
-            return "Cyrillic"
-    return None
+    """A character's bucket script, from the package's one script function (None for digits, symbols, spaces)."""
+    found = letter_script(ch)
+    return found if found in BUCKETS else None
 
 
 def neighbours(text, i):
@@ -87,11 +77,11 @@ def bucket(text, i):
 
 # --- Character edits by bucket --------------------------------------------------------------------------------------
 
-def line_errors(reference, reading_text):
-    """{bucket: (errors, characters)} for one line, after the Georgian view of both texts."""
-    ref, hyp = view(reference), view(reading_text)
+def align(ref, hyp):
+    """The cheapest edit alignment of two viewed texts; -> (steps, cost). A step is "match", "delete", "insert" or
+    ("doubt", k): the reference's ⁇ takes the reading's characters from k on."""
     n, m = len(ref), len(hyp)
-    delete = [0 if (ref[i] == DOUBT or free_space(ref, i)) else 1 for i in range(n)]
+    delete = [deletion_cost(ref, i) for i in range(n)]
     insert = [0 if free_space(hyp, j) else 1 for j in range(m)]
     inf = float("inf")
     cost = [[inf] * (m + 1) for _ in range(n + 1)]
@@ -103,7 +93,7 @@ def line_errors(reference, reading_text):
                 continue
             options = []
             if i > 0 and ref[i - 1] == DOUBT:
-                best = min(range(j + 1), key=lambda k: (cost[i - 1][k], -k))
+                best = min(range(j + 1), key=lambda k: (cost[i - 1][k], -k))     # the least absorbed, on a tie
                 options.append((cost[i - 1][best], ("doubt", best)))
             if i > 0 and j > 0 and ref[i - 1] != DOUBT:
                 options.append((cost[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]), ("match", None)))
@@ -112,29 +102,50 @@ def line_errors(reference, reading_text):
             if j > 0:
                 options.append((cost[i][j - 1] + insert[j - 1], ("insert", None)))
             cost[i][j], step[i][j] = min(options, key=lambda o: o[0])
-    errors = dict.fromkeys(BUCKETS, 0)
-    absorbed = []
-    i, j = n, m
+    steps, i, j = [], n, m
     while i or j:
         kind, k = step[i][j]
+        steps.append((kind, i, j, k))
+        i, j = (i - 1, k) if kind == "doubt" else (i - 1, j - 1) if kind == "match" else (i - 1, j) \
+            if kind == "delete" else (i, j - 1)
+    return list(reversed(steps)), cost[n][m]
+
+
+def deletion_cost(ref, i):
+    return 0 if (ref[i] == DOUBT or free_space(ref, i)) else 1
+
+
+def charge(ref, hyp, steps):
+    """Each error to its bucket (the reference character's, or an inserted character's script), and what ⁇ took."""
+    errors, absorbed = dict.fromkeys(BUCKETS, 0), []
+    for kind, i, j, k in steps:
         if kind == "doubt":
             absorbed.append(j - k)
-            i, j = i - 1, k
         elif kind == "match":
             errors[bucket(ref, i - 1)] += ref[i - 1] != hyp[j - 1]
-            i, j = i - 1, j - 1
         elif kind == "delete":
-            errors[bucket(ref, i - 1)] += delete[i - 1]
-            i -= 1
+            errors[bucket(ref, i - 1)] += deletion_cost(ref, i - 1)
         else:
-            errors[bucket(hyp, j - 1)] += insert[j - 1]
-            j -= 1
+            errors[bucket(hyp, j - 1)] += 0 if free_space(hyp, j - 1) else 1
+    return {"errors": errors, "absorbed": (sum(absorbed), max(absorbed, default=0))}
+
+
+def count_chars(ref):
+    """The reference characters that count, by bucket (not ⁇, not a free space)."""
     chars = dict.fromkeys(BUCKETS, 0)
-    for i in range(n):
-        if delete[i]:
+    for i in range(len(ref)):
+        if deletion_cost(ref, i):
             chars[bucket(ref, i)] += 1
-    out = {b: (errors[b], chars[b]) for b in BUCKETS}
-    out["absorbed"] = (sum(absorbed), max(absorbed, default=0))
+    return chars
+
+
+def line_errors(reference, reading_text):
+    """{bucket: (errors, characters)} for one line after the Georgian view of both texts, and "absorbed"."""
+    ref, hyp = view(reference), view(reading_text)
+    steps, _ = align(ref, hyp)
+    charged, chars = charge(ref, hyp, steps), count_chars(ref)
+    out = {b: (charged["errors"][b], chars[b]) for b in BUCKETS}
+    out["absorbed"] = charged["absorbed"]
     return out
 
 
@@ -147,7 +158,7 @@ def check_known():
     table = known_table()
     for row in table:
         got = line_errors(row["reference"], row["reading"])
-        for name, key in (("Georgian", "georgian"), ("Latin", "latin")):
+        for name, key in (("Georgian", "georgian"), ("Latin", "latin"), ("Cyrillic", "cyrillic")):
             if got[name] != tuple(row[key]):
                 raise ScoreError(f"check: {row['why']} gives {got[name]}, the known number is {tuple(row[key])}")
     return len(table)
@@ -180,10 +191,16 @@ def georgian_by_line(rows):
 
 def interval(first, second, draws, seed, unit="document"):
     """second − first, in score points: a paired bootstrap over documents (or lines), and over seeds when either side
-    has more than one; "better" only when the interval excludes 0."""
+    has more than one; "better" only when the interval excludes 0. Every run must hold the same lines; a draw whose
+    lines hold no scored character is drawn again (and counted)."""
     a = [georgian_by_line(rows) for rows in first]
     b = [georgian_by_line(rows) for rows in second]
-    ids = sorted(a[0])
+    every = set.intersection(*(set(run) for run in a + b))
+    for run in a + b:
+        extra = sorted(set(run) - every)
+        if extra:
+            raise ScoreError(f"interval: line {extra[0]} is not in every run")
+    ids = sorted(every)
     groups = {}
     for i in ids:
         groups.setdefault(a[0][i][0] if unit == "document" else i, []).append(i)
@@ -193,22 +210,30 @@ def interval(first, second, draws, seed, unit="document"):
 
     def diff(chosen, a_runs, b_runs):
         lines = [i for k in chosen for i in groups[k]]
-        return (pooled([run[i][1] for run in b_runs for i in lines]) -
-                pooled([run[i][1] for run in a_runs for i in lines]))
+        after = pooled([run[i][1] for run in b_runs for i in lines])
+        before = pooled([run[i][1] for run in a_runs for i in lines])
+        return None if after is None or before is None else after - before
 
     whole = diff(keys, a, b)
-    values = []
-    for _ in range(draws):
+    values, redrawn = [], 0
+    while len(values) < draws:
         chosen = [rng.choice(keys) for _ in keys]
         a_runs = [rng.choice(a) for _ in a] if seeds else a
         b_runs = [rng.choice(b) for _ in b] if seeds else b
-        values.append(diff(chosen, a_runs, b_runs))
+        value = diff(chosen, a_runs, b_runs)
+        if value is None:
+            redrawn += 1
+            if redrawn > 10 * draws:
+                raise ScoreError("interval: almost every draw holds no scored character")
+            continue
+        values.append(value)
     values.sort()
     low, high = values[int(0.025 * draws)], values[int(0.975 * draws) - 1]
     verdict = "better" if low > 0 else "worse" if high < 0 else "no difference shown"
     units = ("documents and seeds" if seeds else "documents") if unit == "document" else "lines"
-    return {"difference": whole, "low": low, "high": high, "verdict": verdict, "units": units,
-            "printed": f"{draws:,} draws, seed {seed}"}
+    printed = f"{draws:,} draws, seed {seed}" + (f"; {redrawn} draws redrawn (no scored characters)" if redrawn else "")
+    return {"difference": whole, "low": low, "high": high, "verdict": verdict, "units": units, "printed": printed,
+            "redrawn": redrawn}
 
 
 def breakdown(first, second):
@@ -254,7 +279,7 @@ def rows_of(cfg, folder, version_rows):
 def fold_counts(version, version_rows):
     """How many headline reference characters each fold rule touches on this test."""
     texts = "".join(unicodedata.normalize("NFC", r["text"]) for r in version_rows if r["set"] == "headline")
-    mtavruli = sum(1 for ch in texts if 0x1C90 <= ord(ch) <= 0x1CBF)
+    mtavruli = sum(1 for ch in texts if is_mtavruli(ch))
     rest = ", ".join(f"{ch}→{OLD_LETTERS[ch]} {texts.count(ch)}" for ch in FOLD_RULES)
     return f"fold on {version}: Mtavruli {mtavruli}, {rest} reference characters"
 

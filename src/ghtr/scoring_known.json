@@ -10,6 +10,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "punctuation is not scored"
  },
  {
@@ -20,6 +24,10 @@
    8
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -36,6 +44,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "N before a number is №, no Latin error"
  },
  {
@@ -46,6 +58,10 @@
    8
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -62,6 +78,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "a Latin N read for № costs nothing"
  },
  {
@@ -72,6 +92,10 @@
    4
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -88,6 +112,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "ჷ stays itself"
  },
  {
@@ -98,6 +126,10 @@
    9
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -114,6 +146,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "an old letter folds (Q17)"
  },
  {
@@ -124,6 +160,10 @@
    8
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -140,6 +180,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "a does not apply: an extra break inside a word"
  },
  {
@@ -150,6 +194,10 @@
    8
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -166,6 +214,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "b does not apply beside a digit (c does)"
  },
  {
@@ -176,6 +228,10 @@
    8
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -192,6 +248,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "c does not apply between letters"
  },
  {
@@ -202,6 +262,10 @@
    9
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -218,6 +282,10 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "⁇ matches any reading there, foreign letters too"
  },
  {
@@ -228,6 +296,10 @@
    10
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -244,6 +316,10 @@
    1,
    14
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "e: a space inside a foreign phrase is foreign"
  },
  {
@@ -256,6 +332,10 @@
   "latin": [
    0,
    7
+  ],
+  "cyrillic": [
+   0,
+   0
   ],
   "why": "e does not apply between Georgian and Latin"
  },
@@ -270,6 +350,10 @@
    1,
    7
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "a foreign word is scored in its own bucket"
  },
  {
@@ -280,6 +364,10 @@
    2
   ],
   "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
    0,
    0
   ],
@@ -296,6 +384,44 @@
    0,
    0
   ],
+  "cyrillic": [
+   0,
+   0
+  ],
   "why": "an empty reading costs every character"
+ },
+ {
+  "reference": "ქუჩა Головинская",
+  "reading": "ქუჩა Головинский",
+  "georgian": [
+   0,
+   5
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
+   2,
+   11
+  ],
+  "why": "a Cyrillic word is scored in its own bucket"
+ },
+ {
+  "reference": "Привет мир",
+  "reading": "Приветмир",
+  "georgian": [
+   0,
+   0
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "cyrillic": [
+   1,
+   10
+  ],
+  "why": "a space inside a Cyrillic phrase is Cyrillic"
  }
 ]

@@ -71,7 +71,6 @@ def test_fold_rule():
     assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ვ ი ე ო ხ"
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet (the shipped table gains the Cyrillic rows)")
 def test_known_numbers_are_the_table(sample_setup):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -321,10 +320,7 @@ def test_readout_shows_fold_and_absorption(two_reads):
 
 # --- Review notes of link 10 (htr-e8) -------------------------------------------------------------------------------
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
-
-@NOT_BUILT
 def test_known_table_has_cyrillic_counts():
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
@@ -334,7 +330,6 @@ def test_known_table_has_cyrillic_counts():
     assert sum(1 for row in table if row["cyrillic"][0] or row["cyrillic"][1]) >= 2
 
 
-@NOT_BUILT
 def test_interval_refuses_runs_of_different_lines():
     """scoring: Judge by the wider interval only"""
     from ghtr import scoring
@@ -344,7 +339,6 @@ def test_interval_refuses_runs_of_different_lines():
         scoring.interval([a], [b[:-1]], draws=100, seed=0)
 
 
-@NOT_BUILT
 def test_interval_redraws_draws_without_characters():
     """scoring: Judge by the wider interval only"""
     from ghtr import scoring
@@ -357,7 +351,6 @@ def test_interval_redraws_draws_without_characters():
     assert result["low"] <= result["high"]
 
 
-@NOT_BUILT
 def test_alignment_charge_and_count_alone():
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring

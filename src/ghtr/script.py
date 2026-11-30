@@ -14,6 +14,7 @@ WORD = re.compile(r"\b[IVXLCDM]+\b")
 WELL_FORMED = re.compile(r"^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 NUMBER_SIGN = re.compile(r"(?:\bNo|\bN|№)\.?\s*(?=\d)")
 GEORGIAN_RANGES = ((0x10A0, 0x10FF), (0x1C90, 0x1CBF), (0x2D00, 0x2D2F))
+MTAVRULI = (0x1C90, 0x1CBF)              # capitals; 1C90–1CBA pair with 10D0–10FA, 1CBD–1CBF with 10FD–10FF
 
 
 def letter_script(ch):
@@ -37,6 +38,20 @@ def without_numerals(text):
         return " " if WELL_FORMED.match(word) and (len(word) > 1 or has_digit) else word
 
     return WORD.sub(numeral, text)
+
+
+def to_mkhedruli(ch):
+    """A Mtavruli capital's Mkhedruli letter (any other character unchanged)."""
+    code = ord(ch)
+    if MTAVRULI[0] <= code <= 0x1CBA:
+        return chr(code - MTAVRULI[0] + 0x10D0)
+    if 0x1CBD <= code <= MTAVRULI[1]:
+        return chr(code - 0x1CBD + 0x10FD)
+    return ch
+
+
+def is_mtavruli(ch):
+    return MTAVRULI[0] <= ord(ch) <= MTAVRULI[1]
 
 
 def script_of(text):

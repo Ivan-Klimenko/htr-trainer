@@ -7,12 +7,12 @@ numerals.
 import re
 from pathlib import Path
 
-import pytest
-
 SRC = Path(__file__).resolve().parent.parent / "src" / "ghtr"
 OWNER = "script.py"
-SECOND_DEFINITION = re.compile(r"0x(10A0|10D0|10FF|1C90|1CBF|2D00|2D2F)\b|[\"']LATIN[\"']|[\"']CYRILLIC[\"']",
-                               re.IGNORECASE)
+# Code ranges in any case; Unicode character-name tests in their upper-case form (bucket names like "Latin" are words,
+# not a classification).
+SECOND_DEFINITION = re.compile(r"0[xX](10[aA]0|10[dD]0|10[fF][fF]|1[cC]90|1[cC][bB][fF]|2[dD]00|2[dD]2[fF])\b"
+                               r"|[\"']LATIN[\"']|[\"']CYRILLIC[\"']")
 
 
 def second_definitions(folder):
@@ -26,7 +26,6 @@ def second_definitions(folder):
     return out
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_one_script_function_in_the_package():
     """document-tags: One language function"""
     assert second_definitions(SRC) == []
