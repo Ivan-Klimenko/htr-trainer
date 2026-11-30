@@ -27,6 +27,8 @@ from .roots import check_input, existing_run, records_home, run_folder
 
 OLD_CUT_FIELDS = ("for_cut_at", "box", "corners", "corners_before", "a_rect", "page", "frame", "status", "note")
 DUPLICATE = "the same save twice in the old ledger"
+WAIT_MAP = "not in the old catalogue's line map: waits for the page map (c2)"
+TEST_CARDS = ("test", "teacher test")
 LABEL_CARRIED = "the owner's desk answer on this line carries the same text"
 LABEL_NOT_SHOWN = "typed by a person, origin not shown as the owner's (on the owner's list to confirm)"
 STORE_KINDS = {"corrections": "answer", "cutfixes": "cutfix", "linetags": "tag", "cutflags": "flag"}
@@ -103,8 +105,9 @@ def label_store_reason(row, answers):
     return None
 
 
-def translate(row, table, rules):
-    """-> (collection, new key, fields) or (None, reason, None)."""
+def translate(row, table, rules, line_map=None, roles=None):
+    """-> (collection, new key, fields), (None, reason, None) when listed, or ("WAIT", reason, None) when the key waits
+    for the page map (c2)."""
     kind = row["kind"]
     if kind in table.get("kinds_listed", {}):
         return None, table["kinds_listed"][kind], None
@@ -118,6 +121,8 @@ def translate(row, table, rules):
     if entry is None:
         return None, f"no translation for family {family}", None
     collection = entry.get("collection", collection)          # e.g. a question card's answers are records (taps)
+    if entry.get("keyed_by") == "line map":
+        return keyed_by_line_map(row, stem, entry, collection, line_map or {}, roles or {})
     found = entry["pattern"].match(stem)
     if not found:
         return None, f"stem of family {family} does not match its pattern", None
@@ -126,6 +131,18 @@ def translate(row, table, rules):
         return None, f"card {entry['card']} has no route", None
     parts = [found.group(p) for p in rule["parts"]]
     return collection, "/".join([entry["card"], *parts]), fields_of(row, collection)
+
+
+def keyed_by_line_map(row, stem, entry, collection, line_map, roles):
+    """A line save keyed by the old catalogue's line map (stem -> "<old page id>|<line>"); the card by its document's
+    role: a test document's lines are answered on the test card. A stem outside the map waits for the page map."""
+    found = entry["pattern"].match(stem)
+    if not found or stem not in line_map:
+        return "WAIT", WAIT_MAP, None
+    doc = found.group("doc")
+    page, line = line_map[stem].split("|")
+    card = "cutfix" if collection == "cuts" else "testread" if roles.get(doc) in TEST_CARDS else "read"
+    return collection, f"{card}/{doc}/{page}/{line}", fields_of(row, collection)
 
 
 def fields_of(row, collection):
@@ -156,13 +173,16 @@ def dry_run(cfg, name, now):
     -> the accounting."""
     found_inputs = inputs(cfg)
     rows = old_rows(found_inputs["owner_ledger"])
+    line_map = json.loads(found_inputs["line_map"].read_text(encoding="utf-8")) if "line_map" in found_inputs else {}
+    roles = json.loads(found_inputs["roles"].read_text(encoding="utf-8")) if "roles" in found_inputs else {}
     table, rules = load_table(cfg), routing.load_rules()
     collections, listed, seen, confirm = {}, [], set(), []
     answers = {}
     for row in rows:
         if typed_text(row):
             answers.setdefault(stem_of(row["key"])[1], set()).add(row["payload"]["text"].strip())
-    by_kind, texts = {}, {"in": 0, "carried": 0, "listed": 0}
+    by_kind, texts = {}, {"in": 0, "carried": 0, "waiting": 0, "listed": 0}
+    waiting, waiting_rows = {}, []
     for row in rows:
         acc = by_kind.setdefault(row["kind"], {"read": 0, "carried": 0, "listed": {}})
         acc["read"] += 1
@@ -179,7 +199,16 @@ def dry_run(cfg, name, now):
                                 "by": row["payload"].get("by"), "why": row["payload"].get("why")})
         else:
             seen.add(identity)
-            collection, why, fields = translate(row, table, rules)
+            collection, why, fields = translate(row, table, rules, line_map, roles)
+        if collection == "WAIT":
+            waiting[why] = waiting.get(why, 0) + 1
+            stem = stem_of(row["key"])[1]
+            waiting_rows.append({"seq": row["seq"], "kind": row["kind"], "key": row["key"], "reason": why,
+                                 "owner_text": typed_text(row), "test_line": any(
+                                     roles.get(t) in TEST_CARDS for t in stem.split("__"))})
+            texts["waiting"] += typed_text(row)
+            acc["waiting"] = acc.get("waiting", 0) + 1
+            continue
         if collection is None:
             acc["listed"][why] = acc["listed"].get(why, 0) + 1
             listed.append({"seq": row["seq"], "kind": row["kind"], "key": row["key"], "reason": why})
@@ -193,13 +222,18 @@ def dry_run(cfg, name, now):
         for why, n in acc["listed"].items():
             reasons[why] = reasons.get(why, 0) + n
     carried = sum(a["carried"] for a in by_kind.values())
-    accounting = {"saves": {"in": len(rows), "carried": carried, "listed": len(listed)}, "texts": texts,
-                  "listed": dict(sorted(reasons.items())), "by_kind": dict(sorted(by_kind.items())),
-                  "unexplained": len(rows) - carried - len(listed) + (texts["in"] - texts["carried"] - texts["listed"]),
+    accounting = {"saves": {"in": len(rows), "carried": carried, "waiting": len(waiting_rows), "listed": len(listed)},
+                  "texts": texts, "listed": dict(sorted(reasons.items())), "by_kind": dict(sorted(by_kind.items())),
+                  "waiting": dict(sorted(waiting.items())),
+                  "waiting_detail": {"stems": len({w["key"] for w in waiting_rows}),
+                                     "with_owner_text": sum(w["owner_text"] for w in waiting_rows),
+                                     "test_lines": sum(w["test_line"] for w in waiting_rows)},
+                  "unexplained": len(rows) - carried - len(waiting_rows) - len(listed)
+                  + (texts["in"] - texts["carried"] - texts["waiting"] - texts["listed"]),
                   "old_ledger": {"rows": len(rows), "last_seq": rows[-1]["seq"] if rows else 0,
                                  "last_h": rows[-1]["h"] if rows else None},
                   "to_confirm": len(confirm),
-                  "store": store_check(found_inputs.get("desk_store"), rows, listed)}
+                  "store": store_check(found_inputs.get("desk_store"), rows, listed, waiting_rows)}
     accounting["unexplained"] += sum(len(x["missing"]) for x in accounting["store"].values())
     export = {"exported_at": rows[-1]["at"] if rows else now.isoformat(), "collections": dict(sorted(collections.items()))}
     folder = run_folder(cfg, "import", name)
@@ -207,19 +241,21 @@ def dry_run(cfg, name, now):
              "listed.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in listed),
              "accounting.json": json.dumps(accounting, ensure_ascii=False, indent=1) + "\n",
              "accounting.txt": summary(accounting),
-             "confirm.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in confirm)}
+             "confirm.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in confirm),
+             "waiting.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in waiting_rows)}
     for file, text in files.items():
         (folder / file).write_text(text, encoding="utf-8")
     return accounting
 
 
-def store_check(folder, rows, listed):
+def store_check(folder, rows, listed, waiting_rows=()):
     """The desk's own store of the same day, line by line: every line with a current owner text has a carried answer
     with that text on its stem; every cut fix, line tag and flag has a carried row of its kind. The ledger may hold
     more lines (history), never fewer."""
     if folder is None:
         return {}
-    not_carried = {x["seq"] for x in listed}
+    not_carried = {x["seq"] for x in listed} | {x["seq"] for x in waiting_rows}
+    waits = {stem_of(x["key"])[1] for x in waiting_rows}
     carried, latest = set(), {}
     for row in sorted(rows, key=lambda r: (r["at"], r["seq"])):
         if row["seq"] not in not_carried:
@@ -230,7 +266,7 @@ def store_check(folder, rows, listed):
     out = {}
     for collection, kind in STORE_KINDS.items():
         docs = sorted(Path(folder, collection).glob("*.json")) if Path(folder, collection).is_dir() else []
-        lines, missing, resaved = 0, [], 0
+        lines, missing, resaved, waiting = 0, [], 0, 0
         for doc in docs:
             data = json.loads(doc.read_text(encoding="utf-8"))
             stem = data.get("stem") or doc.stem
@@ -239,15 +275,22 @@ def store_check(folder, rows, listed):
                 if not text:
                     continue
                 lines += 1
+                if stem in waits and not latest.get(stem):
+                    waiting += 1                                  # its save waits for the page map (c2)
+                    continue
                 texts = latest.get(stem, [])
                 resaved += len(texts) > 1
                 if not texts or texts[-1] != text:            # the store's current text is the latest carried one
                     missing.append(stem)
             else:
                 lines += 1
-                if (kind, stem) not in carried:
+                if stem in waits and (kind, stem) not in carried:
+                    waiting += 1
+                elif (kind, stem) not in carried:
                     missing.append(stem)
-        out[collection] = {"store": lines, "carried": lines - len(missing), "missing": sorted(missing)}
+        out[collection] = {"store": lines, "carried": lines - len(missing) - waiting, "missing": sorted(missing)}
+        if waiting:
+            out[collection]["waiting"] = waiting
         if kind == "answer":
             out[collection]["saved_more_than_once"] = resaved
     return out
@@ -256,8 +299,13 @@ def store_check(folder, rows, listed):
 def summary(acc):
     """The accounting in plain words: the two count lines first, the reasons, then what is unexplained."""
     t, s = acc["texts"], acc["saves"]
-    lines = [f"texts: {t['in']} in, {t['carried']} carried, {t['listed']} listed",
-             f"saves: {s['in']} in, {s['carried']} carried, {s['listed']} listed"]
+    lines = [f"texts: {t['in']} in, {t['carried']} carried, {t['waiting']} waiting, {t['listed']} listed",
+             f"saves: {s['in']} in, {s['carried']} carried, {s['waiting']} waiting, {s['listed']} listed"]
+    lines += [f"waiting: {why}: {n}" for why, n in acc["waiting"].items()]
+    if acc["waiting_detail"]["stems"]:
+        d = acc["waiting_detail"]
+        lines.append(f"waiting lines: {d['stems']}, of which with your text {d['with_owner_text']}, test lines "
+                     f"{d['test_lines']}")
     lines += [f"listed: {why}: {n}" for why, n in acc["listed"].items()]
     lines.append(f"to confirm (typed by a person, origin not shown as the owner's): {acc['to_confirm']}")
     for name, row in acc["store"].items():

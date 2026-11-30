@@ -100,8 +100,8 @@ def test_import_is_complete(setup):
     from ghtr import importing
 
     acc = importing.dry_run(_cfg(setup), "first", NOW)
-    assert acc["saves"] == {"in": 9, "carried": 5, "listed": 4}
-    assert acc["texts"] == {"in": 5, "carried": 2, "listed": 3}
+    assert acc["saves"] == {"in": 9, "carried": 5, "waiting": 0, "listed": 4}
+    assert acc["texts"] == {"in": 5, "carried": 2, "waiting": 0, "listed": 3}
     assert acc["listed"] == {"a retired card's answers (made-up)": 1, "no translation for family zz7": 1,
                              "the same save twice in the old ledger": 1,
                              "machine labels: they come with the machine-label files, not as owner saves": 1}
@@ -116,7 +116,7 @@ def test_owner_summary_comes_first(setup):
 
     importing.dry_run(_cfg(setup), "first", NOW)
     text = (setup["output_root"] / "import" / "first" / "accounting.txt").read_text(encoding="utf-8").splitlines()
-    assert text[:2] == ["texts: 5 in, 2 carried, 3 listed", "saves: 9 in, 5 carried, 4 listed"]
+    assert text[:2] == ["texts: 5 in, 2 carried, 0 waiting, 3 listed", "saves: 9 in, 5 carried, 0 waiting, 4 listed"]
     assert text[-1] == "unexplained: 0"
 
 
@@ -215,7 +215,7 @@ def test_label_store_rows_are_traced(setup):
                          {"label": "made-up typed label", "by": "human:check", "why": "x→y"})])
     _register(setup, rows)
     acc = importing.dry_run(_cfg(setup), "labels", NOW)
-    assert acc["texts"] == {"in": 5, "carried": 2, "listed": 3}            # label rows are never owner texts alone
+    assert acc["texts"] == {"in": 5, "carried": 2, "waiting": 0, "listed": 3}   # label rows are never owner texts
     assert acc["listed"][importing.LABEL_CARRIED] == 1                     # the owner's own answer carries it
     assert acc["listed"][importing.LABEL_NOT_SHOWN] == 1 and acc["to_confirm"] == 1
     confirm = (setup["output_root"] / "import" / "labels" / "confirm.jsonl").read_text(encoding="utf-8")
@@ -253,3 +253,54 @@ def test_store_check_by_line(setup):
                                            "saved_more_than_once": 1}
     assert acc["store"]["cutfixes"] == {"store": 1, "carried": 1, "missing": []}
     assert acc["unexplained"] == 1                                         # a store line not carried is unexplained
+
+
+# --- Keying by the old catalogue's line map, the card by the document's role (c1 revision) -----------------------------
+
+LINE_TABLE = TABLE + '''
+[families.ln1]
+keyed_by = "line map"
+stem = '^ln1__(?P<doc>[a-z0-9]+)__'
+
+'''
+
+
+def _line_setup(setup, rows):
+    folder = setup["data_root"] / "import"
+    _register(setup, rows, LINE_TABLE)
+    line_map = {"ln1__a1__a1__p01__l01": "aaaa000000000001|l1", "ln1__t1__t1__p01__l02": "bbbb000000000002|l2"}
+    roles = {"a1": "training", "t1": "test"}
+    extra = []
+    for name, data in (("line_map", line_map), ("roles", roles)):
+        text = json.dumps(data)
+        (folder / f"{name}.json").write_text(text, encoding="utf-8")
+        extra += [f"[files.{name}]", f'path = "{name}.json"', f'sha256 = "{hashlib.sha256(text.encode()).hexdigest()}"',
+                  'copied_from = "made-up"', 'copied_at = "2026-01-09T08:00:00Z"', ""]
+    manifest = folder / "import.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n" + "\n".join(extra), encoding="utf-8")
+
+
+def test_line_keys_come_from_the_line_map_and_the_card_from_the_role(setup):
+    """routing: Old desk keys are translated by a table that is data"""
+    from ghtr import importing
+
+    _line_setup(setup, _rows(extra=[("answer", "answer:ln1__a1__a1__p01__l01", "2026-01-06T09:00:00Z", {"text": "made-up x"}),
+                                    ("answer", "answer:ln1__t1__t1__p01__l02", "2026-01-06T09:01:00Z", {"text": "made-up y"})]))
+    importing.dry_run(_cfg(setup), "lines", NOW)
+    export = json.loads((setup["output_root"] / "import" / "lines" / "export.json").read_text(encoding="utf-8"))
+    keys = [e["key"] for e in export["collections"]["answers"] if e["key"].split("/")[1] in ("a1", "t1")]
+    assert keys == ["read/a1/aaaa000000000001/l1", "testread/t1/bbbb000000000002/l2"]   # test document: test card
+
+
+def test_stems_outside_the_line_map_wait_for_c2(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    _line_setup(setup, _rows(extra=[("answer", "answer:ln1__t1__t1__p02__l09", "2026-01-06T09:00:00Z",
+                                     {"text": "made-up z"})]))
+    acc = importing.dry_run(_cfg(setup), "waiting", NOW)
+    assert acc["saves"] == {"in": 10, "carried": 5, "waiting": 1, "listed": 4}
+    assert acc["texts"] == {"in": 6, "carried": 2, "waiting": 1, "listed": 3}
+    assert acc["waiting"] == {"not in the old catalogue's line map: waits for the page map (c2)": 1}
+    assert acc["waiting_detail"] == {"stems": 1, "with_owner_text": 1, "test_lines": 1}
+    assert acc["unexplained"] == 0
