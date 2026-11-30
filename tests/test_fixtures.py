@@ -48,7 +48,8 @@ def test_fixtures_are_synthetic():
 
 
 def test_known_bad_picture_without_record_is_refused(tmp_path):
-    """rehearsal: Sample data is synthetic or hand-written"""
+    """rehearsal: Sample data is synthetic or hand-written
+    Known-bad: an archive crop added as a fixture"""
     (tmp_path / "archive_crop.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
     assert fixture_problems(tmp_path) == ["archive_crop.png: no render record"]
 

@@ -140,7 +140,8 @@ def test_known_bad_fractional_weight(sample_setup, ledger_home):
 
 
 def test_known_bad_linked_picture(sample_setup, ledger_home):
-    """training-set: The plan is what the trainer reads"""
+    """training-set: The plan is what the trainer reads
+    Known-bad: a folder holding a file and two links to it"""
     from ghtr import trainset
 
     _built(sample_setup, ledger_home)
@@ -161,7 +162,8 @@ def test_no_test_document_trains(sample_setup, ledger_home):
 
 
 def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
-    """training-set: Split by document; test lines never train"""
+    """training-set: Split by document; test lines never train
+    Known-bad: a page of a test document stored under another name"""
     import io
 
     from PIL import Image, ImageEnhance
@@ -190,7 +192,8 @@ def test_development_and_validation_never_train(sample_setup, ledger_home):
 
 
 def test_known_bad_development_line_in_a_training_set(sample_setup, ledger_home):
-    """test-sets: Validation and development sets"""
+    """test-sets: Validation and development sets
+    Known-bad: a development line in a training set"""
     from ghtr import trainset
 
     _built(sample_setup, ledger_home)
@@ -213,7 +216,8 @@ def test_no_rebuild_in_place(sample_setup, ledger_home):
 # --- Canaries -------------------------------------------------------------------------------------------------------
 
 def test_canaries_present(sample_setup, ledger_home):
-    """training-set: The owner's exact work is in the build"""
+    """training-set: The owner's exact work is in the build
+    Known-bad: a build that used an older text for a canary line"""
     from ghtr import trainset
 
     _built(sample_setup, ledger_home)
@@ -269,7 +273,8 @@ def test_writer_cap_field(sample_setup, ledger_home):
 
 
 def test_main_set_georgian_only(sample_setup, ledger_home):
-    """training-set: Main model is Georgian only; languages are their own recipe"""
+    """training-set: Main model is Georgian only; languages are their own recipe
+    Known-bad: an English subset in a main training set"""
     from ghtr import trainset
 
     ts = _built(sample_setup, ledger_home, write=False)
@@ -281,7 +286,8 @@ def test_main_set_georgian_only(sample_setup, ledger_home):
 # --- Labels ---------------------------------------------------------------------------------------------------------
 
 def test_labels_nfc_no_case_mapping(sample_setup, ledger_home):
-    """labels: Labels are NFC and never case-mapped"""
+    """labels: Labels are NFC and never case-mapped
+    Known-bad: a label with ჼ normalised by NFKC"""
     from ghtr import trainset
 
     ts = _built(sample_setup, ledger_home, write=False)
@@ -316,7 +322,8 @@ def test_hand_labelled_weights(sample_setup, ledger_home):
 
 
 def test_owner_text_beats_filters(sample_setup, ledger_home):
-    """labels: Order of truth for a training label"""
+    """labels: Order of truth for a training label
+    Known-bad: a machine filter dropping a line the owner typed"""
     ts = _built(sample_setup, ledger_home, params={**PARAMS, "writer_cap": 1}, write=False)
     assert sorted(r["label"] for r in ts.rows) == TRAINING
 

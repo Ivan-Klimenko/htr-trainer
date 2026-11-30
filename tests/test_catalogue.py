@@ -102,7 +102,9 @@ def test_save_under_the_second_name_reaches_the_same_line(sample_setup, home):
 
 
 def test_known_bad_test_page_copied_into_a_training_document(sample_setup, home):
-    """catalogue: One record per physical line"""
+    """catalogue: One record per physical line
+    catalogue: The split is a records file changed only by decisions
+    Known-bad: a test page copied under a training document's name"""
     from ghtr import catalogue
 
     pages = sample_setup["data_root"] / "pages"
@@ -123,7 +125,8 @@ def test_text_keyed_by_cut(sample_setup, home):
 
 
 def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup, tmp_path):
-    """catalogue: A text belongs to the cut it was checked on"""
+    """catalogue: A text belongs to the cut it was checked on
+    Known-bad: an old text on a re-cut line"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l04", "2026-01-07T09:30:00Z", box=[20, 200, 620, 252])
     l04 = _line(_build(sample_setup, home), "docA", "p1", "l04")
@@ -173,7 +176,9 @@ def test_line_id_is_its_place(sample_setup, home):
 
 
 def test_late_earlier_cut_fix_renames_nothing(sample_setup, home):
-    """catalogue: A text belongs to the cut it was checked on"""
+    """catalogue: A text belongs to the cut it was checked on
+    cuts-and-views: A cut's identity is its outline
+    Known-bad: an earlier cut fix arrives late from a write log"""
     before = _line(_build(sample_setup, home), "docA", "p1", "l02")
     _add_save(sample_setup, home, "cuts_log", "cutfix/docA/p1/l02", "2026-01-05T09:02:00Z", box=[12, 40, 612, 92])
     after = _line(_build(sample_setup, home), "docA", "p1", "l02")
@@ -194,7 +199,8 @@ def test_identical_outlines_are_one_cut(sample_setup, home):
 # --- Roles and states -----------------------------------------------------------------------------------------------
 
 def test_one_role(sample_setup, home):
-    """catalogue: Every line has one role and every test line a state with a reason"""
+    """catalogue: Every line has one role and every test line a state with a reason
+    Known-bad: a document with a training line and a test line"""
     cat = _build(sample_setup, home)
     assert {(r["doc"], r["role"]) for r in cat.lines.values()} == {("docA", "training"), ("docB", "training"),
                                                                     ("docT", "test"), ("docV", "validation")}
@@ -248,7 +254,8 @@ def test_known_bad_line_without_a_state_stops_the_build(sample_setup, home, monk
     ("read/docT/p1/l01", r"docT/p1/l01: routed as a line, but its role is test"),
 ])
 def test_known_bad_routed_role_disagrees(sample_setup, home, key, message):
-    """catalogue: Routed test lines agree with roles"""
+    """catalogue: Routed test lines agree with roles
+    Known-bad: a test card's answer on a training line"""
     from ghtr import catalogue
 
     _add_save(sample_setup, home, "answers", key, "2026-01-07T09:20:00Z", text="ორი ბარათი", cut=cut_id(layout_box("l01")))
@@ -259,7 +266,8 @@ def test_known_bad_routed_role_disagrees(sample_setup, home, key, message):
 # --- Conflicts and accounting ---------------------------------------------------------------------------------------
 
 def test_conflicts_are_listed(sample_setup, home):
-    """catalogue: Conflicts block work, not just reports"""
+    """catalogue: Conflicts block work, not just reports
+    Known-bad: a line with two different owner texts on the same cut"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l09", "2026-01-07T09:20:00Z", box=[1, 2, 3, 4])
     _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:21:00Z", text="ა", cut=cut_id([1, 1, 2, 2]))
     _add_save(sample_setup, home, "answers", "read/docA/p1/l03", "2026-01-07T09:22:00Z", text="ბ", cut=cut_id(layout_box("l03")))
@@ -273,7 +281,8 @@ def test_conflicts_are_listed(sample_setup, home):
 
 
 def test_owner_work_reconciled(sample_setup, home):
-    """catalogue: Every piece of owner work is accounted for"""
+    """catalogue: Every piece of owner work is accounted for
+    Known-bad: a cut fix whose picture was never made"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l09", "2026-01-07T09:20:00Z", box=[1, 2, 3, 4])
     cat = _build(sample_setup, home)
     for kind, row in cat.accounting.items():
@@ -296,7 +305,8 @@ def test_stale_desk_refused(sample_setup, home):
 
 
 def test_known_bad_save_after_the_stamp(sample_setup, tmp_path):
-    """ledger: Builds start from a fresh desk"""
+    """ledger: Builds start from a fresh desk
+    Known-bad: a save made after the stamp"""
     from ghtr import catalogue
 
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])           # stamp_3 knows export_3's saves

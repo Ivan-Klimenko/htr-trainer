@@ -41,7 +41,8 @@ def test_sealed_test_needs_opening_record(trained):
 
 
 def test_known_bad_job_reaching_the_sealed_test(trained):
-    """test-sets: The sealed page test"""
+    """test-sets: The sealed page test
+    Known-bad: a job whose inputs reach the sealed test without an opening record"""
     from ghtr import __version__, queue
 
     name = _seal(trained)

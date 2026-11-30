@@ -66,8 +66,40 @@ def test_later_list_only_shrinks():
 
 
 def test_stray_writes_are_found(tmp_path):
-    """release: Every requirement has a passing test"""
+    """release: Every requirement has a passing test
+    Known-bad: a test that leaves a file in the repository"""
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     before = stray.tree_state(tmp_path)
     (tmp_path / "left_behind.txt").write_text("a test wrote here\n", encoding="utf-8")
     assert stray.stray(before, stray.tree_state(tmp_path)) == ["left_behind.txt"]
+
+
+def known_bad_scenarios():
+    out = []
+    for spec in sorted(SPECS.glob("*/spec.md")):
+        for block in re.split(r"(?m)^### Requirement: ", spec.read_text(encoding="utf-8"))[1:]:
+            title = block.splitlines()[0].strip()
+            out += [(spec.parent.name, title, s.strip()) for s in re.findall(r"(?m)^#### Scenario: Known-bad: (.+)$",
+                                                                             block)]
+    return out
+
+
+def docstrings():
+    out = []
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                out.append([x.strip() for x in (ast.get_docstring(node) or "").splitlines()])
+    return out
+
+
+def test_every_known_bad_scenario_has_a_test():
+    """release: Every requirement has a passing test
+
+    Known-bad scenarios are the planted faults the requirements name: each has a test whose docstring names its
+    requirement and the scenario ("Known-bad: <scenario>"), except those of the later steps in LATER."""
+    docs = docstrings()
+    without = [f"{spec}: {title} / {scenario}" for spec, title, scenario in known_bad_scenarios()
+               if (spec, title) not in LATER
+               and not any(f"Known-bad: {scenario}" in d and f"{spec}: {title}" in d for d in docs)]
+    assert without == []

@@ -72,7 +72,8 @@ def test_desk_build_from_catalogue(made):
 
 
 def test_one_card_per_line(made, monkeypatch):
-    """desk: One card per line, one mechanic per kind of card"""
+    """desk: One card per line, one mechanic per kind of card
+    Known-bad: one line on two reading cards"""
     from ghtr import desk
 
     real = desk.answer_kinds
@@ -203,7 +204,8 @@ def test_known_bad_shrink_without_a_recorded_reason(made):
 
 
 def test_removal_only_on_the_owners_word_for_that_card(made):
-    """desk: Nothing is removed from the desk by description"""
+    """desk: Nothing is removed from the desk by description
+    Known-bad: removing a card that holds test lines"""
     from ghtr import desk
 
     first = _build(made)

@@ -78,7 +78,8 @@ def test_failed_step_fails_the_job_and_the_next_starts(sample_setup):
 
 
 def test_rehearsal_runs_job_end_to_end(sample_setup, tmp_path):
-    """rehearsal: The rehearsal runs the queued job itself"""
+    """rehearsal: The rehearsal runs the queued job itself
+    Known-bad: a planted fault in a step after training"""
     from ghtr import queue
 
     cfg = _cfg(sample_setup)
@@ -120,7 +121,8 @@ def test_preflight_refuses(sample_setup):
 
 
 def test_known_bad_training_job_without_a_card(sample_setup):
-    """queue: Preflight before a job starts"""
+    """queue: Preflight before a job starts
+    Known-bad: a training job with no approval row"""
     from ghtr import queue
 
     with pytest.raises(queue.QueueError, match="a training job names its card"):
@@ -130,7 +132,8 @@ def test_known_bad_training_job_without_a_card(sample_setup):
 # --- Frozen files ---------------------------------------------------------------------------------------------------
 
 def test_freeze_watch_reports_change(sample_setup, tmp_path):
-    """queue: Files a job uses are frozen while it runs"""
+    """queue: Files a job uses are frozen while it runs
+    Known-bad: a configuration file edited mid-run"""
     from ghtr import queue
 
     cfg = _cfg(sample_setup)
@@ -163,7 +166,8 @@ def test_frozen_file_changed_while_pending(sample_setup, tmp_path):
 # --- Own processes only ---------------------------------------------------------------------------------------------
 
 def test_stop_only_own_process(sample_setup):
-    """queue: Only own processes are stopped"""
+    """queue: Only own processes are stopped
+    Known-bad: a stop by process name"""
     import os
 
     from ghtr import queue

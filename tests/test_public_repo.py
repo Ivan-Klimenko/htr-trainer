@@ -51,7 +51,8 @@ def test_known_bad_files(tmp_path):
 
 
 def test_known_bad_text(tmp_path):
-    """release: The repository is public, so what may enter it is checked"""
+    """release: The repository is public, so what may enter it is checked
+    Known-bad: an owner-typed line pasted into a test"""
     guard = _guard()
     planted = "ეს ნიმუშის სტრიქონია"
     lines = ["contact: someone@example.org",

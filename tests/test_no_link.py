@@ -60,7 +60,8 @@ def test_repository_has_no_link_to_the_old_project():
 
 
 def test_known_bad_planted_old_path_is_found(tmp_path):
-    """release: No link to the old project"""
+    """release: No link to the old project
+    Known-bad: a planted old path"""
     (tmp_path / "config.toml").write_text(f'data_root = "/Users/x/Work/pet/{OLD}/data"\n')
     assert any("old project folder" in f for f in findings(tmp_path))
 

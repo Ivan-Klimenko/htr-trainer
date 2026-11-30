@@ -7,6 +7,7 @@ id = "A1"
 kind = "test"
 title = "a test line's position on the page is taken from its registered cut, never inherited unseen"
 test = "test_recut_page_keeps_line_ids"
+note = "the nearest test: positions come from the line registry by place; no older-cut inheritance exists to plant"
 
 [[lessons]]
 id = "A2"
@@ -55,6 +56,7 @@ id = "B3"
 kind = "test"
 title = "the ledger is the only source of owner input; a stale copy fails the build"
 test = "test_known_bad_command_on_a_tampered_ledger_stops"
+note = "the nearest test: a tampered or stale ledger stops the command that reads it"
 
 [[lessons]]
 id = "B4"
@@ -102,7 +104,8 @@ test = "test_hints_shown_openly_on_the_current_picture"
 id = "C3"
 kind = "test"
 title = "a check is proven by a planted fault it must catch"
-test = "test_every_pattern_hits_its_example"
+test = "test_every_known_bad_scenario_has_a_test"
+note = "suite-wide: tests/test_requirements_closed.py checks that every Known-bad scenario has a test naming it"
 
 [[lessons]]
 id = "C4"
@@ -169,6 +172,7 @@ id = "R3"
 kind = "test"
 title = "test, validation and teacher lines are recorded as fully as training lines"
 test = "test_known_bad_validation_picture_replaced"
+note = "the nearest test: validation pictures are checked like training ones; test pictures by the version's own check"
 
 [[lessons]]
 id = "R4"
@@ -199,6 +203,7 @@ id = "R8"
 kind = "test"
 title = "the live desk is never used for testing: every button is exercised on a local copy with a recording store"
 test = "test_render_every_card"
+note = "the nearest test: every card is rendered in a local browser against a recording store, never the live desk"
 
 [[lessons]]
 id = "R9"

@@ -58,7 +58,8 @@ def _labels(ts):
 # --- Tags take documents out of Georgian sets, kept and counted -------------------------------------------------------
 
 def test_tagged_documents_leave_georgian_sets(sample_setup, home):
-    """document-tags: Document tags are kept, never deleted"""
+    """document-tags: Document tags are kept, never deleted
+    Known-bad: the German and the Russian documents the owner took out (2026-11-30)"""
     _tags(sample_setup, ["[documents.docB]", 'script = "Cyrillic"', 'source = "decision:D0001"'])
     ts = _build(sample_setup, home)
     assert not [r for r in ts.rows if r["doc"] == "docB"]
@@ -79,7 +80,8 @@ def test_handwritten_lines_on_a_typed_page(sample_setup, home):
 # --- The picture side -------------------------------------------------------------------------------------------------
 
 def test_label_against_document_script(sample_setup, home):
-    """document-tags: Script is checked on the picture side too"""
+    """document-tags: Script is checked on the picture side too
+    Known-bad: a Georgian machine label on a document tagged Cyrillic"""
     from ghtr import trainset
 
     ts = _build(sample_setup, home)
@@ -135,7 +137,8 @@ def test_empty_picture_check(sample_setup, home):
 
 
 def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home):
-    """document-tags: Empty pictures are found"""
+    """document-tags: Empty pictures are found
+    Known-bad: the six crops the owner marked as having no text"""
     from ghtr import trainset
 
     path = sample_setup["records_root"] / "empty_pictures.toml"

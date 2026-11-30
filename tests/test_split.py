@@ -42,7 +42,8 @@ def test_split_roles(records_root):
     ({"docB": ("holdout", "decision:D0001")}, "docB: unknown role 'holdout'"),
 ])
 def test_known_bad_split_rows_are_refused(records_root, tmp_path, rows, message):
-    """catalogue: The split is a records file changed only by decisions"""
+    """catalogue: The split is a records file changed only by decisions
+    Known-bad: a row without a source"""
     from ghtr import split
 
     with pytest.raises(split.SplitError, match=message):

@@ -77,7 +77,8 @@ def test_test_text_and_picture_from_catalogue(sample_setup, ledger_home, tests_h
 
 
 def test_known_bad_turned_picture_fails_the_picture_check(sample_setup, ledger_home, tests_home):
-    """test-sets: Built from the catalogue, never from the desk"""
+    """test-sets: Built from the catalogue, never from the desk
+    Known-bad: a line whose stored picture is turned, while the owner checked the upright one"""
     import io
 
     from PIL import Image
@@ -119,7 +120,8 @@ def test_old_style_line_is_kept_apart(sample_setup, ledger_home, tests_home):
 
 
 def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledger_home, tests_home):
-    """test-sets: Sets inside a version"""
+    """test-sets: Sets inside a version
+    Known-bad: an old-style line with text saved on an earlier cut"""
     from ghtr.cuts import crop
 
     _plant(sample_setup, ledger_home, "flags", {"flag": "old style"}, "old")
@@ -146,7 +148,8 @@ def test_every_left_out_line_has_reason(sample_setup, tmp_path, tests_home):
 
 
 def test_known_bad_left_out_line_without_reason(sample_setup, tmp_path, tests_home):
-    """test-sets: No line leaves a test silently"""
+    """test-sets: No line leaves a test silently
+    Known-bad: a line with no state"""
     from ghtr import testset
 
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS[:2])
@@ -181,7 +184,8 @@ def test_exclusion_needs_record(sample_setup, ledger_home, tests_home):
 # --- Frozen versions, the newest current ----------------------------------------------------------------------------
 
 def test_versions_frozen(sample_setup, ledger_home, tests_home):
-    """test-sets: Frozen versions; the newest is current"""
+    """test-sets: Frozen versions; the newest is current
+    Known-bad: a registered file edited"""
     from ghtr import testset
 
     v1 = _version(sample_setup, ledger_home, tests_home)
@@ -195,7 +199,8 @@ def test_versions_frozen(sample_setup, ledger_home, tests_home):
 
 
 def test_newest_is_current(sample_setup, ledger_home, tests_home):
-    """test-sets: Frozen versions; the newest is current"""
+    """test-sets: Frozen versions; the newest is current
+    Known-bad: a registry where an older version is current"""
     from ghtr import testset
 
     _version(sample_setup, ledger_home, tests_home)
@@ -270,7 +275,8 @@ def test_teacher_block_rule(sample_setup, ledger_home, tests_home):
 
 
 def test_known_bad_teacher_lines_without_a_draw(sample_setup, ledger_home, tests_home):
-    """test-sets: The fixed teacher draw is a records file"""
+    """test-sets: The fixed teacher draw is a records file
+    Known-bad: teacher lines and no draw"""
     from ghtr import testset
 
     _plant_teacher_document(sample_setup, ledger_home)
@@ -320,7 +326,8 @@ def test_draw_is_made_among_lines_in_test(sample_setup, ledger_home, tests_home)
 # --- A crash between the version folder and the registry ------------------------------------------------------------
 
 def test_unregistered_version_folder_is_listed_and_completed(sample_setup, ledger_home, tests_home, monkeypatch):
-    """test-sets: Frozen versions; the newest is current"""
+    """test-sets: Frozen versions; the newest is current
+    Known-bad: a crash between the version folder and the registry"""
     from ghtr import testset
 
     def die(*args, **kwargs):

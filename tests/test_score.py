@@ -143,7 +143,8 @@ def test_empty_and_missing_readings():
 # --- The headline is the version's sets -----------------------------------------------------------------------------
 
 def test_headline_by_tag():
-    """scoring: The tag decides what is in the headline"""
+    """scoring: The tag decides what is in the headline
+    Known-bad: a Russian-only line"""
     from ghtr import scoring
 
     rows = [_row("1892", "1892", "docA/p1/l01"),                                   # digits only: counts
@@ -261,7 +262,8 @@ def test_readout_header(two_reads):
 
 
 def test_known_bad_check_line_differs(two_reads, monkeypatch):
-    """scoring: Every read-out says what it rests on"""
+    """scoring: Every read-out says what it rests on
+    Known-bad: a read-out whose check line differs from the known numbers"""
     from ghtr import scoring
 
     table = scoring.known_table()

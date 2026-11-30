@@ -129,7 +129,8 @@ def _rewrite(path, change):
 
 
 def test_chain_catches_tampering(exports, tmp_path):
-    """ledger: The ledger is a hash chain, anchored in git"""
+    """ledger: The ledger is a hash chain, anchored in git
+    Known-bad: one record's text edited by hand"""
     from ghtr import ledger
 
     cases = {
@@ -207,7 +208,8 @@ def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
 
 
 def test_offset_times_are_ordered_in_utc(tmp_path):
-    """ledger: Save times are full moments, ordered in UTC"""
+    """ledger: Save times are full moments, ordered in UTC
+    Known-bad: a +03:00 time that sorts wrongly as text"""
     from ghtr import ledger
 
     # As text "11:30+03:00" sorts after "09:00Z"; in UTC it is 08:30, the earlier save.
@@ -231,7 +233,9 @@ def test_known_bad_incomplete_times_are_refused(tmp_path):
 
 
 def test_known_bad_second_sync_finds_the_lock(exports, tmp_path):
-    """ledger: Every owner save is kept once, in order"""
+    """ledger: Every owner save is kept once, in order
+    ledger: One sync at a time
+    Known-bad: a sync while another holds the lock"""
     from ghtr import ledger
 
     home = tmp_path / "ledger"

@@ -86,7 +86,8 @@ def test_new_prefix_needs_route():
 
 
 def test_known_bad_answers_of_a_new_card_are_counted_not_applied(synced):
-    """routing: Every saved key has a route"""
+    """routing: Every saved key has a route
+    Known-bad: answers of a new card before its route exists"""
     from ghtr import routing
 
     planted = _record("newcard/docA/p1/l01", text="ახალი ბარათი", cut=cut_id(layout_box("l01")))

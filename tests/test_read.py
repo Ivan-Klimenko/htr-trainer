@@ -68,14 +68,16 @@ def test_reader_uses_training_loader(trained):
 
 
 def test_own_view_from_training(trained):
-    """reading: Read the way the model trained"""
+    """reading: Read the way the model trained
+    Known-bad: a model trained on V2 that is on no list"""
     from ghtr import reading
 
     assert reading.own_view(trained["cfg"], trained["run"]) == "T/1"   # from the training set's plan, not a list
 
 
 def test_known_bad_version_of_another_picture_kind(trained):
-    """reading: Read the way the model trained"""
+    """reading: Read the way the model trained
+    Known-bad: a V2-trained model read at 160 px"""
     from ghtr import reading, testset
 
     v = testset.build(trained["cfg"], trained["catalogue"], NOW, trained["tests_home"])
@@ -116,7 +118,8 @@ def test_no_picture_kind_default(trained):
 # --- Reads say how they were made -----------------------------------------------------------------------------------
 
 def test_read_record_required(trained):
-    """reading: Reads say how they were made"""
+    """reading: Reads say how they were made
+    Known-bad: a read file without its view"""
     from ghtr import reading
 
     _read(trained)

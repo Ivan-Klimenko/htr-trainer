@@ -107,7 +107,8 @@ def test_cut_fix_used_everywhere(sample_setup, home):
 
 
 def test_missing_fix_picture_fails(sample_setup, home):
-    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly"""
+    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
+    Known-bad: a fix on a kind of line the picture step cannot handle"""
     from ghtr import catalogue
 
     add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docA/p1/l01", "2026-01-08T09:30:00Z",
@@ -126,7 +127,8 @@ def _retire_sample_cutter(sample_setup, hand_checked=()):
 
 
 def test_old_cut_refused(sample_setup, home):
-    """cuts-and-views: Old-cutter pictures are refused, with one exception"""
+    """cuts-and-views: Old-cutter pictures are refused, with one exception
+    Known-bad: a training row on an old-cutter picture"""
     from ghtr import trainset
 
     _retire_sample_cutter(sample_setup)
@@ -160,7 +162,8 @@ def test_hand_checked_archive_test_lines_stay(sample_setup, home):
 # --- A turned cut -----------------------------------------------------------------------------------------------------
 
 def test_turned_cut_flagged(sample_setup, home):
-    """cuts-and-views: A turned cut is flagged"""
+    """cuts-and-views: A turned cut is flagged
+    Known-bad: an upright line stored upside down"""
     from ghtr import desk, testset
 
     upside_down = [[620, 72], [20, 72], [20, 22], [620, 22]]               # the writing's top-left given at the bottom-right
@@ -262,7 +265,9 @@ def test_recut_page_keeps_line_ids(sample_setup, home):
 
 
 def test_owner_labelled_test_line_without_a_match_stays(sample_setup, home):
-    """catalogue: One record per physical line"""
+    """catalogue: One record per physical line
+    cuts-and-views: A new cutter version is applied only by a decision
+    Known-bad: an owner-labelled line with no match in the new layout"""
     from ghtr import catalogue, desk, testset
 
     cfg = _cfg(sample_setup)

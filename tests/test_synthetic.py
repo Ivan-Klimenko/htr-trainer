@@ -92,7 +92,8 @@ def _fonts(setup):
 # --- Our renderer and our fonts only ----------------------------------------------------------------------------------
 
 def test_only_our_renderer(synth_setup):
-    """synthetic: Our renderer and our fonts only"""
+    """synthetic: Our renderer and our fonts only
+    Known-bad: a shard made from a letters dataset"""
     from ghtr import trainset
 
     _build(synth_setup, write=True)
@@ -126,7 +127,8 @@ def test_font_groups_are_sourced_data(synth_setup):
 # --- One font per line ------------------------------------------------------------------------------------------------
 
 def test_one_font_per_line(synth_setup):
-    """synthetic: One font per line"""
+    """synthetic: One font per line
+    Known-bad: a line drawing letters from two fonts"""
     from ghtr import render, synth
 
     fonts = _fonts(synth_setup)
@@ -158,7 +160,8 @@ def test_companion_only_for_missing(synth_setup):
 # --- 85 / 15 ----------------------------------------------------------------------------------------------------------
 
 def test_synthetic_shares(synth_setup):
-    """synthetic: 85 / 15 font groups"""
+    """synthetic: 85 / 15 font groups
+    Known-bad: a 70 / 30 pool"""
     from ghtr import trainset
 
     shares = _build(synth_setup).plan["synthetic"]["shares"]
@@ -198,7 +201,8 @@ def test_synth_draw_field(synth_setup):
 
 
 def test_synth_validation_named(synth_setup):
-    """training-set: Synthetic validation is a fixed, named draw"""
+    """training-set: Synthetic validation is a fixed, named draw
+    Known-bad: a pool reordered between two runs"""
     first = _build(synth_setup, "v1")
     pool = synth_setup["data_root"] / "texts" / "pool.txt"
     pool.write_text("\n".join(reversed(POOL)) + "\n", encoding="utf-8")   # the same pool, reordered

@@ -39,7 +39,8 @@ def test_config_is_the_only_path_source():
 
 
 def test_known_bad_machine_path_in_code_is_found(tmp_path):
-    """config: One configuration file names every root"""
+    """config: One configuration file names every root
+    Known-bad: a path to a machine folder written in the code"""
     (tmp_path / "builder.py").write_text('OUT = "/home/someone/project/outputs"\n', encoding="utf-8")
     (tmp_path / "clean.py").write_text("def f(root):\n    return root / 'lines'\n", encoding="utf-8")
     assert machine_paths(tmp_path) == ['builder.py:1: OUT = "/home/someone/project/outputs"']
@@ -98,7 +99,8 @@ def _files(folder):
 
 
 def test_no_write_under_data_root(sample_setup, tmp_path):
-    """config: The data root is read-only"""
+    """config: The data root is read-only
+    Known-bad: a builder writing its output next to its input under the data root"""
     from ghtr.cli import main
 
     before = _files(tmp_path)
@@ -124,7 +126,8 @@ def test_run_folder_inside_data_root_is_refused(sample_setup, tmp_path):
 
 
 def test_unregistered_input_refused(sample_setup, tmp_path):
-    """config: Inputs are registered"""
+    """config: Inputs are registered
+    Known-bad: a training set reaching a folder listed "read, list" only"""
     from ghtr.config import load
     from ghtr.roots import InputRefused, check_input
 
@@ -231,7 +234,9 @@ def test_missing_root_is_named(sample_setup, tmp_path):
 
 
 def test_records_root_outside_data_and_output_roots(sample_setup, tmp_path):
-    """config: The data root is read-only"""
+    """config: The data root is read-only
+    config: Records that only grow have their own root
+    Known-bad: a records root inside the output root"""
     from ghtr.config import ConfigError, load
 
     for root in ("data_root", "output_root"):

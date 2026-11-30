@@ -169,7 +169,8 @@ def test_no_machine_rows_without_the_cards_method(labels_setup):
 # --- A labelling method comes with its list of changes ----------------------------------------------------------------
 
 def test_card_lists_label_method_changes(labels_setup):
-    """labels: A labelling method comes with its whole list of changes"""
+    """labels: A labelling method comes with its whole list of changes
+    Known-bad: a card adopting a method without its mask regime"""
     from ghtr import cards
 
     labels_setup["put"]([_row()])
@@ -320,7 +321,8 @@ def test_known_bad_sheet_without_machine_rows(labels_setup, monkeypatch):
                                                  r"rows reach the model masked"),
 ])
 def test_known_bad_masks_differ_from_the_card(labels_setup, monkeypatch, tmp_path, masks, planted, message):
-    """labels: Doubtful parts of machine labels"""
+    """labels: Doubtful parts of machine labels
+    Known-bad: masks reaching the model differ from the card"""
     __import__("torch")
     from ghtr import train, trainset
 

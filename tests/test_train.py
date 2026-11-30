@@ -91,7 +91,8 @@ def test_receipt_stops_on_difference(ready):
 
 
 def test_known_bad_wrong_starting_model(ready, monkeypatch):
-    """training: Start receipt"""
+    """training: Start receipt
+    Known-bad: the right training set with the wrong starting model"""
     from ghtr import train
 
     monkeypatch.setattr(train, "starting_model_hash", lambda card: "0" * 64)
@@ -101,7 +102,8 @@ def test_known_bad_wrong_starting_model(ready, monkeypatch):
 
 
 def test_environment_in_receipt(ready, monkeypatch):
-    """training: The environment is recorded and compared"""
+    """training: The environment is recorded and compared
+    Known-bad: a library upgraded between the card and the run"""
     import torch
 
     from ghtr import train
@@ -166,7 +168,8 @@ def test_same_model_same_eval(ready):
 # --- Guards ---------------------------------------------------------------------------------------------------------
 
 def test_band_stops_run():
-    """training: Early band and stop-both"""
+    """training: Early band and stop-both
+    Known-bad: validation loss 0.55 at step 250"""
     from ghtr import train
 
     curve = [{"step": 250, "validation_loss": 0.55}]

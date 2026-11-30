@@ -51,7 +51,9 @@ def _share(georgian, latin):
     ("V 1892 წ.", "Georgian"),
 ])
 def test_language_edges(text, script):
-    """document-tags: One language function"""
+    """document-tags: One language function
+    Known-bad: a Georgian date line with "VIII"
+    """
     from ghtr.script import SHARE, script_of
 
     assert SHARE == 0.9

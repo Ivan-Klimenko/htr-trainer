@@ -93,7 +93,8 @@ def test_known_bad_incomplete_card(sample_setup, old, new, message):
 
 
 def test_job_needs_approved_card(prepared):
-    """cards: A card before every run, approved by the owner"""
+    """cards: A card before every run, approved by the owner
+    Known-bad: a training job with no approval record"""
     from ghtr import cards
 
     _ready(prepared, approve=False)
@@ -174,7 +175,8 @@ def test_known_bad_test_version_not_current_without_a_reason(sample_setup, prepa
 
 
 def test_unlisted_value_stops_job(sample_setup):
-    """cards: Every value the run uses is on the card"""
+    """cards: Every value the run uses is on the card
+    Known-bad: an averaging step wired into the trainer, not on the card"""
     from ghtr import cards
 
     card = cards.load(_cfg(sample_setup), "C0001")
@@ -195,7 +197,8 @@ def _second_card(sample_setup, differences):
 
 
 def test_known_bad_unlisted_difference(sample_setup, prepared):
-    """cards: A card before every run, approved by the owner"""
+    """cards: A card before every run, approved by the owner
+    Known-bad: a computed difference the card does not list"""
     from ghtr import cards
 
     _ready(prepared)
@@ -252,7 +255,8 @@ def test_training_set_takes_the_cards_values(sample_setup, capsys):
 # --- Sheets ---------------------------------------------------------------------------------------------------------
 
 def test_sheet_from_model_input(sample_setup, prepared):
-    """cards: Sheets show the model's actual input"""
+    """cards: Sheets show the model's actual input
+    Known-bad: a sheet picture drawn before the processor's resize"""
     from ghtr.loader import read_manifest
 
     _, sheet = _ready(prepared, approve=False)

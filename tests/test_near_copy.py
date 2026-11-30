@@ -106,7 +106,8 @@ def choose_label(candidates):
 
 
 def test_known_bad_old_function_pasted_with_part_of_its_names_changed(tmp_path):
-    """release: Nothing is taken from the old project"""
+    """release: Nothing is taken from the old project
+    Known-bad: an old function pasted with its names changed"""
     old = set(CW.window_hashes(OLD_FN, ".py"))
     (tmp_path / "labels.py").write_text("import json\n\n" + PARTLY_RENAMED)
     assert len(near_copies(tmp_path, old)) == 1

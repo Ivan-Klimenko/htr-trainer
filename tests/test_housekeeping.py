@@ -53,7 +53,8 @@ def test_every_lesson_mapped():
 # --- Retired mechanisms stay retired ----------------------------------------------------------------------------------
 
 def test_retired_mechanisms_checked():
-    """housekeeping: Retired mechanisms stay retired"""
+    """housekeeping: Retired mechanisms stay retired
+    Known-bad: a training set reaching a letter-made synthetic shard"""
     rows = tomllib.loads(files("ghtr").joinpath("retired.toml").read_text(encoding="utf-8"))["mechanisms"]
     tests = _all_tests()
     assert [r["name"] for r in rows if not r.get("words") or not r.get("source")] == []
@@ -102,7 +103,8 @@ def test_backup_status_shows_its_age(sample_setup, tmp_path):
 
 
 def test_backup_plan_lists_only_allowed(sample_setup, tmp_path):
-    """housekeeping: What may leave the machines"""
+    """housekeeping: What may leave the machines
+    Known-bad: a backup plan listing a third-party dataset"""
     from ghtr import backup
 
     _backup_setup(sample_setup, '\n[kinds.photos]\nfrom = "data:pages"\nsource = "decision:D0001"\n\n'
