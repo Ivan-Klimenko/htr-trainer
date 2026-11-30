@@ -22,6 +22,10 @@ A line SHALL be answerable on one live card and adjustable on one card; each kin
 - **Mark:** **RIGHT**.
 - **Test:** `test_one_card_per_line`, `test_templates`.
 
+#### Scenario: A line whose cut is stored turned
+- **WHEN** the desk is built
+- **THEN** it has only its cut card, with the mark, until the cut is fixed or confirmed; then its answer card returns
+
 #### Scenario: Known-bad: one line on two reading cards
 - **WHEN** the desk is built
 - **THEN** the build fails and names the line and both cards

@@ -34,7 +34,7 @@ Pictures from the retired old cutter SHALL be refused by every training set and 
 - **THEN** it fails and names the row
 
 ### Requirement: A turned cut is flagged
-A cut stored turned by more than 45 degrees SHALL be flagged and kept off the desk until confirmed.
+A cut stored turned by more than 45 degrees SHALL be flagged; its line SHALL have only its cut card, with the mark, until the cut is fixed or confirmed.
 
 - **Source:** lessons R7.
 - **Mark:** **RIGHT**.
@@ -73,4 +73,15 @@ A cut SHALL be named by a fingerprint of its outline, computed alike by the cata
 #### Scenario: Two identical outlines
 - **WHEN** the owner fixes a cut back to an outline the line had
 - **THEN** it is the same cut
+
+### Requirement: A new cutter version is applied only by a decision
+A new cutter version SHALL be applied to a document only by a decision record naming it; until then the registered cuts stay, and every build SHALL print per document how many owner-labelled lines the new version would send to a check.
+
+- **Source:** research session review 2026-11-30 (a re-cut turns owner texts into starting texts); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_new_cutter_moves_nothing_without_a_decision`, `test_recut_page_keeps_line_ids`.
+
+#### Scenario: Known-bad: an owner-labelled line with no match in the new layout
+- **WHEN** the decided re-cut is built
+- **THEN** the line stays with its id and text, "needs a check" with the reason "no line of the new layout matches it"; a build where such a line vanishes stops
 

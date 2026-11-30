@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import L02_FIX, add_saves, cut_id, layout_box, stamp_for, sync_exports
+from conftest import L02_FIX, add_saves, layout_box, stamp_for, sync_exports
 
 NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
@@ -186,6 +186,13 @@ def test_turned_cut_flagged(sample_setup, home):
     assert "read/docB/p1/l01" not in built.cards                          # not shown for reading
     assert built.cards["cutfix/docB/p1/l01"]["mark"] == "!"
     assert built.cards["cutfix/docB/p1/l01"]["action"] == "the cut is stored turned 180 degrees; fix or confirm it"
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docB/p1/l01", "2026-01-08T09:40:00Z",
+                                                         {"box": [22, 22, 620, 72]})], "upright")   # fixed upright
+    cat = _catalogue(sample_setup, home)
+    hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
+    again = desk.build(_cfg(sample_setup), cat, tests_home, hints)
+    card = again.cards["recheck/docB/p1/l01"]                             # back, with its earlier text to confirm
+    assert card["prefill"]["text"] == "წერილი ⁇ სახლიდან" and card["prefill"]["source"] == "owner"
 
 
 @NOT_BUILT
@@ -214,27 +221,97 @@ def test_cutter_version_recorded(sample_setup, home):
         _catalogue(sample_setup, home)
 
 
-# --- Re-cutting a page keeps line identities (formerly a later-link test) -----------------------------------------------
+# --- Re-cutting a page: only by a decision, keeping identities and every owner-labelled line ----------------------------
 
-@NOT_BUILT
-def test_recut_page_keeps_line_ids(sample_setup, home):
-    """catalogue: One record per physical line"""
-    from ghtr import catalogue
-
-    cfg = _cfg(sample_setup)
-    first = _catalogue(sample_setup, home)
-    catalogue.register_lines(cfg, first)
-    ids = {x["label"]: x["id"] for x in first.lines.values() if x["doc"] == "docA"}
+def _recut_docA(sample_setup):
     layout = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
     data = json.loads(layout.read_text(encoding="utf-8"))
     moved = {name: [b[0] + 3, b[1] + 3, b[2] + 3, b[3] + 3] for name, b in data["lines"].items() if name != "l05"}
     moved["l06"] = [20, 330, 620, 338]                                    # a new line the old cut did not have
     data["lines"], data["cutter"] = moved, "sample-cutter/2"
     layout.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _apply_cutter(sample_setup, doc, cutter="sample-cutter/2"):
+    with (sample_setup["records_root"] / "cutters.toml").open("a", encoding="utf-8") as f:
+        f.write(f'\n[apply.{doc}]\ncutter = "{cutter}"\nsource = "decision:D0001"\n')
+
+
+@NOT_BUILT
+def test_new_cutter_moves_nothing_without_a_decision(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    first = _catalogue(sample_setup, home)
+    catalogue.register_lines(_cfg(sample_setup), first)
+    _recut_docA(sample_setup)
+    second = _catalogue(sample_setup, home)
+    assert _line(second, "docA/p1/l01")["current_cut"] == _line(first, "docA/p1/l01")["current_cut"]
+    assert _line(second, "docA/p1/l01")["text"] == _line(first, "docA/p1/l01")["text"]
+    assert second.record["cutter_changes"]["docA"] == {"cutter": "sample-cutter/2", "would_need_check": 2,
+                                                       "applied": False}
+
+
+@NOT_BUILT
+def test_recut_page_keeps_line_ids(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    first = _catalogue(sample_setup, home)
+    catalogue.register_lines(_cfg(sample_setup), first)
+    ids = {x["label"]: x["id"] for x in first.lines.values() if x["doc"] == "docA"}
+    _recut_docA(sample_setup)
+    _apply_cutter(sample_setup, "docA")
     second = _catalogue(sample_setup, home)
     for label in ("docA/p1/l01", "docA/p1/l02", "docA/p1/l03", "docA/p1/l04"):
         assert _line(second, label)["id"] == ids[label]                   # matched by place: same id, same history
     assert _line(second, "docA/p1/l06")["id"] not in ids.values()         # a new box is a new line
-    assert second.record["lines_without_match"] == [ids["docA/p1/l05"]]   # an old line without a match is listed
-    assert _line(second, "docA/p1/l01")["starting_text"]["text"] == "გამარჯობა, ჩემო მეგობარო"   # its history followed:
-    assert _line(second, "docA/p1/l02")["text"] is not None             # a new picture asks a check; an owner fix stays
+    assert _line(second, "docA/p1/l01")["starting_text"]["text"] == "გამარჯობა, ჩემო მეგობარო"
+    assert _line(second, "docA/p1/l02")["text"] is not None               # an owner fix stays the current cut
+    changed = [label for label in ("docA/p1/l01", "docA/p1/l04")
+               if _line(first, label)["text"] and _line(second, label)["text"] is None]
+    assert second.record["cutter_changes"]["docA"] == {"cutter": "sample-cutter/2", "would_need_check": 2,
+                                                       "applied": True}
+    assert len(changed) == 2
+
+
+@NOT_BUILT
+def test_owner_labelled_test_line_without_a_match_stays(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue, desk, testset
+
+    cfg = _cfg(sample_setup)
+    first = _catalogue(sample_setup, home)
+    catalogue.register_lines(cfg, first)
+    old_id = _line(first, "docT/p1/l01")["id"]
+    layout = sample_setup["data_root"] / "layout" / "docT" / "p1.json"
+    layout.write_text(json.dumps({"cutter": "sample-cutter/2", "lines": {"l02": [340, 200, 620, 300]}}),
+                      encoding="utf-8")
+    _apply_cutter(sample_setup, "docT")
+    second = _catalogue(sample_setup, home)
+    kept = second.lines[old_id]
+    assert (kept["label"], kept["text"] is None, kept["starting_text"]["text"]) == ("docT/p1/l01", True,
+                                                                                   "საცდელი სტრიქონი")
+    assert (kept["state"], kept["reason"]) == ("needs a check", "no line of the new layout matches it.")
+    assert second.record["unmatched_owner_lines"] == 1
+    tests_home = sample_setup["records_root"] / "tests"
+    v = testset.build(cfg, second, NOW, tests_home)
+    assert [(x["label"], x["state"]) for x in v.record["left_out"]] == [("docT/p1/l01", "needs a check")]
+    testset.register(tests_home, v)
+    hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in second.lines.items()}
+    card = desk.build(cfg, second, tests_home, hints).cards["testread/docT/p1/l01"]
+    assert card["mark"] == "!" and card["held_out"] == "needs a check: no line of the new layout matches it."
+
+
+@NOT_BUILT
+def test_known_bad_owner_labelled_line_vanishes(sample_setup, home, monkeypatch):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    first = _catalogue(sample_setup, home)
+    catalogue.register_lines(_cfg(sample_setup), first)
+    _recut_docA(sample_setup)
+    _apply_cutter(sample_setup, "docA")
+    monkeypatch.setattr(catalogue, "keep_unmatched", lambda lines, unmatched: None)   # a build that drops them
+    with pytest.raises(catalogue.BuildStopped, match=r"an owner-labelled line vanished: docA/p1/l05"):
+        _catalogue(sample_setup, home)
