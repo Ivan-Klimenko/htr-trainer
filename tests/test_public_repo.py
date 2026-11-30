@@ -15,10 +15,8 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def _guard():
@@ -32,13 +30,11 @@ def _sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-@NOT_BUILT
 def test_repo_is_clean():
     """release: The repository is public, so what may enter it is checked"""
     assert _guard().findings(ROOT) == []
 
 
-@NOT_BUILT
 def test_known_bad_files(tmp_path):
     """release: The repository is public, so what may enter it is checked"""
     guard = _guard()
@@ -54,7 +50,6 @@ def test_known_bad_files(tmp_path):
     assert f"big.txt: {guard.MAX_BYTES + 1} bytes, above {guard.MAX_BYTES}" in found
 
 
-@NOT_BUILT
 def test_known_bad_text(tmp_path):
     """release: The repository is public, so what may enter it is checked"""
     guard = _guard()
@@ -77,7 +72,6 @@ def test_known_bad_text(tmp_path):
     assert not [f for f in found if ":8:" in f]                               # a count is not a document number
 
 
-@NOT_BUILT
 def test_allowed_line_needs_its_hash(tmp_path):
     """release: The repository is public, so what may enter it is checked"""
     guard = _guard()
@@ -91,7 +85,6 @@ def test_allowed_line_needs_its_hash(tmp_path):
         "t.py:1: a home or server path: " + line.replace("someone", "another").strip()]
 
 
-@NOT_BUILT
 def test_hooks_run_the_guard():
     """release: The repository is public, so what may enter it is checked"""
     for hook in ("pre-commit", "pre-push"):

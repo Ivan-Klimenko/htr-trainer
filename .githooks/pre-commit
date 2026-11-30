@@ -1,3 +1,5 @@
 #!/bin/sh
-# Every test runs before a commit is accepted (GOAL.md done-point 6). Enable once per clone: git config core.hooksPath .githooks
+# Before a commit: the public-repository guard on the tracked tree as it will be (spec release), then every test
+# (GOAL.md done-point 6). Enable once per clone: git config core.hooksPath .githooks
+python3 -I guards/public_repo.py || exit 1
 exec uv run --quiet pytest -q

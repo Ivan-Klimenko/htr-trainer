@@ -34,7 +34,7 @@ A document's script, style and kind SHALL be catalogue tags with their source; r
 - **Mark:** **RIGHT**.
 - **Test:** `test_tagged_documents_leave_georgian_sets`.
 
-#### Scenario: Known-bad: documents 12345 (German) and 67890 (Russian)
+#### Scenario: Known-bad: the German and the Russian documents the owner took out (2026-11-30)
 - **WHEN** a Georgian training set is built
 - **THEN** none of their rows is in it, and the plan lists them under "out by document tag"
 

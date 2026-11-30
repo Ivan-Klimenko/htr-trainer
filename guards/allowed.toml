@@ -1,0 +1,511 @@
+# What may enter the public repository beyond plain text (guards/public_repo.py). Each entry is a deliberate,
+# reviewed step: binaries by path and sha256, single lines by path and sha256 with their reason, Georgian runs
+# by sha256 with where they come from. Generated 2026-11-30 from the reviewed tree (research session, 4ebe1e4).
+
+[files]
+"src/ghtr/fonts/NotoSansGeorgian[wdth,wght].ttf" = "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9"
+"src/ghtr/fonts/NotoSerifGeorgian[wdth,wght].ttf" = "a13a90c44a612ab80f79032d3edbbc7f6757f0c6b1613dba1a92f38077cccc57"
+"src/ghtr/sample/data/lines/line_1.png" = "ac72876714e08e233b6f0070963a296f6a4e58d579a9e4ac6f265c62a8d4f91d"
+"src/ghtr/sample/data/lines/line_2.png" = "e1b7dc5f35571206d89c0999bdc02210842b183d32275c79c1c158d3f92f502e"
+"src/ghtr/sample/data/lines/line_3.png" = "2b88134688566a93315118768d195d6b242dd71f91280c628c12649a8d57496a"
+"src/ghtr/sample/data/pages/docA/p1.png" = "64a7f7dd90c2fc1b7f07e4327f83d1530be47ae0b4acb2cf969843ba24effc79"
+"src/ghtr/sample/data/pages/docA/p1_copy.png" = "64a7f7dd90c2fc1b7f07e4327f83d1530be47ae0b4acb2cf969843ba24effc79"
+"src/ghtr/sample/data/pages/docB/p1.png" = "187d0037687c44cbf9fd9a3e59cbeb2be7283e21bb91803b24628867e5c7b9e4"
+"src/ghtr/sample/data/pages/docT/p1.png" = "16b375c9ddeaff26c65087c7a056706184e97fd24afd594cc589cf5ca2e9b01f"
+"src/ghtr/sample/data/pages/docV/p1.png" = "43f882b07fbe9a511c691800613bb1d58d97631f2828776a3e3e3fe7b45c03f6"
+"tests/data/old_project_blind_windows.bin" = "2040bf4899fd2a4ba6eca286292cfa4e698ca53726fa2bbb60a4fe02b9c1180c"
+"tests/data/old_project_windows.bin" = "a278389b97ef75fc039ce262bd532cf252e54e7ddb21e6702c39c22c55b0d950"
+
+[[lines]]
+path = "tests/test_config.py"
+sha256 = "81256c76b74b2feaf644e2df90d54d83079118cbb691578ca9eb06d58fa1eee4"
+why = "a planted known-bad example in a test (a home or server path)"
+
+[[lines]]
+path = "tests/test_config.py"
+sha256 = "3cf41ba96a9ee056d348f79696684ffeb88eee9a4b9b9246d66af59bc33ad152"
+why = "a planted known-bad example in a test (a home or server path)"
+
+[[lines]]
+path = "tests/test_no_link.py"
+sha256 = "d5190e78c8a1ecfbd282bfbbc7190465d9aa0afa62b69582fae56efc3864559e"
+why = "a planted known-bad example in a test (a home or server path)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "b8bbbae0d4a5ece3c74ee383020bd4d54fd6a8bfe734d0612edaf257fa60e145"
+why = "a planted known-bad example in a test (a document number)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "9618b1454b496906c92d70d875a5f058acff757726e09b067434702ff63c4bbb"
+why = "a planted known-bad example in a test (an e-mail address)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "367a579458b5defe7dd9a8826185b4b03bed551c94ccbff788865adb35a930ea"
+why = "a planted known-bad example in a test (a home or server path)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "05cfe36425af9ac065575066b2d70b8ad63496afb8505d3bb9b6c5a2fd869363"
+why = "a planted known-bad example in a test (a host name or address)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "92a4e1e422360da2c10afdbf09363866ff572a61d28e2c8caa66a735d2657694"
+why = "a planted known-bad example in a test (a document number)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "dfdd9107132b6aa688d5aaf5683f18b15c4e87d0dd28e1d0b00a4aec4406bd15"
+why = "a planted known-bad example in a test (a document number)"
+
+[[lines]]
+path = "tests/test_public_repo.py"
+sha256 = "3511f6d6d692cbe6db9c473c7abe2e5016a4a782c9def989fe79608b38aed636"
+why = "a planted known-bad example in a test (a home or server path)"
+
+[[georgian]]
+sha256 = "0522281f26769e60223c8f466e8c71702dcd0f2f7299f525000337c4c0b256d1"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "09322aca11979cbdc7184b3d0df24909a90caf460ed3c80e83c095688a9d422a"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "0e7171eebe87de97fb7758ebd6ee1c545c425749fd2d4696ec140abcd1b1615e"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "10c9aafae0b8037dd525cbf06ebfc8b0b5ea06701fefdf620aa8c98e17b50b3b"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "125bb1ec84a5c9bafc65befce924a8dee497170b48026e1668307d4af3f1f73a"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "15b0cb20c073d783a386a0f7484e83e2020d7c5cfc70917e2085f615b2fee1a6"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "15c1b9638ccd5b2010d594dabf16b2d6aa237e0538c466619a50e2d3c10735de"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "197770d72d2df76af273897a7ea7b4eed34a1abbe077378e4a58e42f3b32971b"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "1f7a0a04049da9d2c403028938adfddc316e66128a3ab68e6c9fb78c20630fee"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "22ab73be27dccb35b0d343f4ff984050a334ec0b465941f7e5347f1a1963b69d"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "29baebd053e5480e2fb4ce29b6ed11f2cd30dedbea0095a52e8d76161cfd1cc7"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "2ee4250af8c0a2d5a4ae75975b16ea52e31aa8468912ac4c2564e1b18561d52f"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "3388ceb6ecddd8cea3b42f948dfe5d376b241e08b40924a70ba7b4142d9878e1"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "37293e5bf510c4abd07dcc6d470a2ef6367a768b7ed31ad4d960d766d12c28df"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "3b6c92be182c8d395591dac671ebfe654c384782b567a0ac24cd4a6155bcdf35"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "3e3b829cc553709bf3b6dc61c5f2832f731c31e28fbda6e1308887c5b3c6fafa"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "48fb3fd96ef69f3b2e0135707208095879b528ff1dc0cc7babe358bc8008d8cd"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "49477acac2372dba6485adb7777cde1ef64417c9ef6e471c2a28c27a2416ec26"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "51b25afabfc2cfe6881a3bb8f300682273949415cab7bb99dde5b1b925fcfb9c"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "531eca8552e72c469d9c8ae01ad12c5eae175608eb7d050989129bbc0267275b"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "552405fc3c2f89b60ec54567a803c57820f8200a2016579daddb7ec5abe55f8c"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "5aaf04ed56031403351cde42aa7766b9e24031aa999c90d30179b93af12de952"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "5b563d34821e8e402ad828b8bac6e156b48978a2f826ce2ae785c1a39eb8654c"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "5d3ce0ef5b4d33ef5e085ca2b722a555d956d404d8b6147db4b1b89d477af30e"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "6a8f52f7dc2920639937a4abbe3753d14dfc4f09ef9d586d39618603bbdedf6f"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "72b901180ba46a1e9b5495276e9b8ea8c8652eca191a49e842ededcdd736fd69"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "73b017ad3b30f9bb948e0dfbef80a54c05ac82f8e0e76c5a344b5d82c88c235f"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "813be0b90b61449db88b21c63dc937d19fd2ae19d6204412de03daea5b660450"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "84df402b34cdc910203d0850c992f6d5db970de7dc4d3d7a5f9c49a7c2e253ab"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "8e7a249ec0f2e6b3d7a30de5bbcec39bbf65f6d0f2228d9e57eb569e60ca798b"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "91ee663483e03d4ae93f4009071d463741b394bfa4c5c383a759a0ef08cf69c6"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "9d67278b2f4640823faa74f61c86925307918f0f74466556fde6e4f7a046e520"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "9dc69c19a9941e6e75bfdc565036e2a619a1994c428eefad03e2471375ac470a"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "a75fb5bb0d72f678aafd56eadbaf28282b0c66635cdbccaba89c0afa30254783"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "adae5872c102624d6b01279ad13a1ac4946e3ebdfde2d17ada925b7b9551ce34"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "b61b472ff84feae270b089cf8d842fe9b2775f04e61365dfb6ae0c1667c3c086"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "baa96c8b312d293631a3d8cf76a710ecd3adae82fd9b8b1b05c8906a5cd81daa"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "bc16d919693cf7bdb8e2c18a777a4a6f336812da41a4c04da3e31b1c361f688f"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "ca62327fb0f55538b4af1c817d30735bf156995faffcf1557ca676332fb475dc"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "ed98156a97ad7671db77b0ec504aa899114e90ee897ecf27374177971bd44c75"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "edaab271dc9273accdb28f1ac25681953081932e1f43432829f98d014e0f83c4"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "ef360692d71e6a4e063bc2481578331ae24d77f728df5b211f56b33e7909eebe"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "f4f3e762c5ac189c415dce82a2f9967d38ca430f2c41c44d20426aae62e9657b"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "f93a83738435c0c511fe82640b60ae3a0aaaa7f364a155f2b40b8325bb288761"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "fa98a1770314b8a3bb3dd7ef5da2492c1b0c9c5f6dbe97f63d7f76235bf87acf"
+why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "09424150a5f0665f8e2cbaecc8f4562cfcd6e1ea18459a7ae8ed41d2106b21dc"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "376622f77f2e462ea2197321113824fb21930f5cdc06aacf8f136ec71cafa292"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "3f2720792b1c56257b471851c2679cf8e6beec61ebcfbe38ce9ca72abdc46950"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "408a387d3281804bbfe5f23b9ac0c35a6ef8c2d2e119d0bed8453a12c8b7bc8a"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "41c11ad226160be61c3696263dd0ef94ddb63738667d82f7d0036b2688a5a582"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "57c5de40ab6418d37f752ce90f674d08f7c9bbe4e1299f0cb1f0db701d136672"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "6c8255e6a268df6607147be094ec30b7ada43a8f7ee90c5829b8e756b3dc36ac"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "6f0ae3b2f5ad3ed3d18480e06b75c9ebfac4a34c7779a0985dbd22f13d0cfce6"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "78d7367aa3b8a0eb68188749e6d11d17242ecf88bb5991cc15cd276fabfcfb0f"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "7bef2ffdf5b35d6e92ef30f517ec5286518d41b05a741e7d70c98cf560f8a12f"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "8042751b3a3ce6188b9c07cf5d975722ebf751d88a3aae77fd084d028f2db2dc"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "811ef4874eb728778c537c957d141a187c092bc2af4abfb5d3a7a41756f2f987"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "a2797ddee4f7070a1320cbb3fa80417e6be304bdea91880bf4b3b9e0d9f64ef5"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "b17b9c858afc17ddc95dfbfeb8bb73f41487205c62efa901c37d12fcae4a8a10"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "c626afc18e390409693db6fbdf6051d84e4974653f3a0765e1895686c389bd8f"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "c847888c836594f37183f93a0361b0705dac94d2cf168bbc9704b5932e7a37a3"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "d77419ae5134aac9c20b60ddb0d4252e8721e1be08e333d072ab6ed81f68389d"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "f5301ac1fafab4bee67d8abd04e4ab5bb763056b66027d3a9523d89970888891"
+why = "letters named as examples in the requirements or decisions"
+
+[[georgian]]
+sha256 = "62490b3c10c38f89a2e597f140f2f89de9a06efa57aad000b8ad1c8c3f107c3d"
+why = "letters named in the script module"
+
+[[georgian]]
+sha256 = "b6a246af2a8cd1c87e254d016168deecc968916d336c75bd1e5ddfea0872b4cf"
+why = "letters named in the script module"
+
+[[georgian]]
+sha256 = "debb1e62b3fd8ec7e474b67421aaa8d6c30673876e2b430562915101123fbccf"
+why = "letters named in the script module"
+
+[[georgian]]
+sha256 = "e4e521aeb43e71c22ef5dd83f289601ec0f5367e779379a3c57b3627526bfba3"
+why = "letters named in the script module"
+
+[[georgian]]
+sha256 = "3a85c7d1984e3aae19682000a1c3ac85fae7ad99b4eefaab1365ce2ca9b4fbc1"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "517f4911a40c644f23b6f3fa0a87b46065069daa06c652a79d1b03893ac4d69a"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "55a7cf8ecb92d51cfe72f259cf20af29d51c1a0b77e5088a0c0a338b6ad95678"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "6eb5f15825e37b03453e6c436aeb6f4c3f4298edc8dbd4302d3712e96c131031"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "73f403e38ceafcb37b8b346099b7bd407407a3deef1eb17e3889fd3fcd5604b3"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "9b7f14d993d2affc127b890a437c9c266e6c108c93d80fe924af2903f9c1e5aa"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "a410cc864848195fa40d6f500e680ed24b7f2e9c8c4d7fb839c789d8dc22ba60"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "a4e4883a2df94ed7959a2febf24a81100335324eb047f101f227c34aa11fc59a"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "a57060193c6cf66204ece1064d07bb9127244526652606062cce7cd244f38725"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "aac0836d6b43956cc7afea28b0b69898433f2ea23bf57b196cdeee40ea62fd1a"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "cab86f5f8b172703eb25c158fac703c2eee8fc2a3ed03b26b9930ff817304d26"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "cc71ec066f4b2d57fc2d834d0fa03f1396fd64c80bc7e5b8b53a7d50ba2da1f2"
+why = "the sample's own texts"
+
+[[georgian]]
+sha256 = "0054dc5e45535a8045aee2ae48f866645d8d5f90cfe2763a0e03e54cd95c81da"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "07b0d77b3ba3b8dfb8674bfe2b6e4ae4628f9e631f9a3f47bb4e6738b7b1f144"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "0be52f9bca99fda5539d41a9d712dc20a1751f119bc17bd104135eaafce7be72"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "15825cf3966b7c7c65370bdfd4ac7667404108cff0e78d842f8034c0df328878"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "1a3617781e649f134e419032a3e26f2c22bb4dad8e9059210a8da94bbc4cb26e"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "2044b65e6abfe924d3be8b94b56b4694a96ffa915438754ba877e73794c15c32"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "34c93c8f67f3b4633159ce9594540ad1116e40e29bbbcfe30a41fda57e765308"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "371fa6907274900dc1d56be715765d305b2549766ed40ae46829d043d7eb47f1"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "3ba4a4e1cece650f2a43b5e8478269103e84605c5502b67fa8f51f6efe2d287c"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "47cf93e616c76ccf6907b26b2ccfec615eb7425ee7a6731846f44ecb27fa0504"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "4f67e62971d13f1d65593e6506a9dc2a7571eb8e7518800ec1c037c89f7bf5b4"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "594afa3a2dde59af09825b90767b5b535dd29538d6c3a726dfaa04bf252d3bcc"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "60df7db81cdf0f9bc0cb89305beb0a049fcf9b9ddc6760e529de0bf57b5448c5"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "64c46b89777abbcb4a2486d0d44ab9d703debf53f0ad21b82fb40db3ddfdda28"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "66bbf1fe1e7d5158b884732d05d8fdeab3995a729a2872d296f0455a63e81c90"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "7125f4a78da68d3640f5d89c618d6a7a9064fcbefccca4c38e49f53d524b2dfa"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "761256452a6d2818be6c4436b8259acf404e7303efdf263197376e0e41a56407"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "8b4ddef6dbb488ebb83c22ec6ef913d977bd4cf846aff95502e57a50d78eb5a7"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "8cd62d8b3631513ea7ba4ae096a4432228031893cbd3904ae082e505fe3078ad"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "a48ea1be5e8341e852dbb8afa25ae07548c98e04dd17d81600887b73d227e688"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "a651c13ccc628f7d626c22d6bea0c515bda2f6ca8f9933ab9331c9967efdee5a"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "a84d4638233dae17167042cc01437bb6f6987ba4d75606698f8c0ef1f094d813"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "ac62a21e14810379bf1e685802568c799cc8685a00319fba371ba4b8d6076a39"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "b0ac633319d386d3f5659d45b059b2eb7d3db3821ddc2ac155bda9152111a443"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "b40a81ed9d93b65b6c338a82dea42fb4bebac97b427a1e059ea15dbdf8e27be1"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "c2e3ee4b1a36f9466cd1e2d84f7682843ba04cb16a3724a0405e0478b6e22e5b"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "da16cddc27c30348a1e2a0b71fa5fa8977ce8195cb285f053b43813e5ee22e89"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "e713e079b10ad0290ebb12e6b6e8d3bc825452c753e2fdb4e74558df8a2aab95"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "eb6e88eb32257a605721326675b2ffc6e4de2db003e54e3436da6a3037c1966f"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "ec83b0e5ebad07a23f269822c9ae89662b07ee7a2f597116fd8978cc81790cff"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "f8f174647cbb8c856c86d20f15e8dd1c467b539e847593ee00ea7da129caae63"
+why = "the scorer's known-answer table"
+
+[[georgian]]
+sha256 = "faf55ce244833c2740bd423423a6210ed486570412620cd4c19cd9536294867c"
+why = "the scorer's known-answer table"

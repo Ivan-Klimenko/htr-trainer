@@ -1,0 +1,3 @@
+#!/bin/sh
+# Before a push to the public repository: the guard again (spec release); nothing it refuses may leave the machine.
+exec python3 -I guards/public_repo.py
