@@ -1,8 +1,11 @@
 """Cuts (spec cuts-and-views): a cut is a line's outline, four corners on its page picture, named by a fingerprint of
 those corners, so the same outline always has the same name, whatever order or form it arrives in."""
 import hashlib
+import io
 import json
 import math
+
+from PIL import Image
 
 
 def corners(outline):
@@ -34,3 +37,14 @@ def from_fractions(fractions, size):
     """Corners given as fractions of the page -> pixels of a page of size (width, height)."""
     width, height = size
     return [[x * width, y * height] for x, y in fractions]
+
+
+def crop(page_png, outline):
+    """The picture of a cut: the page cropped to the outline's bounding box, as PNG bytes (the thin chain's picture;
+    the straightened T and V2 pictures come with the views)."""
+    points = corners(outline)
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    image = Image.open(io.BytesIO(page_png)).crop((min(xs), min(ys), max(xs), max(ys)))
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=False, compress_level=6)
+    return out.getvalue()

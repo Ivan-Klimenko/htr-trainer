@@ -5,13 +5,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, rehearse
+from . import __version__, catalogue, ledger, rehearse, testset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
-            ledger.LedgerLocked, catalogue.BuildStopped, SplitError)
+            ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError)
 
 
 def file_in(cfg, folder, name):
@@ -50,18 +50,45 @@ def cmd_ledger_check(args):
     return 0
 
 
-def cmd_catalogue_build(args):
-    cfg = from_args(args.config)
-    stamp = file_in(cfg, "desk_stamp", args.stamp)
+def build_catalogue(cfg, stamp_name, now):
+    """Build and write a catalogue from a desk stamp; print its summary line; -> the catalogue."""
+    stamp = file_in(cfg, "desk_stamp", stamp_name)
     last = latest_run(cfg, "catalogue")
     previous = json.loads((last / "build.json").read_text(encoding="utf-8")) if last else None
-    now = datetime.now(timezone.utc)
     built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous)
     run = run_name(now)
     catalogue.write(run_folder(cfg, "catalogue", run), built)
     r = built.record
     print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
           f"{r['ledger_count']} saves ({r['added_since_previous']} new)")
+    return built
+
+
+def cmd_catalogue_build(args):
+    build_catalogue(from_args(args.config), args.stamp, datetime.now(timezone.utc))
+    return 0
+
+
+def cmd_testset_build(args):
+    cfg = from_args(args.config)
+    now = datetime.now(timezone.utc)
+    home = records_home(cfg, "tests")
+    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now), now, home)
+    testset.register(home, version)
+    s = version.record["sets"]
+    print(f"testset {version.name}: headline {s['headline']}, old-style {s['old-style']}, foreign {s['foreign']}, "
+          f"left out {len(version.record['left_out'])} (current)")
+    return 0
+
+
+def cmd_testset_check(args):
+    cfg = from_args(args.config)
+    home = records_home(cfg, "tests")
+    entries = testset.check_registry(home)
+    for entry in entries:
+        testset.check_pictures(cfg, home, entry["name"])
+    print(f"testset registry: {len(entries)} version{'s' if len(entries) != 1 else ''}, "
+          f"current {entries[-1]['name'] if entries else 'none'}, all files and pictures match")
     return 0
 
 
@@ -87,6 +114,14 @@ def parser():
     b.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
     b.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     b.set_defaults(run=cmd_catalogue_build)
+    ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)
+    tb = ts.add_parser("build", help="build the catalogue, then a new test version, and register it as current")
+    tb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    tb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tb.set_defaults(run=cmd_testset_build)
+    tc = ts.add_parser("check", help="re-hash every registered version and re-make its pictures")
+    tc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tc.set_defaults(run=cmd_testset_check)
     return p
 
 

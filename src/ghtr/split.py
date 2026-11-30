@@ -65,3 +65,21 @@ def check_change(before, after):
 def from_record(rows):
     """The split as a build record kept it (already checked when that build ran)."""
     return Split({doc: dict(row) for doc, row in json.loads(json.dumps(rows)).items()})
+
+
+SCRIPTS = ("Georgian", "Cyrillic", "Latin", "mixed")
+
+
+def load_tags(path, decisions_dir, ledger_count):
+    """Document tags (records file, changed only by decisions): document -> {"script", "source"}; no file, no tags."""
+    if not Path(path).is_file():
+        return {}
+    with Path(path).open("rb") as f:
+        documents = tomllib.load(f).get("documents", {})
+    tags = {}
+    for doc, row in documents.items():
+        if row.get("script") not in SCRIPTS:
+            raise SplitError(f"{doc}: unknown script {row.get('script')!r}")
+        check_source(doc, row.get("source"), decisions_dir, ledger_count)
+        tags[doc] = {"script": row["script"], "source": row["source"]}
+    return tags

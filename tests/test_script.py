@@ -7,8 +7,6 @@ Latin; digits and punctuation alone are "none"; ⁇ is not a letter.
 """
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
-
 TABLE = [
     ("გამარჯობა ჩემო მეგობარო", "Georgian"),
     ("20 VIII 1892 წ.", "Georgian"),                 # known-bad of the old tagger: Roman numerals made it mixed
@@ -26,7 +24,6 @@ TABLE = [
 ]
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("text, script", TABLE)
 def test_language_table(text, script):
     """document-tags: One language function"""

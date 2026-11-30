@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, routing
+from . import __version__, catalogue, ledger, routing, testset
 from .config import Config
 from .roots import InputRefused, check_input, input_folders, run_folder, run_name
 from .split import SplitError
@@ -29,6 +29,7 @@ class Context:
     cfg: Config
     folder: Path          # this run's output folder
     now: datetime         # when the run started (UTC)
+    made: dict            # what a link made for the links after it
 
 
 def check_config(ctx):
@@ -78,6 +79,7 @@ def check_catalogue(ctx):
         raise LinkFailed(str(e)) from None
     (ctx.folder / "catalogue").mkdir()
     catalogue.write(ctx.folder / "catalogue", built)
+    ctx.made["catalogue"] = built
     if built.conflicts:
         raise LinkFailed(f"{len(built.conflicts)} conflicts in the sample: {built.conflicts[0]['kind']}")
     for kind, row in built.accounting.items():
@@ -85,7 +87,23 @@ def check_catalogue(ctx):
             raise LinkFailed(f"{kind}: saves not accounted for")
 
 
-LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue}
+def check_test_set(ctx):
+    """Build a version from the run's catalogue into the run's own test registry, register it, and check its files
+    and pictures; the sample's headline is not empty."""
+    home = ctx.folder / "tests"
+    try:
+        version = testset.build(ctx.cfg, ctx.made["catalogue"], ctx.now, home)
+        testset.register(home, version)
+        testset.check_registry(home)
+        testset.check_pictures(ctx.cfg, home, version.name)
+    except (testset.TestSetError, SplitError, InputRefused) as e:
+        raise LinkFailed(str(e)) from None
+    if version.record["sets"]["headline"] == 0:
+        raise LinkFailed("the sample's headline is empty")
+
+
+LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
+               "test-set": check_test_set}
 
 
 def run_links(ctx):
@@ -110,7 +128,7 @@ def run_links(ctx):
 def run(cfg):
     """Run level 1; print and write the report; -> exit code (0 all links pass, 1 otherwise)."""
     now = datetime.now(timezone.utc)
-    ctx = Context(cfg=cfg, folder=run_folder(cfg, "rehearse", run_name(now)), now=now)
+    ctx = Context(cfg=cfg, folder=run_folder(cfg, "rehearse", run_name(now)), now=now, made={})
     lines, failed_at = run_links(ctx)
     verdict = f"rehearse level 1: FAIL at {failed_at}" if failed_at else "rehearse level 1: PASS"
     text = "\n".join([f"rehearse level 1 run {run_name(now)} version {__version__}", *lines, verdict]) + "\n"

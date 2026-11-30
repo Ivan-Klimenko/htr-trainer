@@ -1,0 +1,276 @@
+"""Test versions (spec test-sets): built from a catalogue build, never from the desk; registered once; the newest is
+current.
+
+A version's rows are the test lines in a set: the headline (modern Georgian lines and the fixed teacher draw), the
+old-style set (kept apart, with the text and the picture of the cut the owner typed it on) and the foreign set (a
+document tagged as another script, or a text of Latin, Cyrillic or mixed letters). Every other test line is left out
+with its state and reason. A version lives in <records root>/tests/<name>/ (lines.jsonl, version.json, pictures/),
+written once, and is listed in <records root>/tests/registry.json.
+"""
+import hashlib
+import json
+import os
+import tempfile
+from dataclasses import dataclass
+from datetime import timezone
+from pathlib import Path
+
+from . import __version__
+from .cuts import crop
+from .roots import check_input, records_home
+from .script import script_of
+from .split import TEST_ROLES, load_tags
+
+TEACHER_DRAW = 10
+FOREIGN_SCRIPTS = ("Latin", "Cyrillic", "mixed")
+SETS = ("headline", "old-style", "foreign")
+OLD_STYLE_NOTE = "text and picture of the cut the owner checked"
+TEACHER_BLOCK = "This line belongs to the teacher's block outside the fixed 10-line draw."
+CANDIDATE = "A test candidate is not yet in the test."
+
+
+class TestSetError(Exception):
+    __test__ = False      # not a test class for pytest
+
+
+@dataclass
+class Version:
+    name: str
+    lines: list           # the rows of the three sets
+    record: dict          # version.json
+    pictures: dict        # picture path inside the version -> PNG bytes
+
+
+# --- The registry ---------------------------------------------------------------------------------------------------
+
+def load_registry(home):
+    path = Path(home) / "registry.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"versions": []}
+
+
+def file_hashes(folder):
+    folder = Path(folder)
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def check_registry(home):
+    """Every registered version's files as registered; the newest current, every earlier one previous."""
+    entries = load_registry(home)["versions"]
+    for entry in entries:
+        found = file_hashes(Path(home) / entry["name"])
+        for rel in sorted(set(found) | set(entry["files"])):
+            if found.get(rel) != entry["files"].get(rel):
+                raise TestSetError(f"{entry['name']}: {rel} differs from the registry")
+    for entry in entries[:-1]:
+        if entry["status"] != "previous":
+            raise TestSetError(f"{entry['name']} is marked {entry['status']}, but {entries[-1]['name']} is newer")
+    if entries and entries[-1]["status"] != "current":
+        raise TestSetError(f"{entries[-1]['name']} is the newest but marked {entries[-1]['status']}")
+    return entries
+
+
+def current(home):
+    entries = check_registry(home)
+    return entries[-1]["name"] if entries else None
+
+
+def read_version(home, name):
+    folder = Path(home) / name
+    rows = [json.loads(line) for line in (folder / "lines.jsonl").read_text(encoding="utf-8").splitlines()]
+    return rows, json.loads((folder / "version.json").read_text(encoding="utf-8"))
+
+
+def write_durably(path, data):
+    with path.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    path.chmod(0o444)
+
+
+def register(home, version):
+    """Write the version once (a temporary folder renamed into place, files read-only) and make it current."""
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    registry = load_registry(home)
+    if (home / version.name).exists() or any(e["name"] == version.name for e in registry["versions"]):
+        raise TestSetError(f"{version.name} is already registered")
+    temporary = Path(tempfile.mkdtemp(prefix=".version-being-written-", dir=home))
+    rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines)
+    write_durably(temporary / "lines.jsonl", rows.encode("utf-8"))
+    write_durably(temporary / "version.json", (json.dumps(version.record, ensure_ascii=False, indent=1) + "\n").encode())
+    (temporary / "pictures").mkdir()
+    for rel, data in version.pictures.items():
+        write_durably(temporary / rel, data)
+    files = file_hashes(temporary)
+    os.rename(temporary, home / version.name)
+    for entry in registry["versions"]:
+        entry["status"] = "previous"
+    registry["versions"].append({"name": version.name, "number": version.record["number"], "status": "current",
+                                 "registered_at": version.record["built_at"], "files": files})
+    staged = home / ".registry-being-written.json"
+    staged.write_text(json.dumps(registry, indent=1) + "\n", encoding="utf-8")
+    os.replace(staged, home / "registry.json")
+    return version.name
+
+
+def check_pictures(cfg, home, name):
+    """Every picture of a version is the crop of its page by its cut."""
+    pages = check_input(cfg, "pages", "read")
+    rows, _ = read_version(home, name)
+    for row in rows:
+        made = crop((pages / row["page"]).read_bytes(), row["outline"])
+        if (Path(home) / name / row["picture"]).read_bytes() != made:
+            raise TestSetError(f"{row['label']}: the picture is not the crop of its cut")
+
+
+def stale(home, name, catalogue):
+    """The lines whose owner text changed since the version was built (make a new version before a read-out)."""
+    rows, _ = read_version(home, name)
+    out = []
+    for row in rows:
+        line = catalogue.lines.get(row["id"])
+        if line is not None and owner_text(line)[0] != row["text"]:
+            out.append(row["label"])
+    return sorted(out)
+
+
+# --- The teacher draw -----------------------------------------------------------------------------------------------
+
+def make_teacher_draw(cfg, catalogue, decision_id, words):
+    """Fix the teacher draw by a decision: the 10 teacher-test lines with the smallest sha256("teacher-draw:" + id).
+    Writes the decision record and teacher_draw.json; refuses when a draw exists."""
+    path = records_home(cfg, "teacher_draw.json")
+    if path.exists():
+        raise TestSetError(f"a teacher draw exists ({path.name}); a new draw needs its own decision and a new file")
+    teacher = [line_id for line_id, line in catalogue.lines.items() if line["role"] == "teacher test"]
+    draw = sorted(teacher, key=lambda i: hashlib.sha256(f"teacher-draw:{i}".encode()).hexdigest())[:TEACHER_DRAW]
+    decision = {"id": decision_id, "decision": "the fixed 10-line teacher draw", "words": words, "lines": draw}
+    (records_home(cfg, "decisions") / f"{decision_id}.json").write_text(json.dumps(decision, indent=1) + "\n",
+                                                                         encoding="utf-8")
+    path.write_text(json.dumps({"decision": decision_id, "lines": draw}, indent=1) + "\n", encoding="utf-8")
+    return draw
+
+
+def read_teacher_draw(cfg, catalogue):
+    """The fixed draw from its records file, checked against its decision; None when there is none."""
+    path = records_home(cfg, "teacher_draw.json")
+    if not path.is_file():
+        if any(line["role"] == "teacher test" for line in catalogue.lines.values()):
+            raise TestSetError("teacher-test lines but no teacher draw; make one with a decision")
+        return []
+    draw = json.loads(path.read_text(encoding="utf-8"))
+    decision = json.loads((records_home(cfg, "decisions") / f"{draw['decision']}.json").read_text(encoding="utf-8"))
+    if sorted(decision.get("lines", [])) != sorted(draw["lines"]):
+        raise TestSetError(f"the teacher draw file disagrees with its decision {draw['decision']}")
+    return draw["lines"]
+
+
+# --- Building a version ---------------------------------------------------------------------------------------------
+
+def owner_text(line):
+    """(text, cut): the text on the current cut, else the text typed on an earlier cut with that cut."""
+    if line["text"] is not None:
+        return line["text"], line["current_cut"]
+    if line["starting_text"] is not None:
+        return line["starting_text"]["text"], line["starting_text"]["cut"]
+    return None, None
+
+
+def outline_of(line, cut):
+    return next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
+
+
+def make_row(line, set_name, text, cut, pages, why=None):
+    page_name = line["page_names"][0]
+    outline = outline_of(line, cut)
+    picture = crop((pages / page_name).read_bytes(), outline)
+    row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "set": set_name, "text": text, "cut": cut,
+           "script": script_of(text), "page": page_name, "outline": outline,
+           "picture": f"pictures/{line['id'].replace(':', '_')}.png",
+           "picture_sha256": hashlib.sha256(picture).hexdigest()}
+    if set_name == "old-style":
+        row["note"] = OLD_STYLE_NOTE
+    if why:
+        row["why"] = why
+    return row, picture
+
+
+def left(line, state, reason):
+    return {"id": line["id"], "label": line["label"], "state": state, "reason": reason}
+
+
+def place(line, draw, tags, pages):
+    """-> ("row", row, picture) or ("left", entry, None) for one test line."""
+    if not line.get("reason"):
+        raise TestSetError(f"{line['label']}: left out without a reason")
+    if line["role"] == "test candidate":
+        return "left", left(line, "test candidate", CANDIDATE), None
+    if line["state"] == "old-style kept":
+        text, cut = owner_text(line)
+        if text is None:
+            return "left", left(line, "old-style kept", "This old-style line has no owner text yet."), None
+        return ("row", *make_row(line, "old-style", text, cut, pages))
+    if line["state"] != "in test":
+        return "left", left(line, line["state"], line["reason"]), None
+    if line["role"] == "teacher test" and line["id"] not in draw:
+        return "left", left(line, "teacher block", TEACHER_BLOCK), None
+    tag = tags.get(line["doc"])
+    if tag and tag["script"] != "Georgian":
+        why = f"document tagged {tag['script']} ({tag['source']})"
+        return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why))
+    set_name = "foreign" if script_of(line["text"]) in FOREIGN_SCRIPTS else "headline"
+    return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages))
+
+
+def check_headline(previous, rows, left_out, catalogue):
+    """A line of the previous headline must still be in a set, or left out with a reason, or have left the test rows
+    by its document's role."""
+    if previous is None:
+        return
+    placed = {r["id"] for r in rows} | {x["id"] for x in left_out}
+    for row in previous["rows"]:
+        if row["set"] != "headline" or row["id"] in placed:
+            continue
+        line = catalogue.lines.get(row["id"])
+        if line is None or line["role"] in TEST_ROLES:
+            raise TestSetError(f"{row['label']} left the headline without a reason")
+        left_out.append({"id": row["id"], "label": row["label"], "state": "left the test rows",
+                         "reason": f"Its document is now {line['role']} by the split."})
+
+
+def latest(home):
+    entries = load_registry(home)["versions"]
+    if not entries:
+        return None
+    rows, record = read_version(home, entries[-1]["name"])
+    return {"rows": rows, "record": record}
+
+
+def build(cfg, catalogue, now, home):
+    """A new version from a catalogue build; not registered until `register`."""
+    previous = latest(home)
+    pages = check_input(cfg, "pages", "read")
+    tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"),
+                     catalogue.record["ledger_count"])
+    draw = read_teacher_draw(cfg, catalogue)
+    rows, left_out, pictures = [], [], {}
+    test_lines = sorted((x for x in catalogue.lines.values() if x["role"] in TEST_ROLES), key=lambda x: x["label"])
+    for line in test_lines:
+        kind, item, picture = place(line, draw, tags, pages)
+        if kind == "row":
+            rows.append(item)
+            pictures[item["picture"]] = picture
+        else:
+            left_out.append(item)
+    check_headline(previous, rows, left_out, catalogue)
+    number = len(load_registry(home)["versions"]) + 1
+    record = {"name": f"test_v{number}", "number": number, "built_at": now.astimezone(timezone.utc).isoformat(),
+              "version": __version__, "previous": previous["record"]["name"] if previous else None,
+              "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
+              "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
+              "teacher_draw": draw,
+              "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
+                                       for i in draw if i not in catalogue.lines]}
+    return Version(record["name"], rows, record, pictures)

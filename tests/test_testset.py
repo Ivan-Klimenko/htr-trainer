@@ -17,8 +17,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 DOCT = "docT/p1/l01"
@@ -66,7 +64,6 @@ def _plant(sample_setup, ledger_home, collection, fields, name, key=f"testread/{
 
 # --- Built from the catalogue ---------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_test_text_and_picture_from_catalogue(sample_setup, ledger_home, tests_home):
     """test-sets: Built from the catalogue, never from the desk"""
     from ghtr.cuts import crop
@@ -79,7 +76,6 @@ def test_test_text_and_picture_from_catalogue(sample_setup, ledger_home, tests_h
     assert picture == crop(page, layout_box("l01"))
 
 
-@NOT_BUILT
 def test_known_bad_turned_picture_fails_the_picture_check(sample_setup, ledger_home, tests_home):
     """test-sets: Built from the catalogue, never from the desk"""
     import io
@@ -101,14 +97,12 @@ def test_known_bad_turned_picture_fails_the_picture_check(sample_setup, ledger_h
 
 # --- Sets -----------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_version_sets(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     v = _version(sample_setup, ledger_home, tests_home, register=False)
     assert v.record["sets"] == {"headline": 1, "old-style": 0, "foreign": 0}
 
 
-@NOT_BUILT
 def test_foreign_line_goes_to_the_foreign_set(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     _plant(sample_setup, ledger_home, "answers", {"text": "Привет, мой друг", "cut": cut_id(layout_box("l01"))}, "ru")
@@ -117,7 +111,6 @@ def test_foreign_line_goes_to_the_foreign_set(sample_setup, ledger_home, tests_h
     assert _rows(v, "headline") == []
 
 
-@NOT_BUILT
 def test_old_style_line_is_kept_apart(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     _plant(sample_setup, ledger_home, "flags", {"flag": "old style"}, "old")
@@ -125,7 +118,6 @@ def test_old_style_line_is_kept_apart(sample_setup, ledger_home, tests_home):
     assert [(r["label"], r["text"]) for r in _rows(v, "old-style")] == [(DOCT, "საცდელი სტრიქონი")]
 
 
-@NOT_BUILT
 def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     from ghtr.cuts import crop
@@ -145,7 +137,6 @@ def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledg
 
 # --- Nothing leaves silently ----------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_every_left_out_line_has_reason(sample_setup, tmp_path, tests_home):
     """test-sets: No line leaves a test silently"""
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS[:2])   # docT's answer is in export_3
@@ -154,7 +145,6 @@ def test_every_left_out_line_has_reason(sample_setup, tmp_path, tests_home):
     assert (left["label"], left["state"]) == (DOCT, "unanswered") and left["reason"].endswith(".")
 
 
-@NOT_BUILT
 def test_known_bad_left_out_line_without_reason(sample_setup, tmp_path, tests_home):
     """test-sets: No line leaves a test silently"""
     from ghtr import testset
@@ -168,7 +158,6 @@ def test_known_bad_left_out_line_without_reason(sample_setup, tmp_path, tests_ho
         testset.build(_cfg(sample_setup), cat, NOW, tests_home)
 
 
-@NOT_BUILT
 def test_known_bad_headline_shrinks_without_reason(sample_setup, ledger_home, tests_home):
     """test-sets: No line leaves a test silently"""
     from ghtr import testset
@@ -179,7 +168,6 @@ def test_known_bad_headline_shrinks_without_reason(sample_setup, ledger_home, te
         _version(sample_setup, ledger_home, tests_home)
 
 
-@NOT_BUILT
 def test_exclusion_needs_record(sample_setup, ledger_home, tests_home):
     """test-sets: Owner changes enter only through the ledger"""
     from ghtr import testset
@@ -192,7 +180,6 @@ def test_exclusion_needs_record(sample_setup, ledger_home, tests_home):
 
 # --- Frozen versions, the newest current ----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_versions_frozen(sample_setup, ledger_home, tests_home):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -207,7 +194,6 @@ def test_versions_frozen(sample_setup, ledger_home, tests_home):
         testset.check_registry(tests_home)
 
 
-@NOT_BUILT
 def test_newest_is_current(sample_setup, ledger_home, tests_home):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -225,7 +211,6 @@ def test_newest_is_current(sample_setup, ledger_home, tests_home):
         testset.check_registry(tests_home)
 
 
-@NOT_BUILT
 def test_newer_owner_text_makes_a_version_stale(sample_setup, ledger_home, tests_home):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -267,7 +252,6 @@ def _make_draw(sample_setup, ledger_home):
                                      "made-up words for the sample: draw the teacher's ten lines")
 
 
-@NOT_BUILT
 def test_teacher_block_rule(sample_setup, ledger_home, tests_home):
     """test-sets: The teacher block outside the draw"""
     _plant_teacher_document(sample_setup, ledger_home)
@@ -284,7 +268,6 @@ def test_teacher_block_rule(sample_setup, ledger_home, tests_home):
     assert _version(sample_setup, ledger_home, tests_home).record["teacher_draw"] == draw
 
 
-@NOT_BUILT
 def test_known_bad_teacher_lines_without_a_draw(sample_setup, ledger_home, tests_home):
     """test-sets: The fixed teacher draw is a records file"""
     from ghtr import testset
@@ -294,7 +277,6 @@ def test_known_bad_teacher_lines_without_a_draw(sample_setup, ledger_home, tests
         _version(sample_setup, ledger_home, tests_home)
 
 
-@NOT_BUILT
 def test_known_bad_draw_file_disagrees_with_its_decision(sample_setup, ledger_home, tests_home):
     """test-sets: The fixed teacher draw is a records file"""
     from ghtr import testset
@@ -309,7 +291,6 @@ def test_known_bad_draw_file_disagrees_with_its_decision(sample_setup, ledger_ho
         _version(sample_setup, ledger_home, tests_home)
 
 
-@NOT_BUILT
 def test_known_bad_draw_line_that_no_longer_exists(sample_setup, ledger_home, tests_home):
     """test-sets: The fixed teacher draw is a records file"""
     _plant_teacher_document(sample_setup, ledger_home)
@@ -326,7 +307,6 @@ def test_known_bad_draw_line_that_no_longer_exists(sample_setup, ledger_home, te
 
 # --- The tag decides, never the letters alone -----------------------------------------------------------------------
 
-@NOT_BUILT
 @pytest.mark.parametrize("text, set_name, script", [
     ("1892 - 1893", "headline", "none"),
     ("Hello my friend", "foreign", "Latin"),
@@ -342,7 +322,6 @@ def test_set_follows_the_text_script(sample_setup, ledger_home, tests_home, text
     assert (row["set"], row["script"]) == (set_name, script)
 
 
-@NOT_BUILT
 def test_document_tag_decides_the_set(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     records = sample_setup["records_root"]
@@ -358,7 +337,6 @@ def test_document_tag_decides_the_set(sample_setup, ledger_home, tests_home):
 
 # --- Command --------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_cli_testset_build_and_check(sample_setup, capsys):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr.cli import main

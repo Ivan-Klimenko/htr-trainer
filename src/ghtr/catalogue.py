@@ -9,7 +9,10 @@ saving it (Q4). A build that cannot be explained stops with BuildStopped.
 """
 import hashlib
 import json
+import math
+import tomllib
 from dataclasses import dataclass
+from importlib.resources import files
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,6 +46,9 @@ def utc_moment(text):
 def check_stamp(stamp, records, now):
     """The stamp is at most an hour old, and the ledger holds every collection up to the stamp's newest save."""
     taken = utc_moment(ledger.to_utc(stamp["taken_at"], "desk stamp"))
+    if taken > now:
+        ahead = math.ceil((taken - now).total_seconds() / 60)
+        raise BuildStopped(f"desk stamp is from the future ({ahead} minutes ahead of this machine); check the clocks")
     age = int((now - taken).total_seconds() // 60)
     if age > STAMP_MINUTES:
         raise BuildStopped(f"desk stamp is {age} minutes old (at most {STAMP_MINUTES}); take a new stamp")
@@ -73,16 +79,25 @@ def read_pages(cfg, split):
 
 
 def read_layout(cfg, pages):
-    """page hash -> {line name: outline}, from the layout file of any of the page's names."""
+    """page hash -> {line name: outline} from the page's layout files (two names with different layouts stop the
+    build), and the pages that have none."""
     folder = check_input(cfg, "layout", "read")
-    out = {}
+    out, without = {}, []
     for page_hash, page in pages.items():
+        found = {}
         for name in page["names"]:
             path = folder / (name.removesuffix(".png") + ".json")
             if path.is_file():
-                out[page_hash] = json.loads(path.read_text(encoding="utf-8"))["lines"]
-                break
-    return out
+                found[name] = json.loads(path.read_text(encoding="utf-8"))["lines"]
+        names = sorted(found)
+        for name in names[1:]:
+            if found[name] != found[names[0]]:
+                raise BuildStopped(f"{names[0]} and {name} have different layouts")
+        if names:
+            out[page_hash] = found[names[0]]
+        else:
+            without.append(page["names"][0])
+    return out, sorted(without)
 
 
 def new_lines(pages, layouts, split):
@@ -154,18 +169,23 @@ def resolve_texts(line, conflicts):
         line["starting_text"] = {"text": earlier["text"], "cut": earlier["cut"], "note": "typed on an earlier picture"}
 
 
+def load_flags():
+    """The flag vocabulary (flags.toml in this package): value -> {"meaning", "state", "reason"}, in order."""
+    return tomllib.loads(files("ghtr").joinpath("flags.toml").read_text(encoding="utf-8"))
+
+
+FLAGS = load_flags()
+
+
 def flags(line):
     return {s["fields"].get("flag") for s in line["saves"] if s["kind"] == "flag"}
 
 
 def test_state(line):
-    """(state, one-sentence reason) of a test line."""
-    if "no text" in flags(line):
-        return "excluded", "The owner marked this picture as having no text."
-    if "old style" in flags(line):
-        return "old-style kept", "The owner marked this line as old style; it is kept apart and not scored."
-    if line["role"] == "teacher test":
-        return "teacher block", "This line belongs to the teacher's block outside the fixed draw."
+    """(state, one-sentence reason) of a test line: the first known flag in the vocabulary's order, else the text."""
+    for value, row in FLAGS.items():
+        if value in flags(line):
+            return row["state"], row["reason"]
     if line["text"] is not None and set(line["text"]) <= UNREADABLE:
         return "unreadable", "The owner could read no letter of this line on its current cut."
     if line["text"] is not None:
@@ -212,7 +232,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(records))
     check_change(from_record(previous["split"]) if previous else None, split)
     pages = read_pages(cfg, split)
-    lines, by_key = new_lines(pages, read_layout(cfg, pages), split)
+    layouts, without_layout = read_layout(cfg, pages)
+    lines, by_key = new_lines(pages, layouts, split)
     routed = routing.resolve(records, routing.load_rules())
     accounting = {kind: {"saved": 0, "applied": 0, "recorded": 0, "not_applied": []} for kind in ledger.KINDS.values()}
     for r in records:
@@ -228,6 +249,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
         line["saves"].sort(key=lambda s: (s["utc"], s["n"]))
         apply_cut_fixes(line)
         resolve_texts(line, conflicts)
+        for value in sorted(flags(line) - set(FLAGS)):
+            conflicts.append({"kind": f"unknown flag value {value!r}", "line": line["label"], "ledger": None})
         if line["role"] in TEST_ROLES:
             state, reason = test_state(line)
             if state is None:
@@ -239,7 +262,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     record = {"version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
               "ledger_head": ledger.head(records), "ledger_count": len(records),
               "added_since_previous": len(records) - (previous["ledger_count"] if previous else 0),
-              "split": split.rows, "pages": len(pages), "lines": len(lines), "conflicts": len(conflicts),
+              "split": split.rows, "pages": len(pages), "pages_without_layout": without_layout, "lines": len(lines), "conflicts": len(conflicts),
               "test_states": test_states}
     return Catalogue(pages, lines, conflicts, accounting, record)
 
