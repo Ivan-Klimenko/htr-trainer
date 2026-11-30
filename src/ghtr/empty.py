@@ -27,7 +27,7 @@ def ink_share(png):
     if w <= 2 * MARGIN or h <= 2 * MARGIN:
         return 0.0
     inside = grey.crop((MARGIN, MARGIN, w - MARGIN, h - MARGIN))
-    dark = sum(1 for v in inside.getdata() if v < INK_LEVEL)
+    dark = sum(inside.histogram()[:INK_LEVEL])            # pixels darker than INK_LEVEL
     return dark / ((w - 2 * MARGIN) * (h - 2 * MARGIN))
 
 
