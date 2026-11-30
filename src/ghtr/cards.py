@@ -68,8 +68,11 @@ class Card:
         return out
 
     def trainset_params(self):
-        return {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
-                "card_sha256": self.sha256}
+        params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
+                  "card_sha256": self.sha256}
+        if self.optional("synthetic"):
+            params["synthetic"] = {**self.value("synthetic"), "seed": self.value("seed"), "package": self.id}
+        return params
 
 
 def load(cfg, card_id):
@@ -105,9 +108,22 @@ def greyed(row):
 
 def entry(folder, row, model):
     picture = open_picture(folder, row)
-    return {"id": row["id"], "label": row["label"], "text": row["text"], "mask": row.get("mask", []),
-            "greyed": greyed(row), "weight": row.get("weight"), "picture_sha256": row["picture_sha256"],
-            "size": list(picture.size), "model_input": models.model_input(model, picture)}
+    out = {"id": row["id"], "label": row["label"], "text": row["text"], "mask": row.get("mask", []),
+           "greyed": greyed(row), "weight": row.get("weight"), "picture_sha256": row["picture_sha256"],
+           "size": list(picture.size), "model_input": models.model_input(model, picture)}
+    if row.get("label_source") == "synthetic":
+        out["font_id"], out["group"] = row["font_id"], row["group"]
+    return out
+
+
+def synthetic_entries(folder, card):
+    """Synthetic rows picked by the same sampling as the real ones, read through the trainer's loader."""
+    return [entry(folder, r, card.value("model")) for r in pick(read_manifest(folder, "synthetic"), card.id)]
+
+
+def check_sheet_shows(card, sheet):
+    if card.optional("synthetic") and not sheet["synthetic"]:
+        raise CardError(f"{card.id}: the card trains on synthetic lines, but its sheet shows none")
 
 
 def draw_text(pen, xy, text, mask, font):
@@ -120,7 +136,8 @@ def draw_text(pen, xy, text, mask, font):
 
 
 def draw_sheet(tiles):
-    """Each row's picture at true size with its exact target below it, one under another."""
+    """Each row's picture at true size with its exact target below it, one under another; a synthetic row also
+    names its font and group."""
     font = ImageFont.truetype(str(files("ghtr").joinpath("fonts", SHEET_FONT)), 22)
     width = max([image.size[0] for image, _ in tiles] + [400]) + 20
     height = sum(image.size[1] + 40 for image, _ in tiles) + 10
@@ -131,6 +148,9 @@ def draw_sheet(tiles):
         sheet.paste(image.convert("RGB"), (10, y))
         y += image.size[1] + 4
         draw_text(pen, (10, y), row["text"], row.get("mask", []), font)
+        if row.get("label_source") == "synthetic":           # which font and group drew it
+            pen.text((20 + pen.textlength(row["text"], font=font), y), f"  synthetic: {row['font_id']}, {row['group']}",
+                     font=font, fill=GREY)
         y += 36
     out = io.BytesIO()
     sheet.save(out, format="PNG", optimize=False, compress_level=6)
@@ -157,8 +177,12 @@ def make_sheet(cfg, card, tests_home):
     sheet = {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "test_version": current,
              "training": [entry(ts_folder, r, card.value("model")) for r in training],
              "extra_weight": [entry(ts_folder, r, card.value("model")) for r in extra],
-             "test": [entry(Path(tests_home) / current, r, card.value("model")) for r in test_rows]}
+             "test": [entry(Path(tests_home) / current, r, card.value("model")) for r in test_rows],
+             "synthetic": synthetic_entries(ts_folder, card)}
+    check_sheet_shows(card, sheet)
+    synthetic = {r["id"]: r for r in read_manifest(ts_folder, "synthetic")}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
+    tiles += [(open_picture(ts_folder, synthetic[s["id"]]), synthetic[s["id"]]) for s in sheet["synthetic"]]
     tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
     folder = sheet_folder(cfg, card.id, card.sha256)
     files = {"sheet.json": (json.dumps(sheet, ensure_ascii=False, indent=1) + "\n").encode("utf-8"),
@@ -262,8 +286,9 @@ def preflight(cfg, card_id):
 def check_sheet_input(cfg, card, sheet):
     """Every training row on the sheet shows what the model is given: its picture through the model's processor."""
     folder = existing_run(cfg, "trainsets", card.trainset)
-    rows = {r["id"]: r for r in read_manifest(folder, "train")}
-    for item in sheet["training"] + sheet["extra_weight"]:
+    rows = {r["id"]: r for r in read_manifest(folder, "train") + read_manifest(folder, "synthetic")}
+    check_sheet_shows(card, sheet)
+    for item in sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []):
         made = models.model_input(card.value("model"), open_picture(folder, rows[item["id"]]))
         if item["model_input"] != made:
             raise CardError(f"{item['label']}: the sheet picture is not the processor's output")

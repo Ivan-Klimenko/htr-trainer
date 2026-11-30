@@ -11,16 +11,17 @@ import json
 import tomllib
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timezone
 from pathlib import Path
 
-from . import __version__, script
+from . import __version__, script, synth
 from .texts import FLAGS, flags
 from .cuts import PICTURE_KIND, crop
 from .loader import read_manifest, read_pass
 from .pages import NEAR_COPY_BITS, dhash, distance
-from .roots import RunNameUsed, check_input, existing_run, records_home, run_folder
+from .render import RENDERER, render
+from .roots import InputRefused, RunNameUsed, check_input, existing_run, records_home, run_folder
 from .split import check_source, load_tags
 
 KEPT_OUT = ("test", "test candidate", "development", "validation", "teacher test")
@@ -38,6 +39,8 @@ class TrainingSet:
     validation: list
     plan: dict
     pictures: dict        # picture path inside the set -> PNG bytes
+    synthetic: list = field(default_factory=list)
+    synthetic_validation: list = field(default_factory=list)
 
 
 # --- Parameters and records -----------------------------------------------------------------------------------------
@@ -145,7 +148,10 @@ def make_row(line, weights, pages_dir):
     return row, picture
 
 
-def counts(rows):
+def counts(rows, synthetic=()):
+    """Real and synthetic rows, samples per pass, by label source and weight, and the repeats histogram."""
+    real = len(rows)
+    rows = list(rows) + list(synthetic)
     by_source, by_weight = {}, {}
     for row in rows:
         source = by_source.setdefault(row["label_source"], {"rows": 0, "samples": 0})
@@ -155,7 +161,7 @@ def counts(rows):
         weight["rows"] += 1
         weight["samples"] += row["weight"]
     repeats = Counter(row["weight"] for row in rows)
-    return {"real": len(rows), "samples": sum(r["weight"] for r in rows), "by_source": by_source,
+    return {"real": real, "synthetic": len(synthetic), "samples": sum(r["weight"] for r in rows), "by_source": by_source,
             "by_weight": by_weight, "repeats": {str(k): v for k, v in sorted(repeats.items(), reverse=True)}}
 
 
@@ -193,11 +199,19 @@ def build(cfg, catalogue, name, params, now, reference=None):
         row, picture = make_row(line, params["weights"], pages_dir)
         (rows if line["role"] == "training" else validation).append(row)
         pictures[row["picture"]] = picture
-    check_language(rows)
-    check_labels(rows + validation)
+    synthetic, synthetic_validation, section = [], [], None
+    if params.get("synthetic"):
+        try:
+            synthetic, synthetic_validation, made, section = synth.draw(cfg, params["synthetic"], count)
+        except synth.SynthError as e:
+            raise TrainSetError(str(e)) from None
+        pictures.update(made)
+    check_language(rows + synthetic)
+    check_labels(rows + validation + synthetic + synthetic_validation)
     reference_rows = read_manifest(existing_run(cfg, "trainsets", reference), "train") if reference else None
-    plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows)
-    return TrainingSet(name, rows, validation, plan, pictures)
+    plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows,
+                     (synthetic, synthetic_validation, section))
+    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation)
 
 
 def manifest_bytes(rows):
@@ -211,24 +225,27 @@ def machine_rows_out(rows, rule):
     return sum(1 for row in rows if row["label_source"] != "owner" and rule(row))
 
 
-def make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows):
+def make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows, made):
+    synthetic, synthetic_validation, section = made
     plan = {"name": name, "version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(),
             "params": {k: v for k, v in params.items() if k not in ("card", "card_sha256")},
             "language_function": script.VERSION,
             "catalogue": {"ledger_head": catalogue.record["ledger_head"],
                           "ledger_count": catalogue.record["ledger_count"],
                           "stamp_taken_at": catalogue.record["stamp"]["taken_at"]},
-            "rows": counts(rows), "exclusions": dict(Counter(reasons.values())),
+            "rows": counts(rows, synthetic), "exclusions": dict(Counter(reasons.values())),
             "masked_rows": sum(1 for r in rows if r["mask"]),
             "never_train": {"documents": sorted(never), "reason": never,
                             "rows_out": machine_rows_out(rows, lambda r: r["doc"] in never),
                             "owner_rows_kept": sum(1 for r in rows if r["doc"] in never)},
             "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
-            "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"},
+            "synthetic": section or {"rows": 0, "draw": None, "note": "the card draws no synthetic lines"},
             "split": catalogue.record["split"], "picture_kind": PICTURE_KIND,
             "files": {"rows.jsonl": hashlib.sha256(manifest_bytes(rows)).hexdigest(),
-                      "validation.jsonl": hashlib.sha256(manifest_bytes(validation)).hexdigest()}}
+                      "validation.jsonl": hashlib.sha256(manifest_bytes(validation)).hexdigest(),
+                      "synthetic.jsonl": hashlib.sha256(manifest_bytes(synthetic)).hexdigest(),
+                      "synthetic_validation.jsonl": hashlib.sha256(manifest_bytes(synthetic_validation)).hexdigest()}}
     if "card" in params:
         plan["card"], plan["card_sha256"] = params["card"], params["card_sha256"]
     if reference:
@@ -244,7 +261,8 @@ def write_into(folder, ts):
     (folder / "pictures").mkdir()
     for rel, data in ts.pictures.items():
         (folder / rel).write_bytes(data)
-    for manifest, rows in (("rows.jsonl", ts.rows), ("validation.jsonl", ts.validation)):
+    for manifest, rows in (("rows.jsonl", ts.rows), ("validation.jsonl", ts.validation),
+                           ("synthetic.jsonl", ts.synthetic), ("synthetic_validation.jsonl", ts.synthetic_validation)):
         (folder / manifest).write_bytes(manifest_bytes(rows))
     (folder / "plan.json").write_text(json.dumps(ts.plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for path in folder.rglob("*"):
@@ -260,6 +278,19 @@ def write(cfg, ts):
     return folder
 
 
+def check_synthetic(cfg, folder, rows):
+    """Every synthetic row was drawn by the package's renderer, and its picture is what its render record makes."""
+    try:
+        fonts_dir = check_input(cfg, "fonts", "read")
+    except InputRefused:
+        fonts_dir = None
+    for row in rows:
+        if row["render"].get("renderer") != RENDERER:
+            raise TrainSetError(f"synthetic row {row['id']}: not drawn by {RENDERER}")
+        if render(row["render"], fonts_dir) != (folder / row["picture"]).read_bytes():
+            raise TrainSetError(f"synthetic row {row['id']}: the picture is not what its render record makes")
+
+
 def check_folder(cfg, folder, catalogue):
     """The plan, the trainer's loader, the pictures, the documents, the labels and the canaries agree."""
     folder = Path(folder)
@@ -271,6 +302,11 @@ def check_folder(cfg, folder, catalogue):
     validation = read_manifest(folder, "validation")
     if len(rows) != plan["rows"]["real"]:
         raise TrainSetError(f"row count: the loader reads {len(rows)} rows, the plan says {plan['rows']['real']}")
+    synthetic = read_manifest(folder, "synthetic")
+    check_synthetic(cfg, folder, synthetic + read_manifest(folder, "synthetic_validation"))
+    if len(synthetic) != plan["rows"]["synthetic"]:
+        raise TrainSetError(f"synthetic rows: the loader reads {len(synthetic)}, the plan says "
+                            f"{plan['rows']['synthetic']}")
     one_pass = Counter(row["id"] for row in read_pass(folder))
     if sum(one_pass.values()) != plan["rows"]["samples"]:
         raise TrainSetError(f"samples per pass: the loader reads {sum(one_pass.values())}, "
@@ -287,8 +323,8 @@ def check_folder(cfg, folder, catalogue):
             if line is not None and line["role"] not in allowed:
                 raise TrainSetError(f"{row['label']}: a {line['role']} line in the {part} rows")
     check_near_copies(catalogue, pages_dir)
-    check_language(rows)
-    check_labels(rows + validation)
+    check_language(rows + synthetic)
+    check_labels(rows + validation + synthetic)
     for row in (r for r in rows + validation if r["label_source"] == "owner"):
         line = catalogue.lines.get(row["id"])
         if line is None or owner_text_on(line, row["cut"]) != row["text"]:

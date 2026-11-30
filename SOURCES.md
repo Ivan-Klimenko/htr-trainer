@@ -7,6 +7,7 @@ and its licence. A file listed here with a matching sha256 is known to come from
 | path | source | version | bytes | sha256 | licence | fetched |
 |---|---|---|---|---|---|---|
 | src/ghtr/fonts/NotoSansGeorgian[wdth,wght].ttf | https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansgeorgian/NotoSansGeorgian%5Bwdth,wght%5D.ttf | google/fonts commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5 (2026-03-12) | 231988 | dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9 | SIL Open Font License 1.1 (OFL.txt beside it) | 2026-11-30, on the owner's word "yes, download the font" |
+| src/ghtr/fonts/NotoSerifGeorgian[wdth,wght].ttf | https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoserifgeorgian/NotoSerifGeorgian%5Bwdth,wght%5D.ttf | google/fonts commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5 (2026-03-12) | 381592 | a13a90c44a612ab80f79032d3edbbc7f6757f0c6b1613dba1a92f38077cccc57 | SIL Open Font License 1.1 (its OFL.txt at that commit is byte-identical to the OFL.txt beside it); "Copyright 2022 The Noto Project Authors" | 2026-11-30, under the owner's standing install rule (the sample's second stand-in font) |
 | src/ghtr/fonts/OFL.txt | https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansgeorgian/OFL.txt | same commit | 4384 | 8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df | the licence text itself | 2026-11-30, with the font |
 
 ## Fetched to the machine, not into the repository

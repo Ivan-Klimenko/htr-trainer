@@ -18,6 +18,7 @@ reviewed as code by the research session. Every link is the smallest version tha
 | catalogue | `ghtr catalogue build` | one record per physical line: cuts by outline, the owner's text per cut, roles, states |
 | test set | `ghtr testset build / check / complete` | frozen test versions; the newest is current; nothing leaves silently |
 | training set | `ghtr trainset build / check` | the set a card names, checked through the trainer's own loader |
+| synthetic | (inside the training set) | lines drawn by the package's own renderer from fonts registered as data (groups, sources, hashes), one font per line, 85 / 15 |
 | card | `ghtr card sheet / approve / preflight` | every value a run uses; the owner's approval of the card and its sheet |
 | training | `ghtr train` (a queue job) | the start receipt before any model; the checkpoint chosen by validation |
 | reading | `ghtr read` | a model reads a test version the way it trained |

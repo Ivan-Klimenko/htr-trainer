@@ -80,7 +80,7 @@ def test_receipt_stops_on_difference(ready):
     from ghtr import train
 
     receipt = train.receipt(ready["cfg"], ready["card"])
-    assert receipt["rows"] == {"real": 5, "samples": 30, "repeats": {"6": 5}}
+    assert receipt["rows"] == {"real": 5, "synthetic": 0, "samples": 30, "repeats": {"6": 5}}
     assert receipt["validation_rows"] == 2 and receipt["masked_rows"] == 1
     assert receipt["label_sources"] == {"owner": 5}
     assert {k: receipt["recipe"][k] for k in ("lr", "steps", "batch", "seed")} == {
@@ -326,7 +326,8 @@ def test_receipt_names_its_files_and_augmentation(ready, sample_setup):
     folder = sample_setup["output_root"] / "trainsets" / "C0001-train"
     receipt = train.receipt(ready["cfg"], ready["card"])
     assert receipt["files"] == {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-                                for name in ("plan.json", "rows.jsonl", "validation.jsonl")}
+                                for name in ("plan.json", "rows.jsonl", "validation.jsonl", "synthetic.jsonl",
+                                             "synthetic_validation.jsonl")}
     assert receipt["recipe"]["augmentation"] == "none"
     rows = folder / "rows.jsonl"
     rows.chmod(0o644)

@@ -6,18 +6,20 @@ from pathlib import Path
 
 from PIL import Image
 
-MANIFESTS = {"train": "rows.jsonl", "validation": "validation.jsonl"}
+MANIFESTS = {"train": "rows.jsonl", "validation": "validation.jsonl", "synthetic": "synthetic.jsonl",
+             "synthetic_validation": "synthetic_validation.jsonl"}
 
 
 def read_manifest(folder, part):
-    """The distinct rows of a part ("train" or "validation"), without their pictures."""
+    """The distinct rows of a part ("train", "validation", "synthetic", "synthetic_validation"), without pictures."""
     text = (Path(folder) / MANIFESTS[part]).read_text(encoding="utf-8")
     return [json.loads(line) for line in text.splitlines() if line]
 
 
 def read_pass(folder):
-    """One pass over the training rows exactly as the trainer reads it: each row `weight` times, a whole number."""
-    for row in read_manifest(folder, "train"):
+    """One pass over the training rows exactly as the trainer reads it: each row `weight` times, a whole number; the
+    real rows, then the synthetic ones."""
+    for row in read_manifest(folder, "train") + read_manifest(folder, "synthetic"):
         if not isinstance(row["weight"], int) or isinstance(row["weight"], bool) or row["weight"] < 1:
             raise ValueError(f"{row['label']}: weight {row['weight']!r} is not a whole number of reads")
         for _ in range(row["weight"]):

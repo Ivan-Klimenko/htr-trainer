@@ -15,7 +15,7 @@ from pathlib import Path
 import torch
 
 from . import __version__, cards, models
-from .loader import open_picture, read_manifest, read_pass
+from .loader import MANIFESTS, open_picture, read_manifest, read_pass
 from .roots import existing_run
 from .split import TEST_ROLES, from_record
 
@@ -40,8 +40,9 @@ def validation_rows(cfg, card):
 
 
 def charset_of(cfg, card):
-    """Every character of the training and validation targets, in a fixed order."""
-    rows = read_manifest(trainset_folder(cfg, card), "train") + validation_rows(cfg, card)
+    """Every character of the training (real and synthetic) and validation targets, in a fixed order."""
+    folder = trainset_folder(cfg, card)
+    rows = read_manifest(folder, "train") + read_manifest(folder, "synthetic") + validation_rows(cfg, card)
     chars = set()
     for row in rows:
         masked = {i for a, b in row.get("mask", []) for i in range(a, b)}
@@ -96,9 +97,10 @@ def receipt(cfg, card):
     band = band_of(card)
     return {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "plan_rows": plan["rows"],
             "files": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-                      for name in ("plan.json", "rows.jsonl", "validation.jsonl")},
+                      for name in ("plan.json", *MANIFESTS.values())},
             "plan_files": plan["files"], "split": plan["split"],
-            "rows": {"real": len(rows), "samples": sum(one_pass.values()), "repeats": repeats},
+            "rows": {"real": len(rows), "synthetic": len(read_manifest(folder, "synthetic")),
+                     "samples": sum(one_pass.values()), "repeats": repeats},
             "validation_rows": len(validation_rows(cfg, card)), "masked_rows": sum(1 for r in rows if r["mask"]),
             "label_sources": sources, "recipe": {k: card.value(k) for k in card.fields["recipe"]},
             "doubt_rule": card.value("doubt"), "processor": dict(models.SETTINGS[card.value("model")]),
@@ -117,8 +119,8 @@ def check_receipt(cfg, card, got):
         if got["files"][name] != digest:
             raise TrainingStopped(f"files: {name} differs from the plan")
     plan = got["plan_rows"]
-    if (got["rows"]["real"], got["rows"]["samples"], got["rows"]["repeats"]) != (plan["real"], plan["samples"],
-                                                                                    plan["repeats"]):
+    if [got["rows"][k] for k in ("real", "synthetic", "samples", "repeats")] != \
+            [plan[k] for k in ("real", "synthetic", "samples", "repeats")]:
         raise TrainingStopped(f"plan: the loader gives {got['rows']}, the plan says {plan}")
     if card.value("choose") not in CHOICES:
         raise TrainingStopped(f"card: choose {card.value('choose')!r} is not a known rule (known: "

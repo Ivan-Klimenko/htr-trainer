@@ -17,7 +17,7 @@ import pytest
 
 from conftest import SAMPLE_INPUTS, stamp_for, sync_exports, write_config
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 SANS = ("package:NotoSansGeorgian[wdth,wght].ttf", "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9")
 SERIF = ("package:NotoSerifGeorgian[wdth,wght].ttf", "a13a90c44a612ab80f79032d3edbbc7f6757f0c6b1613dba1a92f38077cccc57")
@@ -91,7 +91,6 @@ def _fonts(setup):
 
 # --- Our renderer and our fonts only ----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_only_our_renderer(synth_setup):
     """synthetic: Our renderer and our fonts only"""
     from ghtr import trainset
@@ -109,7 +108,6 @@ def test_only_our_renderer(synth_setup):
         trainset.check(_cfg(synth_setup), "ts1", cat)
 
 
-@NOT_BUILT
 def test_font_groups_are_sourced_data(synth_setup):
     """synthetic: Our renderer and our fonts only"""
     from ghtr import synth
@@ -127,7 +125,6 @@ def test_font_groups_are_sourced_data(synth_setup):
 
 # --- One font per line ------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_one_font_per_line(synth_setup):
     """synthetic: One font per line"""
     from ghtr import render, synth
@@ -145,7 +142,6 @@ def test_one_font_per_line(synth_setup):
         render.render(bad)
 
 
-@NOT_BUILT
 def test_companion_only_for_missing(synth_setup):
     """synthetic: One font per line"""
     from ghtr import synth
@@ -161,7 +157,6 @@ def test_companion_only_for_missing(synth_setup):
 
 # --- 85 / 15 ----------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_synthetic_shares(synth_setup):
     """synthetic: 85 / 15 font groups"""
     from ghtr import trainset
@@ -177,7 +172,6 @@ def test_synthetic_shares(synth_setup):
 
 # --- Every synthetic picture can be re-made ---------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_render_is_reproducible(synth_setup):
     """synthetic: Every synthetic picture can be re-made"""
     from ghtr import render
@@ -190,7 +184,6 @@ def test_render_is_reproducible(synth_setup):
 
 # --- The synthetic draw and synthetic validation ----------------------------------------------------------------------
 
-@NOT_BUILT
 def test_synth_draw_field(synth_setup):
     """training-set: The synthetic draw is a named value"""
     from ghtr import trainset
@@ -204,7 +197,6 @@ def test_synth_draw_field(synth_setup):
         _build(synth_setup, "s4", {k: v for k, v in SYNTH.items() if k != "synth_draw"})
 
 
-@NOT_BUILT
 def test_synth_validation_named(synth_setup):
     """training-set: Synthetic validation is a fixed, named draw"""
     first = _build(synth_setup, "v1")
@@ -224,7 +216,6 @@ FOREIGN_WORD = "ქალაქ თბილისის მახლობლ�
 OLD_LETTER = "ღმერთმან ჰქმნა ცაჲ და ქუეყანაჲ"
 
 
-@NOT_BUILT
 def test_synthetic_text_takes_the_language_path(synth_setup):
     """training-set: Main model is Georgian only; languages are their own recipe"""
     from ghtr import script, trainset
@@ -281,7 +272,6 @@ def _card_set(setup):
     return cfg, card
 
 
-@NOT_BUILT
 def test_sheet_shows_synthetic_rows(synth_card):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards, models
@@ -300,7 +290,6 @@ def test_sheet_shows_synthetic_rows(synth_card):
     cards.check_sheet_input(cfg, card, sheet)
 
 
-@NOT_BUILT
 def test_known_bad_sheet_without_synthetic_rows(synth_card, monkeypatch):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
