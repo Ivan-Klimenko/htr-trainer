@@ -17,7 +17,6 @@ import socket
 
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
 
@@ -245,7 +244,6 @@ def test_known_bad_second_sync_finds_the_lock(exports, tmp_path):
     assert len(ledger.sync(home, exports / "export_2.json")) == 4      # the lock is gone once its holder ends
 
 
-@NOT_BUILT
 def test_known_bad_empty_segment_folder(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -257,7 +255,6 @@ def test_known_bad_empty_segment_folder(exports, tmp_path):
         ledger.read(home)
 
 
-@NOT_BUILT
 def test_known_bad_records_file_cut_mid_line(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -270,7 +267,6 @@ def test_known_bad_records_file_cut_mid_line(exports, tmp_path):
         ledger.read(home)
 
 
-@NOT_BUILT
 def test_unfinished_segment_is_never_read(exports, tmp_path, monkeypatch):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -289,7 +285,6 @@ def test_unfinished_segment_is_never_read(exports, tmp_path, monkeypatch):
     assert len(ledger.sync(home, exports / "export_2.json")) == 4
 
 
-@NOT_BUILT
 def test_known_bad_segment_meta_that_disagrees(exports, tmp_path):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr import ledger
@@ -304,7 +299,6 @@ def test_known_bad_segment_meta_that_disagrees(exports, tmp_path):
         ledger.check(home)
 
 
-@NOT_BUILT
 def test_lock_names_its_host(exports, tmp_path):
     """ledger: One sync at a time"""
     from ghtr import ledger

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, ledger
+from . import __version__, ledger, routing
 from .config import Config
 from .roots import InputRefused, check_input, input_folders, run_folder
 
@@ -50,7 +50,20 @@ def check_ledger(ctx):
         raise LinkFailed(str(e)) from None
 
 
-LINK_CHECKS = {"config": check_config, "ledger": check_ledger}
+def check_routing(ctx):
+    """Every sample save routes (the sample has no unrouted key), and the counts add up to the records."""
+    try:
+        records = ledger.read(ctx.folder / "ledger")
+        result = routing.resolve(records, routing.load_rules())
+    except (ledger.ChainBroken, routing.RulesError) as e:
+        raise LinkFailed(str(e)) from None
+    if sum(result.counts.values()) != len(records):
+        raise LinkFailed(f"routing counts {sum(result.counts.values())} saves of {len(records)}")
+    if result.unrouted:
+        raise LinkFailed(f"{len(result.unrouted)} sample saves unrouted: {result.unrouted[0][1]}")
+
+
+LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing}
 
 
 def run_links(ctx):

@@ -32,3 +32,18 @@ An answer saved on a re-check card SHALL count as the owner's text of the line i
 #### Scenario: A re-check answer after an earlier answer on the same cut
 - **WHEN** the line's label is resolved
 - **THEN** the re-check answer is the owner's text
+
+### Requirement: Old desk keys are translated by a table that is data
+On import, each old key SHALL be translated to `<card>/<rest>` by a data table (old key family → card, parts) derived from the ledger's own keys, never from the old routing program; the old key SHALL be kept; an untranslated key SHALL be unrouted with its family and count.
+
+- **Source:** research session review 2026-11-30; added after approval.
+- **Mark:** **FIXED** (old: one key shape per card).
+- **Test:** `test_old_key_translation`, `test_untranslated_old_keys_listed`.
+
+#### Scenario: Known-bad: an old key family with no translation
+- **WHEN** the ledger is imported
+- **THEN** its keys are listed as unrouted with the family and its count, never dropped and never guessed
+
+#### Scenario: The new desk
+- **WHEN** the new desk page saves an answer
+- **THEN** it writes the `<card>/<rest>` key from its first day

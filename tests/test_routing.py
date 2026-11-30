@@ -10,7 +10,6 @@ the count per target, which adds up to the number of records.
 """
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 # One example per rule; test_new_prefix_needs_route fails when a rule has none.
 EXAMPLES = {
@@ -46,7 +45,6 @@ def _record(key, kind="answer", **fields):
             "utc": f"2026-01-08T09:00:{n:02d}.000000Z", "fields": fields, "source": "planted"}
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("key", sorted(EXAMPLES))
 def test_route_examples(key):
     """routing: Every saved key has a route"""
@@ -55,7 +53,6 @@ def test_route_examples(key):
     assert routing.route(key, routing.load_rules()) == EXAMPLES[key]
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("key", sorted(UNROUTED))
 def test_known_bad_keys_are_unrouted_with_a_reason(key):
     """routing: Every saved key has a route"""
@@ -65,7 +62,6 @@ def test_known_bad_keys_are_unrouted_with_a_reason(key):
     assert got["target"] == "unrouted" and got["reason"] == UNROUTED[key]
 
 
-@NOT_BUILT
 def test_every_key_routes(synced):
     """routing: Every saved key has a route"""
     from ghtr import routing
@@ -77,7 +73,6 @@ def test_every_key_routes(synced):
     assert sum(r.counts.values()) == len(synced)
 
 
-@NOT_BUILT
 def test_new_prefix_needs_route():
     """routing: Every saved key has a route"""
     from ghtr import routing
@@ -88,7 +83,6 @@ def test_new_prefix_needs_route():
     assert routing.untested_rules(planted, EXAMPLES) == ["newcard"]
 
 
-@NOT_BUILT
 def test_known_bad_answers_of_a_new_card_are_counted_not_applied(synced):
     """routing: Every saved key has a route"""
     from ghtr import routing
@@ -101,7 +95,6 @@ def test_known_bad_answers_of_a_new_card_are_counted_not_applied(synced):
     assert all(rec is not planted for rec in r.owner_texts.values())
 
 
-@NOT_BUILT
 def test_card_answer_is_not_applied_without_decision(synced):
     """routing: A card-level answer becomes a proposal, not a fact"""
     from ghtr import routing
@@ -114,7 +107,6 @@ def test_card_answer_is_not_applied_without_decision(synced):
     assert not hasattr(r, "documents")          # nothing about a document is decided by routing
 
 
-@NOT_BUILT
 def test_recheck_routes_to_line(synced):
     """routing: Re-check answers belong to their line"""
     from ghtr import routing
@@ -126,7 +118,6 @@ def test_recheck_routes_to_line(synced):
         "read/docA/p1/l02", "cutfix/docA/p1/l02", "recheck/docA/p1/l02"}
 
 
-@NOT_BUILT
 def test_latest_text_wins_only_on_its_own_cut(synced):
     """routing: Re-check answers belong to their line"""
     from ghtr import routing
@@ -138,7 +129,6 @@ def test_latest_text_wins_only_on_its_own_cut(synced):
     assert r.owner_texts[("docT/p1/l01", "c1")]["key"] == "testread/docT/p1/l01"
 
 
-@NOT_BUILT
 def test_known_bad_answer_without_cut_is_unrouted(synced):
     """routing: Re-check answers belong to their line"""
     from ghtr import routing

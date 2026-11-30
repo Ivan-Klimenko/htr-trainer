@@ -1,0 +1,30 @@
+# Route rules (spec routing): one rule per desk card. A saved key is "<card>/<rest>"; `parts` names the parts of <rest>.
+# Targets: "line", "test line", "document", "card question". Every rule needs an example in tests/test_routing.py.
+
+[read]
+target = "line"
+parts = ["doc", "page", "line"]
+
+[recheck]
+target = "line"
+parts = ["doc", "page", "line"]
+
+[cutfix]
+target = "line"
+parts = ["doc", "page", "line"]
+
+[testread]
+target = "test line"
+parts = ["doc", "page", "line"]
+
+[doctag]
+target = "document"
+parts = ["doc"]
+
+[script]
+target = "card question"
+parts = ["doc"]
+
+[msg]
+target = "card question"
+parts = ["id"]

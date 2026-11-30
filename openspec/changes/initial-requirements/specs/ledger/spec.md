@@ -81,6 +81,10 @@ A sync SHALL hold a lock on the ledger; a second sync that finds it SHALL be ref
 - **WHEN** the import is specified
 - **THEN** the old record format is described in this spec from the data, never from old code
 
+#### Scenario: Old keys
+- **WHEN** an old record is imported
+- **THEN** its key is translated by routing's table of old key families, and the old key is kept in the record
+
 #### Scenario: Known-bad: one old record missing from the new chain
 - **WHEN** the completeness proof runs
 - **THEN** it fails and names the record

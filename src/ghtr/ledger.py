@@ -1,13 +1,16 @@
 """The owner ledger (spec ledger): every save from the desk exports, kept once, in order, as a hash chain.
 
 A ledger home holds write-once segments, one per sync that added something: <home>/<NNNNNN>/records.jsonl (one record
-per line) and segment.json. A save's identity is its collection, key, UTC time and fields, so the same save seen first as
+per line) and segment.json (metadata, checked against its records). A segment is written in a temporary folder and gets
+its number only when both files are on disk. A save's identity is its collection, key, UTC time and fields, so the same save seen first as
 current and later in the desk's write log is one record. Saves new to the ledger are added in (UTC time, identity) order.
 """
 import hashlib
 import json
 import os
 import re
+import socket
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +24,7 @@ GENESIS = "0" * 64
 SEGMENT_NAME = re.compile(r"^\d{6}$")
 FULL_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$")
 LOCK_NAME = ".lock"
+TEMP_PREFIX = ".segment-being-written-"
 
 
 class ExportError(Exception):
@@ -85,7 +89,7 @@ def read_export(path):
 
 @contextmanager
 def lock(home):
-    """Hold the ledger's lock while the block runs; a second holder is refused."""
+    """Hold the ledger's lock while the block runs; a second holder is refused. The lock names its host and process."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     path = home / LOCK_NAME
@@ -93,9 +97,9 @@ def lock(home):
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         raise LedgerLocked(f"ledger is locked: {path} ({path.read_text(encoding='utf-8').strip()}); "
-                           "if no sync is running, remove that file by hand") from None
+                           "if no sync is running on that host, remove that file by hand") from None
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(f"pid {os.getpid()} since {datetime.now(timezone.utc).isoformat()}\n")
+        f.write(f"host {socket.gethostname()} pid {os.getpid()} since {datetime.now(timezone.utc).isoformat()}\n")
     try:
         yield
     finally:
@@ -103,34 +107,75 @@ def lock(home):
 
 
 def segments(home):
+    """The segment folders in order; a folder still being written (a temporary name) is not a segment."""
     home = Path(home)
     if not home.is_dir():
         return []
     return sorted(p for p in home.iterdir() if p.is_dir() and SEGMENT_NAME.match(p.name))
 
 
-def read(home):
-    """Every record in chain order; stops at the first record whose number, link or hash is wrong."""
-    records, prev = [], GENESIS
+def segment_records(folder):
+    path = folder / "records.jsonl"
+    if not path.is_file():
+        raise ChainBroken(f"ledger chain broken: {folder.name}: no records file")
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    if lines[-1] != "":
+        raise ChainBroken(f"ledger chain broken: {folder.name}: line {len(lines)} is not a whole record")
+    records = []
+    for i, line in enumerate(lines[:-1], 1):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            raise ChainBroken(f"ledger chain broken: {folder.name}: line {i} is not a whole record") from None
+    return records
+
+
+def read_segments(home):
+    """[(segment folder, its records)] in chain order; stops at the first record whose number, link or hash is wrong."""
+    out, n, prev = [], 0, GENESIS
     for folder in segments(home):
-        for line in (folder / "records.jsonl").read_text(encoding="utf-8").splitlines():
-            record = json.loads(line)
-            n = len(records) + 1
+        records = segment_records(folder)
+        for record in records:
+            n += 1
             body = {k: v for k, v in record.items() if k != "hash"}
             if record.get("n") != n or record.get("prev") != prev or digest(body) != record.get("hash"):
                 raise ChainBroken(f"ledger chain broken at record {n} ({folder.name}/records.jsonl)")
-            records.append(record)
             prev = record["hash"]
-    return records
+        out.append((folder, records))
+    return out
+
+
+def read(home):
+    """Every record in chain order, after the chain check."""
+    return [record for _, records in read_segments(home) for record in records]
 
 
 def head(records):
     return records[-1]["hash"] if records else GENESIS
 
 
+def check_segment_meta(folder, records):
+    """segment.json must describe its records: first number, count, head before and after."""
+    path = folder / "segment.json"
+    if not path.is_file():
+        raise ChainBroken(f"ledger chain broken: {folder.name}: no segment.json")
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    actual = {"first": records[0]["n"] if records else None, "count": len(records),
+              "head_before": records[0]["prev"] if records else None, "head_after": head(records)}
+    for field, value in actual.items():
+        if meta.get(field) != value:
+            raise ChainBroken(f"{folder.name}/segment.json disagrees with its records: {field} {meta.get(field)}, "
+                              f"records {value}")
+
+
 def check(home, expect_head=None):
-    """The ledger's head, after the chain check; with expect_head, also the head recorded in git."""
-    found = head(read(home))
+    """The ledger's head, after the chain check and the check of every segment.json; with expect_head, also the head
+    recorded in git."""
+    parts = read_segments(home)
+    for folder, records in parts:
+        check_segment_meta(folder, records)
+    found = head([record for _, records in parts for record in records])
     if expect_head is not None and expect_head != found:
         raise HeadMismatch(f"ledger head {found} is not the recorded head {expect_head}")
     return found
@@ -153,7 +198,20 @@ def sync(home, export_path):
         return write_segment(Path(home), records, new, export_path.name)
 
 
+def write_durably(path, text):
+    with path.open("w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def put_in_place(temporary, final):
+    """The last step of a sync: the finished segment gets its number."""
+    os.rename(temporary, final)
+
+
 def write_segment(home, records, saves, export_name):
+    """Write the new records into a temporary folder in the home, then give it the next segment number."""
     prev, added = head(records), []
     for n, save in enumerate(saves, len(records) + 1):
         record = {"n": n, **save, "id": identity(save), "prev": prev}
@@ -161,12 +219,13 @@ def write_segment(home, records, saves, export_name):
         prev = record["hash"]
         added.append(record)
     existing = segments(home)
-    folder = home / f"{int(existing[-1].name) + 1 if existing else 1:06d}"
-    folder.mkdir(exist_ok=False)
-    (folder / "records.jsonl").write_text("".join(canonical(r) + "\n" for r in added), encoding="utf-8")
+    final = home / f"{int(existing[-1].name) + 1 if existing else 1:06d}"
+    temporary = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX, dir=home))
+    write_durably(temporary / "records.jsonl", "".join(canonical(r) + "\n" for r in added))
     meta = {"export": export_name, "synced_at": datetime.now(timezone.utc).isoformat(), "first": added[0]["n"],
             "count": len(added), "head_before": head(records), "head_after": prev, "version": __version__}
-    (folder / "segment.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
+    write_durably(temporary / "segment.json", json.dumps(meta, indent=1) + "\n")
+    put_in_place(temporary, final)
     return added
 
 

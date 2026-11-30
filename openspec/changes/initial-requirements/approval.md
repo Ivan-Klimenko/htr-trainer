@@ -37,3 +37,4 @@ Each is a change the research session asked for while reviewing the code; none c
 |---|---|---|
 | 2026-11-30 | config: a fourth root, the records root, for what only grows and is backed up (the ledger, later registries); the output root keeps what can be made again | the ledger is the owner's source of truth, not a disposable output |
 | 2026-11-30 | ledger: save times are full moments ordered in UTC; one sync at a time (a lock); the one-time import of the existing owner ledger, proved complete | text order of mixed offsets is wrong; two syncs at once; the 2,058 existing records must arrive whole |
+| 2026-11-30 | routing: old desk keys translated on import by a table that is data (old key family → card), derived from the ledger's keys; untranslated keys unrouted with family and count | the real desk's keys are not `<card>/<rest>`; nothing dropped or guessed |
