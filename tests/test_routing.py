@@ -10,6 +10,8 @@ the count per target, which adds up to the number of records.
 """
 import pytest
 
+from conftest import L02_FIX, L05_FIX, cut_id, layout_box
+
 
 # One example per rule; test_new_prefix_needs_route fails when a rule has none.
 EXAMPLES = {
@@ -87,7 +89,7 @@ def test_known_bad_answers_of_a_new_card_are_counted_not_applied(synced):
     """routing: Every saved key has a route"""
     from ghtr import routing
 
-    planted = _record("newcard/docA/p1/l01", text="ახალი ბარათი", cut="c1")
+    planted = _record("newcard/docA/p1/l01", text="ახალი ბარათი", cut=cut_id(layout_box("l01")))
     r = routing.resolve(synced + [planted], routing.load_rules())
     assert r.unrouted == [(planted, "no route for card 'newcard'")]
     assert r.counts["unrouted"] == 1 and sum(r.counts.values()) == len(synced) + 1
@@ -112,9 +114,9 @@ def test_recheck_routes_to_line(synced):
     from ghtr import routing
 
     r = routing.resolve(synced, routing.load_rules())
-    assert r.owner_texts[("docA/p1/l02", "c2")]["key"] == "recheck/docA/p1/l02"
-    assert r.owner_texts[("docA/p1/l02", "c1")]["key"] == "read/docA/p1/l02"
-    assert r.owner_texts[("docA/p1/l02", "c2")]["fields"]["text"] == "დღეს ძალიან კარგი ამინდია"
+    assert r.owner_texts[("docA/p1/l02", cut_id(L02_FIX))]["key"] == "recheck/docA/p1/l02"
+    assert r.owner_texts[("docA/p1/l02", cut_id(layout_box("l02")))]["key"] == "read/docA/p1/l02"
+    assert r.owner_texts[("docA/p1/l02", cut_id(L02_FIX))]["fields"]["text"] == "დღეს ძალიან კარგი ამინდია"
     assert {rec["key"] for rec in r.lines["docA/p1/l02"]} == {
         "read/docA/p1/l02", "cutfix/docA/p1/l02", "recheck/docA/p1/l02"}
 
@@ -124,10 +126,10 @@ def test_latest_text_wins_only_on_its_own_cut(synced):
     from ghtr import routing
 
     r = routing.resolve(synced, routing.load_rules())
-    assert r.owner_texts[("docA/p1/l05", "c1")]["fields"]["text"] == "პირველ ჭრაზე"
-    assert r.owner_texts[("docA/p1/l05", "c2")]["fields"]["text"] == "მეორე ჭრაზე"
-    assert r.owner_texts[("docA/p1/l01", "c1")]["fields"]["text"] == "გამარჯობა, ჩემო მეგობარო"
-    assert r.owner_texts[("docT/p1/l01", "c1")]["key"] == "testread/docT/p1/l01"
+    assert r.owner_texts[("docA/p1/l05", cut_id(layout_box("l05")))]["fields"]["text"] == "პირველ ჭრაზე"
+    assert r.owner_texts[("docA/p1/l05", cut_id(L05_FIX))]["fields"]["text"] == "მეორე ჭრაზე"
+    assert r.owner_texts[("docA/p1/l01", cut_id(layout_box("l01")))]["fields"]["text"] == "გამარჯობა, ჩემო მეგობარო"
+    assert r.owner_texts[("docT/p1/l01", cut_id(layout_box("l01")))]["key"] == "testread/docT/p1/l01"
 
 
 def test_known_bad_answer_without_cut_is_unrouted(synced):

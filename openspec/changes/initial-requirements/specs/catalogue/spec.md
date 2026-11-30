@@ -11,6 +11,10 @@
 - **WHEN** the catalogue is built
 - **THEN** it holds one page with both names listed, and its lines once
 
+#### Scenario: The page is cut again
+- **WHEN** a new cutter version or a re-run gives the page new boxes
+- **THEN** lines are matched by place (intersection over union at least 0.5); a matched line keeps its id and history, an unmatched new box is a new line, an old line without a match is listed, none is renamed (test `test_recut_page_keeps_line_ids`, a later link)
+
 ### Requirement: A text belongs to the cut it was checked on
 Each owner text SHALL be stored with the cut (outline) it was typed or checked on; a line's current owner text is the latest text on its current cut; a text from another cut SHALL be only a starting text, shown as "typed on an earlier picture".
 
@@ -91,7 +95,7 @@ The split SHALL be a records-root file, one row per non-training document, each 
 - **THEN** the first split is derived from the data (the current test's, development and teacher documents) and shown to the owner as a list to confirm
 
 ### Requirement: Routed test lines agree with roles
-A save routed as a test line on a line whose role is not test, or routed as a line on a test line, SHALL stop the build and name the line.
+An answer routed as a test line on a line whose role is not test, or routed as a line on a test line, SHALL stop the build and name the line.
 
 - **Source:** research session review 2026-11-30 (the old duplicate-card fault); added after approval.
 - **Mark:** **FIXED**.

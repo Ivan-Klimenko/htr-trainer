@@ -54,3 +54,23 @@ The page cutter SHALL be applied as a fixed model recorded by its version; train
 #### Scenario: A new cutter version
 - **WHEN** pictures are made
 - **THEN** the recorded version stays until a decision adopts the new one
+
+### Requirement: A cut's identity is its outline
+A cut SHALL be named by a fingerprint of its outline, computed alike by the catalogue and the desk page (which writes it into each answer); cuts SHALL be ordered by time, never by name.
+
+- **Source:** research session review 2026-11-30 (numbered cuts would renumber when a late save arrives); added after approval.
+- **Mark:** **FIXED** (old: cut versions by counting).
+- **Test:** `test_late_earlier_cut_fix_renames_nothing`, `test_identical_outlines_are_one_cut`.
+
+#### Scenario: Known-bad: an earlier cut fix arrives late from a write log
+- **WHEN** the catalogue is built again
+- **THEN** every existing (line, cut) text keeps its key, and the cuts are listed in time order
+
+#### Scenario: The fingerprint
+- **WHEN** a cut is named
+- **THEN** its name is "k" + 12 hex digits of the sha256 of its four corners in whole pixels, as compact JSON
+
+#### Scenario: Two identical outlines
+- **WHEN** the owner fixes a cut back to an outline the line had
+- **THEN** it is the same cut
+

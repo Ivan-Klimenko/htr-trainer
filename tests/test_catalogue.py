@@ -5,15 +5,20 @@ desk; Saves after a build go to the next build.
 
 `catalogue.build(cfg, ledger_home, stamp_path, now, previous=None)` reads the pages, the layout and the split through the
 roots doors, the ledger from its home, and returns a Catalogue: `pages` (page hash -> {"doc", "names"}), `lines` (line
-id -> record), `conflicts`, `accounting` and `record` (the build record). A page's identity is the sha256 of its bytes; a
-line's id is "<page hash>:<line name>". Cuts: c1 is the layout's box; each owner cut fix makes the next cut, in time
-order. A build that cannot be explained stops with BuildStopped, naming the document or line.
+id -> record), `conflicts`, `accounting` and `record` (the build record). A page's identity is the sha256 of its bytes.
+A cut's identity is its outline: "k" + 12 hex digits of the sha256 of its four corners (conftest.cut_id); the order of
+cuts is their time, not their name, so a cut fix that arrives late from a write log renames nothing. A line's id is
+"<page hash>:<the fingerprint of its first outline>", its place on the page; the layout's line name is a label. The
+current cut is the latest owner cut fix by (utc, n), else the layout's. A build that cannot be explained stops with
+BuildStopped, naming the document or line.
 """
 import json
 import shutil
 from datetime import datetime, timedelta, timezone
 
 import pytest
+
+from conftest import L02_FIX, L05_FIX, cut_id, layout_box
 
 NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)                   # 30 minutes after stamp_3 was taken
@@ -115,9 +120,10 @@ def test_known_bad_test_page_copied_into_a_training_document(sample_setup, home)
 def test_text_keyed_by_cut(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     l05 = _line(_build(sample_setup, home), "docA", "p1", "l05")
-    assert [c["cut"] for c in l05["cuts"]] == ["c1", "c2"] and l05["current_cut"] == "c2"
+    first, fixed = cut_id(layout_box("l05")), cut_id(L05_FIX)
+    assert [c["cut"] for c in l05["cuts"]] == [first, fixed] and l05["current_cut"] == fixed
     assert l05["text"] == "მეორე ჭრაზე"
-    assert {(t["cut"], t["text"]) for t in l05["texts"]} == {("c1", "პირველ ჭრაზე"), ("c2", "მეორე ჭრაზე")}
+    assert {(t["cut"], t["text"]) for t in l05["texts"]} == {(first, "პირველ ჭრაზე"), (fixed, "მეორე ჭრაზე")}
 
 
 @NOT_BUILT
@@ -126,9 +132,10 @@ def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l04", "2026-01-07T09:30:00Z", box=[20, 200, 620, 252])
     l04 = _line(_build(sample_setup, home), "docA", "p1", "l04")
-    assert l04["current_cut"] == "c2"
+    assert l04["current_cut"] == cut_id([20, 200, 620, 252])
     assert l04["text"] is None
-    assert l04["starting_text"] == {"text": "ერთი, ორი, სამი, ოთხი", "cut": "c1", "note": "typed on an earlier picture"}
+    assert l04["starting_text"] == {"text": "ერთი, ორი, სამი, ოთხი", "cut": cut_id(layout_box("l04")),
+                                    "note": "typed on an earlier picture"}
 
 
 # --- The owner's own cut fix counts as a look (Q4: within 2 minutes) -----------------------------------------------
@@ -138,9 +145,9 @@ def test_own_cut_fix_confirms_text(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])           # l02: answer 09:01, cut fix 09:03 (120 s)
     l02 = _line(_build(sample_setup, home), "docA", "p1", "l02")
-    assert l02["current_cut"] == "c2"
+    assert l02["current_cut"] == cut_id(L02_FIX)
     assert l02["text"] == "დღეს კარგი ამინდია"
-    assert {"cut": "c2", "text": "დღეს კარგი ამინდია", "checked_by": "own cut fix"} in [
+    assert {"cut": cut_id(L02_FIX), "text": "დღეს კარგი ამინდია", "checked_by": "own cut fix"} in [
         {k: t[k] for k in ("cut", "text", "checked_by")} for t in l02["texts"]]
 
 
@@ -148,10 +155,10 @@ def test_own_cut_fix_confirms_text(sample_setup, tmp_path):
 def test_cut_fix_after_the_window_is_not_a_look(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
-    _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:00:00Z", text="ახალი", cut="c1")
+    _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:00:00Z", text="ახალი", cut=cut_id(layout_box("l01")))
     _add_save(sample_setup, home, "cuts", "cutfix/docB/p1/l01", "2026-01-07T09:02:01Z", box=[20, 22, 620, 72])
     l01 = _line(_build(sample_setup, home), "docB", "p1", "l01")
-    assert l01["current_cut"] == "c2" and l01["text"] is None              # 121 s: outside the window
+    assert l01["current_cut"] == cut_id([20, 22, 620, 72]) and l01["text"] is None   # 121 s: outside the window
 
 
 @NOT_BUILT
@@ -159,6 +166,50 @@ def test_recheck_on_the_new_cut_wins(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     l02 = _line(_build(sample_setup, home), "docA", "p1", "l02")
     assert l02["text"] == "დღეს ძალიან კარგი ამინდია"
+
+
+@NOT_BUILT
+def test_line_id_is_its_place(sample_setup, home):
+    """catalogue: One record per physical line"""
+    cat = _build(sample_setup, home)
+    l02 = _line(cat, "docA", "p1", "l02")
+    page = [h for h, p in cat.pages.items() if "docA/p1.png" in p["names"]][0]
+    assert l02["id"] == f"{page}:{cut_id(layout_box('l02'))}"
+    assert l02["id"] == _line(cat, "docA", "p1", "l02")["id"]             # the cut fix did not change the line's id
+
+
+LATER = pytest.mark.xfail(strict=True, reason="later link: re-cutting a page")
+
+
+@LATER
+def test_recut_page_keeps_line_ids(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    # A new cutter version moves every box by 3 pixels and adds one line: matched lines (intersection over union >= 0.5)
+    # keep their ids and history, the new box is a new line, an old line without a match is listed, none is renamed.
+    raise NotImplementedError(catalogue)
+
+
+@NOT_BUILT
+def test_late_earlier_cut_fix_renames_nothing(sample_setup, home):
+    """catalogue: A text belongs to the cut it was checked on"""
+    before = _line(_build(sample_setup, home), "docA", "p1", "l02")
+    _add_save(sample_setup, home, "cuts_log", "cutfix/docA/p1/l02", "2026-01-05T09:02:00Z", box=[12, 40, 612, 92])
+    after = _line(_build(sample_setup, home), "docA", "p1", "l02")
+    keys = lambda line: {(t["cut"], t["text"]) for t in line["texts"]}        # noqa: E731
+    assert keys(before) <= keys(after)
+    assert after["current_cut"] == before["current_cut"] == cut_id(L02_FIX)
+    assert [c["cut"] for c in after["cuts"]] == [cut_id(layout_box("l02")), cut_id([12, 40, 612, 92]), cut_id(L02_FIX)]
+
+
+@NOT_BUILT
+def test_identical_outlines_are_one_cut(sample_setup, home):
+    """catalogue: A text belongs to the cut it was checked on"""
+    _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l01", "2026-01-07T09:20:00Z", box=layout_box("l01"))
+    l01 = _line(_build(sample_setup, home), "docA", "p1", "l01")
+    assert [c["cut"] for c in l01["cuts"]] == [cut_id(layout_box("l01"))]
+    assert l01["text"] == "გამარჯობა, ჩემო მეგობარო"
 
 
 # --- Roles and states -----------------------------------------------------------------------------------------------
@@ -183,7 +234,7 @@ def test_every_test_line_has_reason(sample_setup, home):
 @NOT_BUILT
 @pytest.mark.parametrize("planted, state", [
     (None, "unanswered"),
-    (("answers", {"text": "⁇ ⁇", "cut": "c1"}), "unreadable"),
+    (("answers", {"text": "⁇ ⁇", "cut": cut_id(layout_box("l01"))}), "unreadable"),
     (("flags", {"flag": "no text"}), "excluded"),
     (("flags", {"flag": "old style"}), "old-style kept"),
 ])
@@ -195,6 +246,17 @@ def test_test_line_states(sample_setup, tmp_path, planted, state):
         _add_save(sample_setup, home, collection, "testread/docT/p1/l01", "2026-01-07T09:00:00Z", **fields)
     t = _line(_build(sample_setup, home), "docT", "p1", "l01")
     assert t["state"] == state and t["reason"].endswith(".")
+
+
+@NOT_BUILT
+def test_test_line_needs_a_check(sample_setup, home):
+    """catalogue: Every line has one role and every test line a state with a reason"""
+    _add_save(sample_setup, home, "cuts", "cutfix/docT/p1/l01", "2026-01-07T09:20:00Z", box=[20, 24, 620, 74])
+    cat = _build(sample_setup, home)
+    t = _line(cat, "docT", "p1", "l01")
+    assert t["state"] == "needs a check" and t["text"] is None
+    assert t["starting_text"]["text"] == "საცდელი სტრიქონი"
+    assert cat.record["test_states"] == {"needs a check": 1}
 
 
 @NOT_BUILT
@@ -216,7 +278,7 @@ def test_known_bad_routed_role_disagrees(sample_setup, home, key, message):
     """catalogue: Routed test lines agree with roles"""
     from ghtr import catalogue
 
-    _add_save(sample_setup, home, "answers", key, "2026-01-07T09:20:00Z", text="ორი ბარათი", cut="c1")
+    _add_save(sample_setup, home, "answers", key, "2026-01-07T09:20:00Z", text="ორი ბარათი", cut=cut_id(layout_box("l01")))
     with pytest.raises(catalogue.BuildStopped, match=message):
         _build(sample_setup, home)
 
@@ -227,9 +289,9 @@ def test_known_bad_routed_role_disagrees(sample_setup, home, key, message):
 def test_conflicts_are_listed(sample_setup, home):
     """catalogue: Conflicts block work, not just reports"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l09", "2026-01-07T09:20:00Z", box=[1, 2, 3, 4])
-    _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:21:00Z", text="ა", cut="c7")
-    _add_save(sample_setup, home, "answers", "read/docA/p1/l03", "2026-01-07T09:22:00Z", text="ბ", cut="c1")
-    _add_save(sample_setup, home, "answers_log", "read/docA/p1/l03", "2026-01-07T09:22:00Z", text="გ", cut="c1")
+    _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:21:00Z", text="ა", cut=cut_id([1, 1, 2, 2]))
+    _add_save(sample_setup, home, "answers", "read/docA/p1/l03", "2026-01-07T09:22:00Z", text="ბ", cut=cut_id(layout_box("l03")))
+    _add_save(sample_setup, home, "answers_log", "read/docA/p1/l03", "2026-01-07T09:22:00Z", text="გ", cut=cut_id(layout_box("l03")))
     cat = _build(sample_setup, home)
     assert {(c["kind"], c["line"]) for c in cat.conflicts} == {
         ("owner work attached to no line", "docA/p1/l09"),

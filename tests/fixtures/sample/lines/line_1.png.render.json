@@ -1,0 +1,23 @@
+{
+ "renderer": "ghtr.render/1",
+ "kind": "line",
+ "size": [
+  720,
+  64
+ ],
+ "paper": [
+  244,
+  238,
+  224
+ ],
+ "ink": [
+  40,
+  40,
+  40
+ ],
+ "font": "NotoSansGeorgian[wdth,wght].ttf",
+ "font_sha256": "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9",
+ "font_size": 36,
+ "text": "გამარჯობა, ჩემო მეგობარო",
+ "seed": 1
+}

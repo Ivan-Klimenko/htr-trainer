@@ -4,6 +4,7 @@ The sample lives in tests/fixtures/sample (synthetic pictures with their render 
 exports). Tests never use it in place: `sample_setup` copies it into a temporary data root and writes a configuration file
 naming that data root, an output root and a model root, all under the test's temporary folder.
 """
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -51,3 +52,21 @@ def sample_setup(tmp_path):
     roots = {"data_root": data_root, "output_root": output_root, "model_root": model_root, "records_root": records_root}
     config = write_config(tmp_path / "ghtr.toml", roots, SAMPLE_INPUTS)
     return {"config": config, "roots": roots, **roots}
+
+
+def cut_id(box):
+    """A cut's identity: "k" + 12 hex digits of the sha256 of its four corners in whole pixels (compact JSON). The spec's
+    formula, written here independently of the package."""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    return "k" + hashlib.sha256(json.dumps(corners, separators=(",", ":")).encode()).hexdigest()[:12]
+
+
+def layout_box(line):
+    """The sample layout's box of line "lNN" (the same on every sample page)."""
+    i = int(line[1:]) - 1
+    return [20, 20 + 60 * i, 620, 70 + 60 * i]
+
+
+L02_FIX = [10, 40, 610, 92]           # export_1's cut fix of docA/p1/l02
+L05_FIX = [20, 262, 620, 316]         # export_3's cut fix of docA/p1/l05

@@ -1,10 +1,11 @@
 """rehearsal: Sample data is synthetic or hand-written.
 
 Every picture under tests/fixtures needs a render record beside it (<picture>.render.json: renderer version, font file
-and its md5, text, seed) from which the package's renderer makes the same bytes again. A picture with no record, or whose
-record renders to different bytes, is refused; so is a font whose md5 differs from its record.
+and its sha256, text, seed) from which the package's renderer makes the same bytes again. A picture with no record, or whose
+record renders to different bytes, is refused; so is a font whose sha256 differs from its record.
 """
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
-WAITS_FOR_FONT = pytest.mark.xfail(strict=True, reason="waits for the font (the owner's word on the download)")
 NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
@@ -72,15 +72,15 @@ def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     assert fixture_problems(tmp_path, render) == [f"{real.name}: re-render differs"]
 
 
-@WAITS_FOR_FONT
-def test_known_bad_font_with_other_md5_is_refused():
+@NOT_BUILT
+def test_known_bad_font_with_other_sha256_is_refused():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import FontMismatch, render
 
-    real = pictures(FIXTURES / "sample")[0]
+    real = pictures(FIXTURES / "sample" / "lines")[0]
     record = json.loads(record_of(real).read_text(encoding="utf-8"))
-    record["font_md5"] = "0" * 32
-    with pytest.raises(FontMismatch, match=record["font"]):
+    record["font_sha256"] = "0" * 64
+    with pytest.raises(FontMismatch, match=re.escape(record["font"])):
         render(record)
 
 
