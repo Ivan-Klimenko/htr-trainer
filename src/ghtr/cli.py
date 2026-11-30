@@ -5,14 +5,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, rehearse, testset, train, trainset
+from . import __version__, cards, catalogue, ledger, queue, reading, rehearse, testset, train, trainset
 from .config import ConfigError, from_args
-from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
+from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
-            cards.CardError, queue.QueueError, train.TrainingStopped)
+            cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError)
 
 
 def file_in(cfg, folder, name):
@@ -157,6 +157,14 @@ def cmd_train(args):
     return 0
 
 
+def cmd_read(args):
+    cfg = from_args(args.config)
+    record = reading.read(cfg, existing_run(cfg, "train", args.train), args.test, run_folder(cfg, "reads", args.name))
+    print(f"read {args.name}: {record['lines']} lines of {record['test_version']} by model {args.train} "
+          f"(view {record['view']}, height {record['read_height']})")
+    return 0
+
+
 def cmd_queue_add(args):
     cfg = from_args(args.config)
     name = queue.add(cfg, json.loads(Path(args.job).read_text(encoding="utf-8")))
@@ -241,6 +249,12 @@ def parser():
     tr2.add_argument("--name", required=True, help="the run's name under the output root's train folder")
     tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tr2.set_defaults(run=cmd_train)
+    rd = sub.add_parser("read", help="read a test version with a trained model, the way it trained")
+    rd.add_argument("--train", required=True, help="the training run's name")
+    rd.add_argument("--test", required=True, help="a test version's name, or current")
+    rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
+    rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    rd.set_defaults(run=cmd_read)
     qu = sub.add_parser("queue", help="the job queue").add_subparsers(dest="queue_command", required=True)
     for name, helptext, func, extra in (("add", "add a job file", cmd_queue_add, "job"),
                                         ("work", "run pending jobs on one GPU (or cpu)", cmd_queue_work, None),

@@ -156,9 +156,36 @@ def check_training(ctx):
     ctx.made["model"] = run / "model.pt"
 
 
+def check_reading(ctx):
+    """Queue a reading job (it waits for the training job) that reads the current test version with the trained
+    model; the read records how it was made and has one row per test line."""
+    from . import reading
+
+    config = ctx.folder / "sandbox.toml"
+    reads = planned_run(ctx.sandbox, "reads", "rehearsal")
+    job = {"name": "rehearsal-read", "kind": "reading", "card": SAMPLE_CARD, "version": __version__,
+           "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
+                      "command": [sys.executable, "-m", "ghtr", "read", "--train", "rehearsal", "--test", "current",
+                                  "--name", "rehearsal", "--config", str(config)]}],
+           "freeze": [], "wait_for": ["rehearsal-train"]}
+    try:
+        queue.add(ctx.sandbox, job)
+        queue.work_once(ctx.sandbox, "cpu")
+        state, record = queue.find(ctx.sandbox, "rehearsal-read")
+        if state != "done":
+            raise LinkFailed(f"the reading job ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
+        made = reading.check_read_file(reads)
+    except (queue.QueueError, reading.ReadError) as e:
+        raise LinkFailed(str(e)) from None
+    rows, _ = testset.read_version(records_home(ctx.sandbox, "tests"), made["test_version"])
+    if made["lines"] != len(rows) or len((reads / "reads.jsonl").read_text().splitlines()) != len(rows):
+        raise LinkFailed(f"the read has {made['lines']} lines, the test version {len(rows)}")
+    ctx.made["reads"] = reads
+
+
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
                "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
-               "training": check_training}
+               "training": check_training, "reading": check_reading}
 
 
 def run_links(ctx):

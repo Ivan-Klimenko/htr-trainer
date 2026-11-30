@@ -16,8 +16,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import stamp_for, sync_exports
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 LATER_SOUPS = pytest.mark.xfail(strict=True, reason="later link: soups")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
@@ -40,7 +38,8 @@ def trained(sample_setup, tmp_path):
     cards.approve(cfg, "C0001", words="made-up words: run the sample card", via="the test")
     run = tmp_path / "train"
     train.run(cfg, "C0001", run)
-    return {"cfg": cfg, "run": run, "tests_home": tests_home, "tmp": tmp_path, "output": sample_setup["output_root"]}
+    return {"cfg": cfg, "run": run, "tests_home": tests_home, "tmp": tmp_path, "output": sample_setup["output_root"],
+            "catalogue": cat}
 
 
 def _read(trained, name="reads"):
@@ -51,7 +50,6 @@ def _read(trained, name="reads"):
 
 # --- Read the way the model trained ---------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_reader_uses_training_loader(trained):
     """reading: Read the way the model trained"""
     from PIL import Image
@@ -70,7 +68,6 @@ def test_reader_uses_training_loader(trained):
     assert [(r["label"], r["set"], r["text"]) for r in reads] == [(r["label"], r["set"], r["text"]) for r in rows]
 
 
-@NOT_BUILT
 def test_own_view_from_training(trained):
     """reading: Read the way the model trained"""
     from ghtr import reading
@@ -78,17 +75,14 @@ def test_own_view_from_training(trained):
     assert reading.own_view(trained["cfg"], trained["run"]) == "crop/1"   # from the training set's plan, not a list
 
 
-@NOT_BUILT
 def test_known_bad_version_of_another_picture_kind(trained):
     """reading: Read the way the model trained"""
-    from ghtr import reading
+    from ghtr import reading, testset
 
-    version = trained["tests_home"] / "test_v1" / "version.json"
-    data = json.loads(version.read_text(encoding="utf-8"))
-    data["picture_kind"] = "v2/1"
-    version.chmod(0o644)
-    version.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(reading.ReadError, match="test_v1 has pictures of kind v2/1; the model trained on crop/1"):
+    v = testset.build(trained["cfg"], trained["catalogue"], NOW, trained["tests_home"])
+    v.record["picture_kind"] = "v2/1"                               # a registered version made of other pictures
+    testset.register(trained["tests_home"], v)
+    with pytest.raises(reading.ReadError, match="test_v2 has pictures of kind v2/1; the model trained on crop/1"):
         _read(trained)
 
 
@@ -100,7 +94,6 @@ def test_averaged_model_view_from_its_members():
 
 # --- No 160 px reads; no default kind -------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_no_fixed_160_mode(capsys):
     """reading: No 160 px bridge reads"""
     from ghtr import reading
@@ -111,7 +104,6 @@ def test_no_fixed_160_mode(capsys):
     assert "height" not in help_text and "160" not in help_text and "size" not in help_text
 
 
-@NOT_BUILT
 def test_no_picture_kind_default(trained):
     """reading: No picture kind by default"""
     from ghtr import reading
@@ -127,7 +119,6 @@ def test_no_picture_kind_default(trained):
 
 # --- Reads say how they were made -----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_read_record_required(trained):
     """reading: Reads say how they were made"""
     from ghtr import reading
@@ -147,7 +138,6 @@ def test_read_record_required(trained):
 
 # --- The reading rule for the bot -----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_bot_rule_export(trained):
     """reading: The reading rule handed to the bot"""
     from ghtr import reading
@@ -162,7 +152,6 @@ def test_bot_rule_export(trained):
 
 # --- Command --------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_cli_read(trained, capsys):
     """reading: Reads say how they were made"""
     import shutil
@@ -177,7 +166,6 @@ def test_cli_read(trained, capsys):
     assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view crop/1, height 32)"
 
 
-@NOT_BUILT
 def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import loader, models, reading, testset
@@ -208,7 +196,6 @@ def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
 
 
-@NOT_BUILT
 def test_known_bad_reader_that_resizes_first(trained, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import loader, reading

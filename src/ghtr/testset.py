@@ -14,7 +14,7 @@ from datetime import timezone
 from pathlib import Path
 
 from . import __version__
-from .cuts import crop
+from .cuts import PICTURE_KIND, crop
 from .roots import check_input, records_home, write_record
 from .script import script_of
 from .split import TEST_ROLES, load_tags
@@ -299,7 +299,7 @@ def build(cfg, catalogue, now, home):
               "version": __version__, "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
-              "teacher_draw": draw,
+              "teacher_draw": draw, "picture_kind": PICTURE_KIND,
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
                                        for i in draw if i not in catalogue.lines]}
     return Version(record["name"], rows, record, pictures)

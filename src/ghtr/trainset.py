@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import __version__, script
 from .catalogue import FLAGS, flags
-from .cuts import crop
+from .cuts import PICTURE_KIND, crop
 from .loader import read_manifest, read_pass
 from .pages import NEAR_COPY_BITS, dhash, distance
 from .roots import RunNameUsed, check_input, existing_run, records_home, run_folder
@@ -224,7 +224,7 @@ def make_plan(name, params, now, catalogue, rows, validation, reasons, never, re
             "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
             "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"},
-            "split": catalogue.record["split"],
+            "split": catalogue.record["split"], "picture_kind": PICTURE_KIND,
             "files": {"rows.jsonl": hashlib.sha256(manifest_bytes(rows)).hexdigest(),
                       "validation.jsonl": hashlib.sha256(manifest_bytes(validation)).hexdigest()}}
     if "card" in params:

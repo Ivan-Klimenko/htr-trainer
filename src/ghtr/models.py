@@ -58,7 +58,7 @@ class TinySample:
         return dict(TINY_SETTINGS)
 
     def processor(self, image):
-        return tiny_processor(image)
+        return PROCESSORS[self.name](image)
 
     def batch(self, images):
         """Processor outputs padded with white to the widest of the batch."""
