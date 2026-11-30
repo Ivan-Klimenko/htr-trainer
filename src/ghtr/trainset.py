@@ -7,6 +7,7 @@ read in one pass. Lines of documents kept out of training (test, test candidate,
 never train; validation lines are written as their own part. Every line left out is counted under its reason.
 """
 import hashlib
+import json
 import tomllib
 
 from . import empty, synth
@@ -27,7 +28,21 @@ __all__ = ["KEPT_OUT", "NO_TEXT", "TrainSetError", "TrainingSet", "build", "cap_
            "check_labels", "check_language", "doubt_masked", "machine_mask", "machine_outcome", "write", "write_into"]
 
 
-def rows_of(catalogue, params, tags, pages_dir, empty_on=False):
+WAITING_OWNER = "page holds owner text not yet placed"
+
+
+def waiting_owner_pages(cfg):
+    """Pages carrying an owner text still waiting to be placed (a registered input, pages.json {page name: count}), or
+    an empty set where the input is not registered."""
+    if "waiting_owner_pages" not in cfg.inputs:
+        return set()
+    from .roots import check_input
+
+    path = check_input(cfg, "waiting_owner_pages", "read") / "pages.json"
+    return set(json.loads(path.read_text(encoding="utf-8")))
+
+
+def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozenset()):
     """Each training or validation line to a real row, a machine row (by the order of truth) or a counted reason;
     machine_outcome and machine_mask are read from this module, where a test may plant a fault.
     -> (rows, validation, pictures, reasons, machine_out, lines with readings, picture-check disagreements)."""
@@ -38,6 +53,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False):
             reasons[line["id"]] = HELD_REASON
             continue
         if line["role"] not in ("training", "validation"):
+            continue
+        if waiting and set(line["page_names"]) & waiting:   # B2: no machine label beside an owner text not placed
+            reasons[line["id"]] = WAITING_OWNER
             continue
         if line.get("old_cutter"):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
@@ -120,8 +138,8 @@ def build(cfg, catalogue, name, params, now, reference=None):
     except empty.EmptyError as e:
         raise TrainSetError(str(e)) from None
     returned = load_returned(cfg, count)
-    rows, validation, pictures, reasons, machine_out, with_readings, disagree = rows_of(catalogue, params, tags,
-                                                                                      pages_dir, empty_on)
+    rows, validation, pictures, reasons, machine_out, with_readings, disagree = rows_of(
+        catalogue, params, tags, pages_dir, empty_on, waiting_owner_pages(cfg))
     rows, never_out, capped, listed = filter_machine(rows, never, params["writer_cap"])
     machine_out += listed
     machine_in = [r for r in rows + validation if r["label_source"] != "owner"]

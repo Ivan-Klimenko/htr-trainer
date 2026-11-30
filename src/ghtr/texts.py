@@ -3,6 +3,7 @@ the cut it belongs to (and the two-minute own-cut-fix carry), conflicts, the fla
 A cut is named by its outline (cuts.cut_id); the layout gives the first cut, each owner cut fix may add one, and the
 current cut is the latest fix by (utc, n). An owner text belongs to the cut it was typed on, and also to a cut the owner
 made within two minutes after saving it (Q4)."""
+import re
 import tomllib
 from datetime import datetime, timezone
 from importlib.resources import files
@@ -20,16 +21,77 @@ def utc_moment(text):
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
 
 
-def apply_cut_fixes(line):
+OLD_DESK_UNIT = "corners in page-relative units of the old desk"
+SCALED = "corners scaled from the old desk's page-relative units"
+IMPORTED_RULE = "cut assigned from the old catalogue's rule (an imported answer named no cut)"
+
+
+def old_desk_units(fields):
+    """A fix in the old desk's page-relative units, because the save says so: its unit, or its import from the old
+    ledger (the ledger applied before the unit was written carries the import's provenance)."""
+    if not fields.get("corners"):
+        return False
+    return fields.get("unit") == OLD_DESK_UNIT or str(fields.get("imported_from", "")).startswith("old ledger")
+
+
+def fix_outline(save, line, page_size):
+    fields = save["fields"]
+    if not old_desk_units(fields):
+        return fields.get("corners") or fields["box"], None
+    if any(not 0 <= v <= 1 for point in fields["corners"] for v in point):
+        raise BuildStopped(f"{line['label']}: ledger {save['n']}: a cut fix in the old desk's units with a corner "
+                           "outside 0-1")
+    if page_size is None:
+        raise BuildStopped(f"{line['label']}: ledger {save['n']}: the page's size is needed to scale the fix")
+    w, h = page_size(line)
+    outline = [[x * w, y * h] for x, y in fields["corners"]]
+    if any(not (0 <= x <= w and 0 <= y <= h) for x, y in outline):
+        raise BuildStopped(f"{line['label']}: ledger {save['n']}: the scaled fix leaves the page")
+    return outline, SCALED
+
+
+def apply_cut_fixes(line, page_size=None):
+    fix_cuts = {}
     for save in line["saves"]:
         if save["kind"] != "cut fix":
             continue
-        outline = save["fields"].get("corners") or save["fields"]["box"]
+        outline, note = fix_outline(save, line, page_size)
         cut = cut_id(outline)
+        fix_cuts[save["n"]] = cut
         if cut not in {c["cut"] for c in line["cuts"]}:
-            line["cuts"].append({"cut": cut, "outline": outline, "from": save["utc"], "by": f"ledger {save['n']}",
-                                 "cutter": None})
+            entry = {"cut": cut, "outline": outline, "from": save["utc"], "by": f"ledger {save['n']}", "cutter": None}
+            if note:
+                entry["note"] = note
+            line["cuts"].append(entry)
         line["current_cut"] = cut
+    return fix_cuts
+
+
+def assign_imported_cuts(line, fix_cuts, conflicts):
+    """An imported answer names no cut: the old catalogue held it for the owner's fix its for_cut_at names, else for the
+    owner's latest fix saved before it, else for the line's layout cut."""
+    layout_cuts = [c["cut"] for c in line["cuts"] if not str(c["by"]).startswith("ledger")]
+    fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
+    for save in line["saves"]:
+        if save["kind"] != "answer" or save["fields"].get("cut"):
+            continue
+        wanted = (save["fields"].get("old") or {}).get("for_cut_at")
+        if wanted:
+            at = ledger.to_utc(wanted, f"ledger {save['n']}: for_cut_at")
+            fix = next((f for f in fixes if f["utc"] == at), None)
+            if fix is None:
+                conflicts.append({"kind": "owner text not placed: the fix it was typed for is not in the ledger",
+                                  "line": line["label"], "ledger": save["n"]})
+                continue
+            cut = fix_cuts[fix["n"]]
+        else:
+            before = [f for f in fixes if f["utc"] <= save["utc"]]
+            cut = fix_cuts[before[-1]["n"]] if before else (layout_cuts[-1] if layout_cuts else None)
+        if cut is None:
+            conflicts.append({"kind": "owner text not placed: the line has no cut", "line": line["label"],
+                              "ledger": save["n"]})
+            continue
+        save["fields"] = {**save["fields"], "cut": cut, "cut_assigned": IMPORTED_RULE}
 
 def text_entries(line):
     """Every owner text with the cut it belongs to: typed on it, or carried to a cut the owner made within the window."""
@@ -95,13 +157,40 @@ def test_state(line):
         return "needs a check", "The owner's text was typed on an earlier picture; nobody has confirmed it on this cut."
     return "unanswered", "The owner has not typed this line yet."
 
-def attach(routed, lines, by_key, accounting, conflicts):
-    """Attach routed line saves to catalogue lines; a test card's answer on a non-test line, or the reverse, stops."""
+OLD_PAGE_ID = re.compile(r"^[0-9a-f]{16}$")
+NOT_CHECKABLE = "not checkable in this build (no layout yet)"
+
+
+def placed_key(about, page_map):
+    """A line key with an old page id (md5[:16] of the page) -> the key by the page's name; (key, why not placed)."""
+    parts = about.split("/")
+    if len(parts) == 3 and OLD_PAGE_ID.match(parts[1]):
+        name = (page_map or {}).get(parts[1])
+        if name is None:
+            return about, f"saved, not applied: no page for the old page id {parts[1]}"
+        return f"{name.rsplit('.', 1)[0]}/{parts[2]}", None
+    return about, None
+
+
+def attach(routed, lines, by_key, accounting, conflicts, page_map=None, no_layout=()):
+    """Attach routed line saves to catalogue lines; a test card's answer on a non-test line, or the reverse, stops. A
+    save keyed by an old page id goes through the page map; a save on a page without a layout is counted as not
+    checkable in this build. -> how many saves were not checkable."""
+    not_checkable = 0
+    no_layout = {name.rsplit(".", 1)[0] for name in no_layout}
     for target, saves_by_line in (("line", routed.lines), ("test line", routed.test_lines)):
         for about, saves in saves_by_line.items():
-            line_id = by_key.get(about)
+            about, why = placed_key(about, page_map)
+            line_id = by_key.get(about) if why is None else None
             for save in saves:
                 row = accounting[save["kind"]]
+                if why is not None:
+                    row["not_applied"].append({"line": about, "key": save["key"], "why": why})
+                    continue
+                if line_id is None and about.rsplit("/", 1)[0] in no_layout:
+                    row["not_applied"].append({"line": about, "key": save["key"], "why": NOT_CHECKABLE})
+                    not_checkable += 1
+                    continue
                 if line_id is None:
                     conflicts.append({"kind": "owner work attached to no line", "line": about, "ledger": save["n"]})
                     row["not_applied"].append({"line": about, "key": save["key"],
@@ -111,6 +200,24 @@ def attach(routed, lines, by_key, accounting, conflicts):
                 if save["kind"] == "answer" and (target == "test line") != (role in TEST_ROLES):
                     raise BuildStopped(f"{about}: routed as a {target}, but its role is {role}")
                 lines[line_id]["saves"].append(save)
+    return not_checkable
+
+
+def owner_text_counts(lines, conflicts, not_checkable_answers):
+    """Owner texts by what became of them: the current text on the current cut, on an owner fix, a starting text that
+    needs a check, not placed, not checkable in this build."""
+    out = {"current": 0, "on an owner fix": 0, "needs a check": 0, "not placed": 0,
+           "not checkable": not_checkable_answers}
+    for line in lines.values():
+        if not any(s["kind"] == "answer" for s in line["saves"]):
+            continue
+        if line.get("text") is not None:
+            cut = next((c for c in line["cuts"] if c["cut"] == line["current_cut"]), {})
+            out["on an owner fix" if str(cut.get("by", "")).startswith("ledger") else "current"] += 1
+        elif line.get("starting_text"):
+            out["needs a check"] += 1
+    out["not placed"] = sum(1 for c in conflicts if str(c.get("kind", "")).startswith("owner text not placed"))
+    return out
 
 def count_applied(lines, accounting):
     for line in lines.values():
@@ -136,11 +243,12 @@ def start_accounting(records, routed):
     return accounting
 
 
-def settle_texts(line, conflicts):
+def settle_texts(line, conflicts, page_size=None):
     """The line's saves in order, its cuts from the owner's fixes, its texts per cut; unknown flag values are
     conflicts."""
     line["saves"].sort(key=lambda s: (s["utc"], s["n"]))
-    apply_cut_fixes(line)
+    fix_cuts = apply_cut_fixes(line, page_size)
+    assign_imported_cuts(line, fix_cuts, conflicts)
     resolve_texts(line, conflicts)
     for value in sorted(flags(line) - set(FLAGS)):
         conflicts.append({"kind": f"unknown flag value {value!r}", "line": line["label"], "ledger": None})

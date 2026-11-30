@@ -65,7 +65,8 @@ def resolve(records, rules):
     for record in sorted(records, key=lambda r: (r["utc"], r["n"])):
         where = route(record["key"], rules)
         is_answer = record["kind"] == "answer"
-        if where["target"] in LINE_TARGETS and is_answer and "cut" not in record["fields"]:
+        imported = str(record["fields"].get("imported_from", "")).startswith("old ledger")   # its cut: catalogue rule
+        if where["target"] in LINE_TARGETS and is_answer and "cut" not in record["fields"] and not imported:
             where = unrouted(where["card"], f"{record['key']}: an answer without its cut")
         out.counts[where["target"]] += 1
         if where["target"] == "unrouted":
@@ -74,7 +75,7 @@ def resolve(records, rules):
             saves = out.lines if where["target"] == "line" else out.test_lines
             saves.setdefault(where["about"], []).append(record)
             if is_answer:
-                out.owner_texts[(where["about"], record["fields"]["cut"])] = record
+                out.owner_texts[(where["about"], record["fields"].get("cut"))] = record
         else:
             out.card_answers.append({"route": where, "record": record})
     return out

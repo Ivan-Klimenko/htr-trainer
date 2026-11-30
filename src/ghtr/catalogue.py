@@ -18,7 +18,7 @@ from .split import check_change, from_record, load
 from .stops import BuildStopped
 from .script import SHARE, script_of
 from .split import TEST_ROLES
-from .texts import (attach, count_applied, load_flags, settle_texts, start_accounting, test_state, test_states,
+from .texts import (NOT_CHECKABLE, attach, count_applied, owner_text_counts, load_flags, settle_texts, start_accounting, test_state, test_states,
                     utc_moment)
 
 # The catalogue's public names; register_lines and load_flags live in their own modules and are reached from here.
@@ -87,24 +87,68 @@ def settle_state(line):
 
 
 
+LEDGER_ONLY = "not placed: no role, no page"
+
+
+def doc_of_record(r):
+    """The document a ledger save names, or None (a message names no document)."""
+    key = r.get("key", "")
+    return key.split("/")[1] if key.count("/") >= 1 and key.split("/")[0] != "msg" else None
+
+
 def check_documents_named(cfg, split, pages, records):
-    """With real pages (a pages manifest), every document with a page, a layout or a ledger save is named in the split;
-    the build stops listing those that are not (the packaged sample keeps "a document not listed is training")."""
+    """With real pages (a pages manifest), every document with a page, a layout or a machine label is named in the
+    split, or the build stops listing those that are not (the packaged sample keeps "a document not listed is
+    training"). A document named only by ledger saves cannot give a line: it is listed, its saves and owner texts
+    counted, and the build goes on. -> that list."""
     from .pages_layout import manifest_rows
     from .roots import check_input
 
     if manifest_rows(cfg) is None:
-        return
+        return []
     docs = {n.split("/")[0] for page in pages.values() for n in page["names"]}
     layout = check_input(cfg, "layout", "read")
     docs |= {p.relative_to(layout).parts[0] for p in layout.rglob("*.json")} if layout.is_dir() else set()
-    docs |= {r["key"].split("/")[1] for r in records
-             if r.get("key", "").count("/") >= 1 and r["key"].split("/")[0] != "msg"}    # a message names no document
+    docs |= {row["line"].split("/")[0] for row in labels.read_labels(cfg, labels.load_methods(cfg, len(records)))}
     missing = sorted(d for d in docs if d and d not in split.rows)
     if missing:
         n = len(missing)
         raise BuildStopped(f"{n} document{'s are' if n != 1 else ' is'} in the data and not in the split: "
                            f"{', '.join(missing)}")
+    only = {}
+    for r in records:
+        doc = doc_of_record(r)
+        if doc and doc not in split.rows:
+            row = only.setdefault(doc, {"doc": doc, "why": LEDGER_ONLY, "saves": 0, "owner_texts": 0})
+            row["saves"] += 1
+            row["owner_texts"] += r["kind"] == "answer" and bool(str(r["fields"].get("text", "")).strip())
+    return [only[d] for d in sorted(only)]
+
+
+def load_page_map(cfg):
+    """old page id (md5[:16] of the page) -> page name, from the registered page_map input, or None without it."""
+    if "page_map" not in cfg.inputs:
+        return None
+    from .roots import check_input
+
+    path = check_input(cfg, "page_map", "read") / "page_map.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def page_sizer(page_bytes):
+    """line -> (width, height) of its page, each page measured once."""
+    import io
+
+    from PIL import Image
+
+    sizes = {}
+
+    def size(line):
+        if line["page"] not in sizes:
+            sizes[line["page"]] = Image.open(io.BytesIO(page_bytes(line))).size
+        return sizes[line["page"]]
+    return size
+
 
 def build(cfg, ledger_home, stamp_path, now, previous=None):
     """The build, as a sequence: stamp and split, pages and layouts, lines and identities, saves, each line settled."""
@@ -114,18 +158,26 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(records))
     check_change(from_record(previous["split"]) if previous else None, split)
     pages = read_pages(cfg, split)
-    check_documents_named(cfg, split, pages, records)
+    not_placed_documents = check_documents_named(cfg, split, pages, records)
+    held_back = {d["doc"] for d in not_placed_documents}
+    records_in = [r for r in records if doc_of_record(r) not in held_back]
     layouts, without_layout = read_layout(cfg, pages)
     cutters = load_cutters(cfg, len(records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)
     machine = labels.attach(cfg, lines, by_key, len(records))
-    routed = routing.resolve(records, routing.load_rules())
+    routed = routing.resolve(records_in, routing.load_rules())
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
-    attach(routed, lines, by_key, accounting, conflicts)
+    not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout)
+    for doc in not_placed_documents:
+        for r in records:
+            if doc_of_record(r) == doc["doc"]:
+                accounting[r["kind"]]["not_applied"].append(
+                    {"line": r["key"], "key": r["key"], "why": LEDGER_ONLY})
     page_bytes = page_reader(cfg)
+    page_size = page_sizer(page_bytes)
     for line in lines.values():
-        settle_texts(line, conflicts)
+        settle_texts(line, conflicts, page_size)
         settle_cut(line, cutters, page_bytes)
         settle_state(line)
     count_applied(lines, accounting)
@@ -138,7 +190,10 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
               "unmatched_owner_lines": sum(1 for x in lines.values() if x["unmatched"] and x["starting_text"]),
               "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"]),
               "machine_labels": machine, "tag_proposals": propose_tags(lines),
-              "empty_picture_candidates": sorted(x["label"] for x in lines.values() if x.get("empty_candidate"))}
+              "empty_picture_candidates": sorted(x["label"] for x in lines.values() if x.get("empty_candidate")),
+              "not_checkable": not_checkable, "not_placed_documents": not_placed_documents,
+              "owner_texts": owner_text_counts(lines, conflicts, sum(
+                  1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
     return Catalogue(pages, lines, conflicts, accounting, record)
 
 

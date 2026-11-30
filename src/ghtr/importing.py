@@ -94,6 +94,19 @@ def stem_of(key):
     return stem.split("__", 1)[0], stem
 
 
+OLD_DESK_UNIT = "corners in page-relative units of the old desk"
+
+
+def cut_fix_fields(row):
+    """A cut fix of the old desk: its unit written on the save; a corner outside 0-1 stops the import."""
+    corners = row["payload"].get("corners")
+    if not corners:
+        return {}
+    if any(not 0 <= value <= 1 for point in corners for value in point):
+        raise ImportStopped(f"seq {row['seq']}: a cut fix of the old desk with a corner outside 0-1")
+    return {"unit": OLD_DESK_UNIT}
+
+
 DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RECORDING = "the old ledger's recording time, not the moment the owner acted"
 DATE_ONLY_LISTED = "dated without a time and not placeable in the old chain (listed for the owner)"
@@ -200,6 +213,7 @@ def fields_of(row, collection):
             fields["reason"] = payload.get("reason")
     if collection == "cuts" and payload.get("corners"):
         fields["corners"] = payload["corners"]
+        fields.update(cut_fix_fields(row))
     old = {k: payload[k] for k in OLD_CUT_FIELDS if k in payload}
     if old:
         fields["old"] = old

@@ -14,7 +14,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-page_map_c2 = pytest.mark.xfail(strict=True, reason="tests-first: the page map (0.2.6)")
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 
 
@@ -28,8 +27,9 @@ def _setup(sample_setup, tmp_path, map_docA=True, drop_layout=None):
 
     data = sample_setup["data_root"]
     old = _old_id(data / "pages" / "docA" / "p1.png")
-    export = data / "desk_export" / "export_1.json"
-    export.write_text(export.read_text(encoding="utf-8").replace("/docA/p1/", f"/docA/{old}/"), encoding="utf-8")
+    for n in (1, 2, 3, 4):
+        export = data / "desk_export" / f"export_{n}.json"
+        export.write_text(export.read_text(encoding="utf-8").replace("/docA/p1/", f"/docA/{old}/"), encoding="utf-8")
     (data / "page_map").mkdir()
     pages = {old: "docA/p1.png"} if map_docA else {}
     (data / "page_map" / "page_map.json").write_text(json.dumps(pages), encoding="utf-8")
@@ -49,54 +49,64 @@ def _build(cfg, home, tmp_path):
     return catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
 
 
-@page_map_c2
 def test_saves_keyed_by_old_page_ids_reach_their_lines(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
+    from ghtr import catalogue
+    from ghtr.config import load
+
+    plain = sync_exports(sample_setup["data_root"], tmp_path / "plain", ("export_1.json", "export_2.json",
+                                                                          "export_3.json", "export_4.json"))
+    (tmp_path / "s0").mkdir()
+    want = _states(catalogue.build(load(sample_setup["config"]), plain,
+                                   stamp_for(plain, tmp_path / "s0", NOW - timedelta(minutes=30)), NOW))
     cfg, home, _ = _setup(sample_setup, tmp_path)
     cat = _build(cfg, home, tmp_path)
-    line = next(x for x in cat.lines.values() if x["label"] == "docA/p1/l01")
-    assert line["text"] == "გამარჯობა ჩემო მეგობარო"
+    assert _states(cat) == want
     assert not [c for c in cat.conflicts if c["kind"] == "owner work attached to no line"]
 
 
-@page_map_c2
 def test_an_old_page_id_the_map_does_not_have_is_named(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
     cfg, home, old = _setup(sample_setup, tmp_path, map_docA=False)
     cat = _build(cfg, home, tmp_path)
-    named = [x for row in cat.record["accounting"].values() for x in row["not_applied"]]
+    named = [x for row in cat.accounting.values() for x in row["not_applied"]]
     assert any(x["why"] == f"saved, not applied: no page for the old page id {old}" for x in named)
 
 
-@page_map_c2
 def test_saves_on_a_page_without_a_layout_are_counted_not_conflicts(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
     cfg, home, _ = _setup(sample_setup, tmp_path, drop_layout="docB/p1.json")
     cat = _build(cfg, home, tmp_path)
     assert not [c for c in cat.conflicts if str(c.get("line", "")).startswith("docB/")]
-    named = [x for row in cat.record["accounting"].values() for x in row["not_applied"]]
+    named = [x for row in cat.accounting.values() for x in row["not_applied"]]
     assert any(x["why"] == "not checkable in this build (no layout yet)" and x["line"].startswith("docB/") for x in named)
     assert cat.record["not_checkable"] >= 1
 
 
 def _strip_cuts(data, fix_for=None):
-    """The sample's answers as the old ledger carried them: no cut named; the answer typed for an owner fix names the
-    fix's time (old.for_cut_at)."""
+    """The sample's answers as the old ledger carried them: no cut named, the import's provenance written; the answer
+    typed for an owner fix names the fix's time (old.for_cut_at). An answer without a cut and without that provenance
+    stays refused by the routing."""
     for n in (1, 2, 3, 4):
         path = data / "desk_export" / f"export_{n}.json"
         export = json.loads(path.read_text(encoding="utf-8"))
-        for row in export["collections"].get("answers", []):
+        for row in (r for name, rows in export["collections"].items() if name.startswith("answers") for r in rows):
             row["fields"].pop("cut", None)
+            row["fields"]["imported_from"] = "old ledger seq 1"
             if fix_for and row["key"] == fix_for[0]:
                 row["fields"]["old"] = {"for_cut_at": fix_for[1]}
         path.write_text(json.dumps(export, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _folder(path):
+    path.mkdir(exist_ok=True)
+    return path
 
 
 def _states(cat):
     return {x["label"]: (x["text"], x.get("starting_text"), x.get("state")) for x in cat.lines.values()}
 
 
-@page_map_c2
 def test_answers_without_a_cut_take_the_cut_the_old_catalogue_held(sample_setup, tmp_path):
     """catalogue: A text belongs to the cut it was checked on
 
@@ -115,7 +125,7 @@ def test_answers_without_a_cut_take_the_cut_the_old_catalogue_held(sample_setup,
     _strip_cuts(data, fix_for=("read/docA/p1/l05", "2026-01-07T09:04:00Z"))
     shutil.rmtree(tmp_path / "ledger2", ignore_errors=True)
     home2 = sync_exports(data, tmp_path / "ledger2", ("export_1.json", "export_2.json", "export_3.json", "export_4.json"))
-    built = catalogue.build(cfg, home2, stamp_for(home2, tmp_path / "s2", NOW - timedelta(minutes=30)), NOW,
+    built = catalogue.build(cfg, home2, stamp_for(home2, _folder(tmp_path / "s2"), NOW - timedelta(minutes=30)), NOW,
                             previous=None)
     assert _states(built) == want
     counts = built.record["owner_texts"]
@@ -123,7 +133,6 @@ def test_answers_without_a_cut_take_the_cut_the_old_catalogue_held(sample_setup,
     assert counts["not placed"] == 0
 
 
-@page_map_c2
 def test_page_relative_corners_are_scaled_to_the_page(sample_setup, tmp_path):
     """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly"""
     from PIL import Image
@@ -145,13 +154,12 @@ def test_page_relative_corners_are_scaled_to_the_page(sample_setup, tmp_path):
             row["fields"]["unit"] = "corners in page-relative units of the old desk"      # written by the import
     path.write_text(json.dumps(export, ensure_ascii=False, indent=1), encoding="utf-8")
     home2 = sync_exports(data, tmp_path / "ledger2", ("export_1.json", "export_2.json", "export_3.json", "export_4.json"))
-    built = catalogue.build(cfg, home2, stamp_for(home2, tmp_path / "s2", NOW - timedelta(minutes=30)), NOW)
+    built = catalogue.build(cfg, home2, stamp_for(home2, _folder(tmp_path / "s2"), NOW - timedelta(minutes=30)), NOW)
     assert _states(built) == want
     line = next(x for x in built.lines.values() if x["label"] == "docA/p1/l05")
     assert line["cuts"][-1]["note"] == "corners scaled from the old desk's page-relative units"
 
 
-@page_map_c2
 def test_pages_holding_unplaced_owner_text_are_held_out_of_training(sample_setup, tmp_path):
     """labels: Order of truth for a training label
 
@@ -177,7 +185,6 @@ def test_pages_holding_unplaced_owner_text_are_held_out_of_training(sample_setup
 
 
 
-@page_map_c2
 def test_the_import_states_the_old_desks_unit_and_refuses_corners_outside_it(sample_setup, tmp_path):
     """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
 

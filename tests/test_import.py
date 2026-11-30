@@ -55,8 +55,8 @@ def _rows(extra=()):
             ("answer", "answer:zz7__d1__d1__p01__l04", "2026-01-05T09:03:00Z", {"text": "made-up text four"}),
             ("answer", "answer:rd1__d1__d1__p01__l01", "2026-01-05T09:00:00Z", {"text": "made-up text one",
                                                                               "for_cut_at": "2026-01-04T10:00:00Z"}),
-            ("cutfix", "cutfix:cf1__d1__d1__p01__l02", "2026-01-05T09:04:00Z", {"corners": [[1, 2], [9, 2], [9, 8],
-                                                                                           [1, 8]]}),
+            ("cutfix", "cutfix:cf1__d1__d1__p01__l02", "2026-01-05T09:04:00Z", {"corners": [[0.1, 0.2], [0.9, 0.2],
+                                                                                           [0.9, 0.8], [0.1, 0.8]]}),
             ("msg", "msg:mb__001", "2026-01-05T09:05:00Z", {"text": "a made-up message"}),
             ("label_store", "label:rd1__d1__d1__p01__l05", "2026-01-05T09:06:00Z", {"label": "x", "by": "m"}),
             ("flag", "flag:rd1__d1__d1__p01__l03", "2026-01-05T09:07:00Z", {"kind": "no text"})]
@@ -336,7 +336,7 @@ def test_a_box_in_the_line_map_waits(setup):
 
 
 TABLE_EX = TABLE.replace('[kinds]\n', '[kinds]\nexclusion = "flags"\n')
-CORNERS = [[1, 2], [9, 2], [9, 8], [1, 8]]
+CORNERS = [[0.1, 0.2], [0.9, 0.2], [0.9, 0.8], [0.1, 0.8]]      # the old desk's page-relative units
 
 
 def test_a_date_only_row_takes_its_recording_bound(setup):
