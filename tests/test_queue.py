@@ -18,6 +18,7 @@ import time
 import pytest
 
 PY = sys.executable
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 
 def _cfg(sample_setup):
@@ -314,6 +315,35 @@ def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
     queue.work_once(cfg, gpu)
     assert out.read_text(encoding="utf-8") == seen
     assert _record(sample_setup, "done", "dev")["device"] == seen
+
+
+@building_021
+def test_the_device_is_the_physical_gpu_and_is_inherited(sample_setup, tmp_path, monkeypatch):
+    """queue: Every GPU job goes through one queue
+
+    The device is the physical GPU the queue gave the job, set once for its steps (GHTR_DEVICE and
+    CUDA_VISIBLE_DEVICES) and recorded. Inside a job a worker or a rehearsal takes the job's device; asking for another
+    is refused with both named; outside a job a device must be given."""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    out = tmp_path / "env.txt"
+    queue.add(cfg, _job("dev", [_step("show", "import os; open(%r, 'w').write(os.environ['GHTR_DEVICE'] + '|' + "
+                                              "os.environ['CUDA_VISIBLE_DEVICES'])" % str(out), [str(out)])]))
+    queue.work_once(cfg, "1")
+    assert out.read_text(encoding="utf-8") == "1|1"
+    assert _record(sample_setup, "done", "dev")["device"] == "1"
+    monkeypatch.setenv("GHTR_DEVICE", "1")
+    assert queue.device_for(None) == "1" and queue.device_for("1") == "1"
+    with pytest.raises(queue.QueueError, match="device 0 asked inside a job given device 1"):
+        queue.device_for("0")
+    queue.add(cfg, _job("inner", [_step("only", "pass")]))
+    with pytest.raises(queue.QueueError, match="device 0 asked inside a job given device 1"):
+        queue.work_once(cfg, "0")
+    monkeypatch.delenv("GHTR_DEVICE")
+    assert queue.device_for("0") == "0"
+    with pytest.raises(queue.QueueError, match="no device given"):
+        queue.device_for(None)
 
 
 # --- The last two races (htr-e8; built with link 8b) ----------------------------------------------------------------

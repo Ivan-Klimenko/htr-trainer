@@ -17,6 +17,7 @@ from conftest import stamp_for, sync_exports
 from test_import_split import _cfg, _run, setup  # noqa: F401  (the split import's fixture)
 
 
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (htr-e8 notes on b9c2831)")
 NOW = datetime(2026, 1, 9, 10, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -116,3 +117,57 @@ def test_apply_stops_on_a_bad_list(setup, case):
     with pytest.raises(importing_split.SplitImportError, match=want):
         importing_split.apply_split(_cfg(setup), "split1", "made-up words", via="the test", owner_lists=lists)
     assert not (setup["records_root"] / "split.toml").exists()
+
+
+@building_021
+def test_applied_split_is_the_dry_runs_with_only_the_placed_documents_changed(setup):
+    """catalogue: Documents held by the owner
+
+    The applied split is built from data and written once: it parses to exactly the dry run's documents, with the
+    owner-placed ones given their new role and source and nothing else changed (no text surgery on the file)."""
+    import tomllib
+
+    from ghtr import importing_split
+
+    _run(setup)
+    path = setup["output_root"] / "import-split" / "split1" / "split.toml"
+    dry = tomllib.loads(path.read_text(encoding="utf-8"))
+    # the same data in another valid layout (inline tables, keys in another order): a writer may change its layout
+    q = lambda v: json.dumps(v, ensure_ascii=False)   # noqa: E731
+    path.chmod(0o644)
+    path.write_text("[documents]\n" + "".join(f'{q(doc)} = {{ source = {q(row["source"])}, role = {q(row["role"])} }}\n'
+                                              for doc, row in dry["documents"].items()), encoding="utf-8")
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == dry
+    importing_split.apply_split(_cfg(setup), "split1", "made-up words: hold u9", via="the test",
+                                owner_lists=_lists(setup, ["u9"], []))
+    applied = tomllib.loads((setup["records_root"] / "split.toml").read_text(encoding="utf-8"))
+    assert set(applied["documents"]) == set(dry["documents"])
+    changed = {d for d in dry["documents"] if dry["documents"][d] != applied["documents"][d]}
+    assert changed == {"u9"}
+    assert applied["documents"]["u9"] == {"role": "held", "source": "decision:IMP-owner_held"}
+
+
+@building_021
+@pytest.mark.parametrize("with_words", [True, False])
+def test_owner_decision_records_need_the_owners_words(setup, with_words):
+    """catalogue: Documents held by the owner
+
+    An IMP-owner_* decision record counts as the owner's: it carries the owner's words and how they came (the session
+    that relayed them). A record of that shape without the words is refused when the split is read."""
+    from ghtr import importing_split, split
+
+    _run(setup)
+    importing_split.apply_split(_cfg(setup), "split1", "made-up words: hold u9", via="the test",
+                                owner_lists=_lists(setup, ["u9"], []))
+    decisions = setup["records_root"] / "decisions"
+    path = decisions / "IMP-owner_held.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["by"] == "the owner (words relayed by the test)"
+    if not with_words:
+        path.chmod(0o644)
+        data["approved"] = {"words": "", "via": "the test"}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(split.SplitError, match="IMP-owner_held: an owner's decision without the owner's words"):
+            split.load(setup["records_root"] / "split.toml", decisions, 0)
+        return
+    assert split.not_the_owners("decision:IMP-owner_held", decisions) is None

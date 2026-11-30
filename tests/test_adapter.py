@@ -27,6 +27,8 @@ import pytest
 import torch
 
 
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
+
 GEO = "ქართული"          # seven Mkhedruli letters, three UTF-8 bytes each
 
 
@@ -114,6 +116,25 @@ def test_base_is_refused_after_a_change_until_rehashed(tmp_path):
     again = adapter.register_base(base)
     assert again["sha256"] == record["sha256"]                    # same bytes: the full re-hash confirms it
     assert adapter.check_base(again) == record["sha256"]
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
+def test_base_record_leaves_out_hidden_caches(tmp_path):
+    """training: Every model provides one interface
+
+    A downloaded base folder holds the download tool's own cache (.cache/huggingface: locks and metadata); it is not the
+    base, is left out of the record, and a change there does not refuse the base."""
+    from ghtr import adapter
+
+    base = tmp_path / "base"
+    (base / ".cache" / "huggingface" / "download").mkdir(parents=True)
+    (base / "model.safetensors").write_bytes(b"w" * 10)
+    (base / ".cache" / "huggingface" / "download" / "model.safetensors.lock").write_text("", encoding="utf-8")
+    record = adapter.register_base(base)
+    assert set(record["files"]) == {"model.safetensors"}
+    assert record["rule"] == adapter.BASE_RULE == "every file of the folder except those under hidden folders (a name starting with '.')"
+    (base / ".cache" / "huggingface" / "download" / "new.metadata").write_text("x", encoding="utf-8")
+    assert adapter.check_base(record) == record["sha256"]
 
 
 def _tiny_adapter(seed, unit_rank=2, parts=1, alpha=4, base_sha256="b" * 64, targets=("layer",)):
@@ -255,14 +276,15 @@ def _real():
     return record
 
 
-def _model(seed=1, dtype=None):
-    """The real model on the registered base with the level-2 sample card's settings (a test may set the dtype)."""
+def _model(seed=1, dtype=None, base=None):
+    """The real model on the registered base (or a given one) with the level-2 sample card's settings (a test may set
+    the dtype)."""
     from ghtr import models, real
 
     settings = real.settings_from_card(real.sample_card())
     if dtype:
         settings["dtype"] = {"value": dtype, "source": "this test: the check runs in float32"}
-    return models.get(models.REAL, None, seed, base=_real(), settings=settings)
+    return models.get(models.REAL, None, seed, base=base or _real(), settings=settings)
 
 
 def _moved(model, steps=2):
@@ -283,6 +305,7 @@ def _moved(model, steps=2):
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=40, minutes=10)
 def test_real_tokenizer_masks_georgian():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -295,6 +318,7 @@ def test_real_tokenizer_masks_georgian():
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=40, minutes=10)
 def test_real_model_input_is_the_same_in_trainer_and_reader():
     """training: Every model provides one interface"""
     from ghtr.real import sample_lines
@@ -309,6 +333,7 @@ SEPARATION = 100       # a planted wrong soup must exceed the bound at least thi
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=45, minutes=20)
 def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
     """training: Every model provides one interface
 
@@ -337,6 +362,7 @@ def _soup_folder(folder, states, model_folder):
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=60, minutes=30)
 def test_real_soup_deltas_by_the_library(tmp_path):
     """soups: An average of models is the exact mean of their changes
 
@@ -370,7 +396,9 @@ def test_real_soup_deltas_by_the_library(tmp_path):
         assert float((alone - want).abs().max()) > 100 * tolerance, target       # the control separates
 
 
+@building_021
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=15)
 def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
     """soups: An average of models is the exact mean of their changes
 
@@ -383,7 +411,10 @@ def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
     from ghtr import adapter, models
     from ghtr.real import sample_lines
 
-    model = _moved(_model(dtype="float32"))
+    from ghtr import real
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")      # the base's architecture and tokenizer, tiny and random
+    model = _moved(_model(dtype="float32", base=tiny))
     pictures, texts = sample_lines(2)
     one = model.logits(pictures, texts, batch_size=1)
     two = model.logits(pictures, texts, batch_size=2)
@@ -413,6 +444,7 @@ def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=60, minutes=60)
 def test_real_rehearsal_level2_passes_on_the_registered_base(tmp_path):
     """rehearsal: One rehearsal command, two levels
 
@@ -427,3 +459,65 @@ def test_real_rehearsal_level2_passes_on_the_registered_base(tmp_path):
     code = main(["rehearse", "--gpu", "--device", device, "--base", os.environ["GHTR_REAL_MODEL"],
                  "--work", str(tmp_path)])
     assert code == 0
+
+
+@building_021
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=45, minutes=20)
+def test_real_self_soup_bf16_difference_is_recorded(tmp_path, record_property):
+    """soups: An average of models is the exact mean of their changes
+
+    On the real base, in its working dtype: the self-soup's largest teacher-forced logit difference from the model, and
+    whether the greedy texts are identical, are recorded as facts (the asserted proofs are the library delta check and
+    the float32 read path on the tiny model). One model in memory at a time."""
+    import gc
+
+    from ghtr import models, real
+    from ghtr.real import sample_lines
+
+    model = _moved(_model())
+    pictures, texts = sample_lines(2)
+    two = model.logits(pictures, texts, batch_size=2)
+    read = model.read(pictures, batch_size=2)
+    model.save(tmp_path / "m")
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+    real.save_soup(tmp_path / "soup", [tmp_path / "m", tmp_path / "m"])
+    soup = models.load(tmp_path / "soup")
+    diff = max(float((a - b).abs().max()) for a, b in zip(soup.logits(pictures, texts, batch_size=2), two))
+    same_text = soup.read(pictures, batch_size=2) == read
+    record_property("bf16_self_soup_difference", diff)
+    record_property("bf16_same_text", same_text)
+    print(f"bf16 self-soup difference {diff:.3e}; texts identical: {same_text}")
+    assert diff == diff                                                        # a number, recorded
+
+
+@building_021
+def test_real_model_tests_state_their_limits(tmp_path):
+    """rehearsal: One rehearsal command, two levels
+
+    Every real_model test states its peak GPU memory and a time limit; past the time it fails rather than hangs, and a
+    real_model test without limits is an error where the group runs. GPU memory is freed after each such test."""
+    import ast
+
+    from pathlib import Path as P
+
+    missing = []
+    for path in sorted(P(__file__).parent.glob("test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                marks = [ast.unparse(d) for d in node.decorator_list]
+                if any("real_model" in m for m in marks) and not any("limits(" in m for m in marks):
+                    missing.append(f"{path.name}::{node.name}")
+    assert missing == []
+    (tmp_path / "test_x.py").write_text("\n".join([
+        "import time", "import pytest", "", "", "@pytest.mark.real_model", "@pytest.mark.limits(peak_gb=1, minutes=0.02)",
+        "def test_slow():", "    time.sleep(5)", "", "", "@pytest.mark.real_model", "def test_no_limits():",
+        "    assert True", ""]), encoding="utf-8")
+    env = {**os.environ, "GHTR_REAL_MODEL": str(tmp_path / "record.json")}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-p", "ghtr.testing", "-p", "no:cacheprovider", "-q", "-rA",
+                           str(tmp_path)], capture_output=True, text=True, cwd=tmp_path, env=env, timeout=120)
+    assert "test_slow" in done.stdout and "time limit of 0.02 minutes" in done.stdout
+    assert "test_no_limits" in done.stdout and "states no peak memory and time limit" in done.stdout
+    assert done.returncode != 0

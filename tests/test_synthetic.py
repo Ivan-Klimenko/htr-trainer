@@ -15,6 +15,8 @@ import json
 
 import pytest
 
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
+
 from conftest import SAMPLE_INPUTS, stamp_for, sync_exports, write_config
 
 
@@ -328,3 +330,16 @@ def test_synthetic_validation_curve_when_asked(synth_card):
     synthetic = {c["step"]: c["synthetic_validation_loss"] for c in curve if "synthetic_validation_loss" in c}
     assert sorted(real) == sorted(synthetic) == [5, 10, 15, 20]
     assert result["chosen"] == min((10, 20), key=lambda s: (real[s], s))   # chosen on the real rows
+
+
+@building_021
+def test_the_card_names_the_synthetic_layout():
+    """synthetic: Every synthetic picture can be re-made"""
+    from ghtr import synth
+
+    values = {name: None for name in synth.NEEDED if name != "layout"} | {"synth_draw": synth.DRAWS[0]}
+    with pytest.raises(synth.SynthError, match="layout is not given"):
+        synth.check_values(values)
+    with pytest.raises(synth.SynthError, match="layout 'fancy' is not one of: basic; raqm"):
+        synth.check_values({**values, "layout": "fancy"})
+    synth.check_values({**values, "layout": "basic"})

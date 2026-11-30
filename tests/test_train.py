@@ -116,6 +116,30 @@ def test_environment_in_receipt(ready, monkeypatch):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
 
 
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
+
+
+@building_021
+def test_a_build_tag_is_not_another_version(ready):
+    """training: The environment is recorded and compared
+
+    Known-bad: a library upgraded between the card and the run
+    A pinned library is compared by its distribution version (the package records: torch 2.14.1 on the Mac and on
+    Linux); the runtime string with its local build tag (torch.__version__ = 2.14.1+cu130 on the server) is recorded
+    beside it and never compared. Another distribution version is refused."""
+    from ghtr import train
+
+    pinned = ready["card"].value("torch")
+    got = train.receipt(ready["cfg"], ready["card"])
+    assert {"torch", "torch_runtime"} <= set(got["environment"])
+    got["environment"].update(torch=pinned, torch_runtime=f"{pinned}+cu130")
+    train.check_receipt(ready["cfg"], ready["card"], got)
+    got["environment"].update(torch="9.9.9", torch_runtime="9.9.9+cu130")
+    with pytest.raises(train.TrainingStopped, match=r"^environment: torch 9\.9\.9 installed \(runtime 9\.9\.9\+cu130\), "
+                                                    r"the card names "):
+        train.check_receipt(ready["cfg"], ready["card"], got)
+
+
 def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     """training: Saved model and evaluation"""
     result = _run(ready)

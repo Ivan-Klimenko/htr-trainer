@@ -41,4 +41,5 @@ path = "hatch_build.py"     # the wheel's build record (spec release)
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore:Failed to initialize NumPy:UserWarning"]
-markers = ["real_model: needs the registered base model (GHTR_REAL_MODEL); reported by name where it cannot run"]   # torch without numpy (not needed)
+markers = ["real_model: needs the registered base model (GHTR_REAL_MODEL); reported by name where it cannot run",
+           "limits(peak_gb, minutes): a real_model test's peak GPU memory and time limit"]   # torch without numpy (not needed)

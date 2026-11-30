@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "src" / "ghtr" / "sample"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 
+building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
+
 
 def pictures(folder):
     return sorted(p for p in Path(folder).rglob("*") if p.is_file() and p.suffix.lower() in PICTURE_SUFFIXES)
@@ -91,3 +93,44 @@ def test_one_page_under_two_names_is_the_same_bytes():
     """catalogue: One record per physical line"""
     pages = FIXTURES / "data" / "pages" / "docA"
     assert (pages / "p1.png").read_bytes() == (pages / "p1_copy.png").read_bytes()
+
+
+@building_021
+def test_render_records_name_their_layout_engine():
+    """rehearsal: Sample data is synthetic or hand-written
+
+    The layout engine decides how a line looks (raqm applies the font's own substitution and positioning rules; basic
+    does not), so a render record names it with the shaping library versions, and byte-identity is promised per engine
+    and versions. The packaged sample was made with basic layout and says so; a record without a layout is refused."""
+    from PIL import features
+
+    from ghtr.render import RenderError, render
+
+    for p in pictures(FIXTURES / "data"):
+        layout = json.loads(record_of(p).read_text(encoding="utf-8"))["layout"]
+        assert layout == {"engine": "basic", "freetype": features.version("freetype2")}, p.name
+    record = json.loads(record_of(pictures(FIXTURES / "data" / "lines")[0]).read_text(encoding="utf-8"))
+    del record["layout"]
+    with pytest.raises(RenderError, match="names no layout engine"):
+        render(record)
+
+
+@building_021
+def test_raqm_is_refused_where_missing_and_differs_where_present():
+    """rehearsal: Sample data is synthetic or hand-written
+
+    Pillow falls back to basic layout in silence when raqm is asked for and missing; the renderer refuses instead. Where
+    raqm exists, the same line drawn with each engine is recorded differently, and the pictures differ."""
+    from PIL import features
+
+    from ghtr.render import RenderError, layout_record, render
+
+    base = json.loads(record_of(pictures(FIXTURES / "data" / "lines")[0]).read_text(encoding="utf-8"))
+    raqm = {**base, "layout": layout_record("raqm") if features.check("raqm") else {"engine": "raqm"}}
+    if not features.check("raqm"):
+        with pytest.raises(RenderError, match="raqm is not available on this machine"):
+            render(raqm)
+        return
+    assert raqm["layout"]["engine"] == "raqm" and {"harfbuzz", "raqm", "freetype"} <= set(raqm["layout"])
+    assert raqm["layout"] != base["layout"]
+    assert render(raqm) != render(base)
