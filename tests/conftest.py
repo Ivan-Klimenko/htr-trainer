@@ -32,7 +32,8 @@ ROOT_NAMES = ("data_root", "output_root", "model_root", "records_root")
 def write_config(path, roots, inputs):
     """roots: {root name: folder} (any subset, so a test can leave one out); inputs: {folder: [uses]}."""
     q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
-    rows = [f"{name} = {q(folder)}" for name, folder in roots.items()] + ["", "[inputs]"]
+    rows = [f"{name} = {q(folder)}" for name, folder in roots.items()]
+    rows += ['unreleased_code = "tests on made-up data"', "", "[inputs]"]     # spec release: why unreleased code runs
     rows += [f"{q(folder)} = {json.dumps(uses)}" for folder, uses in inputs.items()]
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return path
