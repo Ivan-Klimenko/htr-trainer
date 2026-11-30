@@ -15,6 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
+BUILDING = {"test_import_split.py": "(c1) the split import"}    # tests-first files of the step in progress
 LATER = {("release", "One numbered release on both machines"): "(d) the release",
          ("release", "Every record names the version"): "(d) the release",
          ("release", "No uncommitted code runs"): "(d) the release"}
@@ -50,7 +51,7 @@ def marked_tests():
     """{(spec, title): [test names]} of the tests marked not built yet (strict xfail), by their requirement."""
     out = {}
     for path in sorted((ROOT / "tests").glob("test_*.py")):
-        if path.name == Path(__file__).name:
+        if path.name == Path(__file__).name :
             continue
         text = path.read_text(encoding="utf-8")
         marks = {m for m in re.findall(r"^(\w+) = pytest\.mark\.xfail\(", text, re.M)}
@@ -71,8 +72,9 @@ def test_every_requirement_has_a_test():
     passing = {key: [n for n in names if n not in marked.get(key, [])] for key, names in found.items()}
     without = sorted(f"{spec}: {title}" for spec, title in requirements() - set(LATER) if not passing.get((spec, title)))
     assert without == []
-    outside = sorted(name for key, names in marked.items() if key not in LATER for name in names)
-    assert outside == []        # a test marked to fail is allowed only for a pending (LATER) requirement
+    outside = sorted(name for key, names in marked.items() if key not in LATER for name in names
+                     if name.split("::")[0] not in BUILDING)
+    assert outside == []        # a test marked to fail: only for a pending requirement, or in the step being built
 
 
 def test_later_list_only_shrinks():
@@ -121,3 +123,9 @@ def test_every_known_bad_scenario_has_a_test():
                if (spec, title) not in LATER
                and not any(f"Known-bad: {scenario}" in d and f"{spec}: {title}" in d for d in docs)]
     assert without == []
+
+
+def test_building_list_only_holds_files_still_being_built():
+    """release: Every requirement has a passing test"""
+    marked_files = {name.split("::")[0] for names in marked_tests().values() for name in names}
+    assert [f for f in BUILDING if f not in marked_files] == []           # a file with no marks left leaves BUILDING
