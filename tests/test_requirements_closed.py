@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_parallel_pictures.py": "pictures page by page in workers"}    # tests-first files of the step in progress
+BUILDING = {"test_parallel_pictures.py": "pictures page by page in workers", "test_carried_synth.py": "the carried synthetic pool"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
