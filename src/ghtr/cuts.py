@@ -7,7 +7,7 @@ import math
 
 from PIL import Image
 
-PICTURE_KIND = "crop/1"     # the thin chain's picture: the page cut to the outline's bounding box
+PICTURE_KIND = "T/1"        # the standard picture: the page cut to the outline's bounding box
 
 
 def corners(outline):

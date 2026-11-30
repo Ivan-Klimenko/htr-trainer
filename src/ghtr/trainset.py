@@ -184,6 +184,8 @@ def build(cfg, catalogue, name, params, now, reference=None):
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
         if line["role"] not in ("training", "validation"):
             continue
+        if line.get("old_cutter"):
+            raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
         why = exclusion(line, tags)
         if why:
             reasons[line["id"]] = why

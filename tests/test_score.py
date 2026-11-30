@@ -297,7 +297,7 @@ def test_different_views_are_said(two_reads):
     record["view"] = "v2/1"
     (r2 / "read.json").write_text(json.dumps(record))
     out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]], "B": [r2]}, "s1")
-    assert "views differ: A crop/1, B v2/1" in out["text"]
+    assert "views differ: A T/1, B v2/1" in out["text"]
 
 
 def test_report_order(two_reads):

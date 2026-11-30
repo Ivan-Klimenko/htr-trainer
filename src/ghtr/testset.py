@@ -286,7 +286,10 @@ def build(cfg, catalogue, now, home):
     draw = read_teacher_draw(cfg, catalogue)
     rows, left_out, pictures = [], [], {}
     test_lines = sorted((x for x in catalogue.lines.values() if x["role"] in TEST_ROLES), key=lambda x: x["label"])
+    hand_checked = set(catalogue.record.get("hand_checked", []))
     for line in test_lines:
+        if line.get("old_cutter") and line["doc"] not in hand_checked:
+            raise TestSetError(f"{line['label']}: a test line on an old-cutter picture")
         kind, item, picture = place(line, draw, tags, pages)
         if kind == "row":
             rows.append(item)

@@ -81,7 +81,9 @@ def is_teacher_line(line):
 
 
 def answer_kinds(line):
-    """The one card kind a line is answered on."""
+    """The one card kind a line is answered on; none while its cut is stored turned."""
+    if line.get("turned"):
+        return []
     if line["role"] in TEST_ROLES:
         return ["testread"]
     if line["text"] is None and line["starting_text"] is not None:
@@ -144,7 +146,7 @@ def line_cards(line, hints, version_left):
               "group": group, "about": line["label"], "cut": line["current_cut"],
               "picture": f"pictures/{line['id'].replace(':', '_')}.png"}
     kinds = answer_kinds(line)
-    answer = {**common, "kind": kinds[0], "role": "answer", "hint": hint, "prefill": prefill_of(line, hint),
+    answer = {**common, "kind": kinds[0] if kinds else None, "role": "answer", "hint": hint, "prefill": prefill_of(line, hint),
               "desk_state": desk_state(line), "saved": "✓" if desk_state(line) == "saved" else None,
               "answer": ({"text": line["text"], "cut": line["current_cut"]} if line["text"] is not None else None),
               "mark": None, "action": None, "state": line.get("state"), "reason": line.get("reason"),
@@ -158,8 +160,11 @@ def line_cards(line, hints, version_left):
             answer["mark"], answer["action"] = "!", MARK_ACTION
         answer["held_out"] = held_out_of(answer, version_left.get(line["id"]))
     cards = [{**answer, "id": f"{k}/{line['label']}"} for k in kinds]
-    cards.append({**common, "kind": "cutfix", "role": "cut", "id": f"cutfix/{line['label']}", "prefill": None,
-                  "hint": None, "mark": None, "state_text": None})
+    cut = {**common, "kind": "cutfix", "role": "cut", "id": f"cutfix/{line['label']}", "prefill": None, "hint": None,
+           "mark": None, "action": None, "state_text": None}
+    if line.get("turned"):
+        cut["mark"], cut["action"] = "!", f"the cut is stored turned {line['turned']} degrees; fix or confirm it"
+    cards.append(cut)
     return cards
 
 
@@ -178,8 +183,9 @@ def place_cards(cards, version):
 
 
 def check_one_card_per_line(line, made):
+    """Exactly one answer card per line, except a line whose cut is stored turned: none until the cut is fixed."""
     ids = [c["id"] for c in made if c.get("role") == "answer"]
-    if len(ids) != 1:
+    if len(ids) != (0 if line.get("turned") else 1):
         raise DeskError(f"{line['label']} is answerable on two cards: {', '.join(ids)}" if ids else
                         f"{line['label']} has no answer card")
 

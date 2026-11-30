@@ -57,7 +57,7 @@ def test_reader_uses_training_loader(trained):
     from ghtr import models, testset
 
     record = _read(trained)
-    assert (record["view"], record["read_height"]) == ("crop/1", 32)
+    assert (record["view"], record["read_height"]) == ("T/1", 32)
     assert record["test_version"] == "test_v1" and record["model_sha256"] == json.loads(
         (trained["run"] / "result.json").read_text())["model_sha256"]
     rows, _ = testset.read_version(trained["tests_home"], "test_v1")
@@ -72,7 +72,7 @@ def test_own_view_from_training(trained):
     """reading: Read the way the model trained"""
     from ghtr import reading
 
-    assert reading.own_view(trained["cfg"], trained["run"]) == "crop/1"   # from the training set's plan, not a list
+    assert reading.own_view(trained["cfg"], trained["run"]) == "T/1"   # from the training set's plan, not a list
 
 
 def test_known_bad_version_of_another_picture_kind(trained):
@@ -82,7 +82,7 @@ def test_known_bad_version_of_another_picture_kind(trained):
     v = testset.build(trained["cfg"], trained["catalogue"], NOW, trained["tests_home"])
     v.record["picture_kind"] = "v2/1"                               # a registered version made of other pictures
     testset.register(trained["tests_home"], v)
-    with pytest.raises(reading.ReadError, match="test_v2 has pictures of kind v2/1; the model trained on crop/1"):
+    with pytest.raises(reading.ReadError, match="test_v2 has pictures of kind v2/1; the model trained on T/1"):
         _read(trained)
 
 
@@ -125,7 +125,7 @@ def test_read_record_required(trained):
 
     _read(trained)
     folder = trained["tmp"] / "reads"
-    assert reading.check_read_file(folder)["view"] == "crop/1"
+    assert reading.check_read_file(folder)["view"] == "T/1"
     record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
     for field in ("model_sha256", "view", "read_height", "test_version", "version"):
         assert field in record
@@ -145,7 +145,7 @@ def test_bot_rule_export(trained):
     path = reading.export_bot_rule(trained["cfg"], trained["run"], trained["tmp"] / "bot_rule.json")
     rule = json.loads(path.read_text(encoding="utf-8"))
     assert rule["model_sha256"] == json.loads((trained["run"] / "result.json").read_text())["model_sha256"]
-    assert (rule["picture_kind"], rule["letter_height"]) == ("crop/1", 32)
+    assert (rule["picture_kind"], rule["letter_height"]) == ("T/1", 32)
     assert rule["prompt"] == "none (a CTC model reads no prompt)"
     assert rule["status"] == "a proposal: the bot changes its model only on the owner's word"
 
@@ -163,7 +163,7 @@ def test_cli_read(trained, capsys):
     capsys.readouterr()
     assert main(["read", "--train", "sample", "--test", "current", "--name", "r1",
                  "--config", str(trained["cfg"].path)]) == 0
-    assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view crop/1, height 32)"
+    assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view T/1, height 32)"
 
 
 def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
@@ -192,7 +192,7 @@ def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
         made = models.model_input("tiny-sample", loader.open_picture(trained["tests_home"] / "test_v1", row))
         assert got["model_input_sha256"] == made["sha256"]
     record = json.loads((trained["tmp"] / "reads" / "read.json").read_text())
-    assert (record["picture_kind"], record["model_input_height"]) == ("crop/1", 32)
+    assert (record["picture_kind"], record["model_input_height"]) == ("T/1", 32)
     reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
 
 

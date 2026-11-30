@@ -70,6 +70,7 @@ def build_catalogue(cfg, stamp_name, now):
     built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous)
     run = run_name(now)
     catalogue.write(run_folder(cfg, "catalogue", run), built)
+    catalogue.register_lines(cfg, built)            # the line registry keeps ids across re-cuts
     r = built.record
     print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
           f"{r['ledger_count']} saves ({r['added_since_previous']} new)")

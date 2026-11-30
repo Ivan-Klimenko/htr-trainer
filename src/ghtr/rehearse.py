@@ -85,6 +85,7 @@ def check_catalogue(ctx):
         raise LinkFailed(str(e)) from None
     (ctx.folder / "catalogue").mkdir()
     catalogue.write(ctx.folder / "catalogue", built)
+    catalogue.register_lines(ctx.sandbox, built)
     ctx.made["catalogue"] = built
     if built.conflicts:
         raise LinkFailed(f"{len(built.conflicts)} conflicts in the sample: {built.conflicts[0]['kind']}")
