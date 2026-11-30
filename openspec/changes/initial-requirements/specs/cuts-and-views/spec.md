@@ -1,8 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: One outline per line, two pictures
-Each line SHALL have one outline (four corners on its page) from the page cutter or the owner's latest cut fix; from it the package SHALL make the standard picture (T) and the taller picture (V2, extra height above and below), and record for each the outline it came from and its hash.
-Source: old specs (cuts and crops); register `old_cutter` (owner 2026-11-22 "let's not use the old cutter in the future"). Mark: **RIGHT** (written anew). Test: `test_two_pictures_from_one_outline`.
+Each line SHALL have one outline (four corners on its page), from the page cutter or the owner's latest cut fix; the standard picture (T) and the taller picture (V2) SHALL both be made from it, each recording that outline and its own hash.
+
+- **Source:** old specs (cuts and crops); register `old_cutter` (owner 2026-11-22 "let's not use the old cutter in the future").
+- **Mark:** **RIGHT** (written anew).
+- **Test:** `test_two_pictures_from_one_outline`.
 
 #### Scenario: A line with no cutter geometry
 - **WHEN** pictures are made
@@ -10,7 +13,10 @@ Source: old specs (cuts and crops); register `old_cutter` (owner 2026-11-22 "let
 
 ### Requirement: The owner's cut fix wins everywhere, and fails loudly
 A cut fixed by the owner SHALL replace the cutter's outline everywhere the line is used; if the picture for a fix cannot be made, the command SHALL fail and name the line, never skip it.
-Source: lessons B4, R16 (a fix with no picture went unseen). Mark: **FIXED** (old: a crash printed only in a log tail). Test: `test_cut_fix_used_everywhere`, `test_missing_fix_picture_fails`.
+
+- **Source:** lessons B4, R16 (a fix with no picture went unseen).
+- **Mark:** **FIXED** (old: a crash printed only in a log tail).
+- **Test:** `test_cut_fix_used_everywhere`, `test_missing_fix_picture_fails`.
 
 #### Scenario: Known-bad: a fix on a kind of line the picture step cannot handle
 - **WHEN** pictures are made
@@ -18,7 +24,10 @@ Source: lessons B4, R16 (a fix with no picture went unseen). Mark: **FIXED** (ol
 
 ### Requirement: Old-cutter pictures are refused, with one exception
 Pictures from the retired old cutter SHALL be refused by every training set and every new test version, except the archive test lines the owner checked and re-cut by hand.
-Source: register `old_cutter`, `archive_test_lines_are_hand_checked` (owner 2026-11-27 "we checked old test rows by eyes and recut them manually, so they stay as is"). Mark: **RIGHT**. Test: `test_old_cut_refused`.
+
+- **Source:** register `old_cutter`, `archive_test_lines_are_hand_checked` (owner 2026-11-27 "we checked old test rows …" [S6]).
+- **Mark:** **RIGHT**.
+- **Test:** `test_old_cut_refused`.
 
 #### Scenario: Known-bad: a training row on an old-cutter picture
 - **WHEN** the training-set check runs
@@ -26,7 +35,10 @@ Source: register `old_cutter`, `archive_test_lines_are_hand_checked` (owner 2026
 
 ### Requirement: A turned cut is flagged
 A cut stored turned by more than 45 degrees SHALL be flagged and kept off the desk until confirmed.
-Source: lessons R7. Mark: **RIGHT**. Test: `test_turned_cut_flagged`.
+
+- **Source:** lessons R7.
+- **Mark:** **RIGHT**.
+- **Test:** `test_turned_cut_flagged`.
 
 #### Scenario: Known-bad: an upright line stored upside down
 - **WHEN** the desk is built
@@ -34,7 +46,10 @@ Source: lessons R7. Mark: **RIGHT**. Test: `test_turned_cut_flagged`.
 
 ### Requirement: The cutter is applied, not trained here
 The page cutter SHALL be applied as a fixed model recorded by its version; training the cutter is out of the first version.
-Source: GOAL.md (scope); old spec "Cutter applied, not trained here". Mark: **UNDECIDED Q9** (recommended: out of the first version). Test: `test_cutter_version_recorded`.
+
+- **Source:** GOAL.md (scope); old spec "Cutter applied, not trained here".
+- **Mark:** **UNDECIDED Q9** (recommended: out of the first version).
+- **Test:** `test_cutter_version_recorded`.
 
 #### Scenario: A new cutter version
 - **WHEN** pictures are made

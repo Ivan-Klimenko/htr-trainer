@@ -1,16 +1,26 @@
 ## ADDED Requirements
 
 ### Requirement: One language function
-One function SHALL decide what script a text is in (Georgian, Cyrillic, Latin, mixed, none), used by the scorer, the label builder, the training-set check and the test builder alike; its edge cases SHALL be a table of planted examples: Roman numerals and "N" / "No" / "№" before a number count as Georgian-document content; digits alone are "none".
-Source: register `roman_numerals_georgian`; lessons R21 (the same threshold lived in two programs with different exceptions). Mark: **FIXED** (old: two taggers, and Roman numerals counted as Latin). Test: `test_language_table`.
+One function SHALL decide a text's script (Georgian, Cyrillic, Latin, mixed, none) for the scorer, the label builder, the training-set check and the test builder alike, with its edge cases as a table of planted examples.
+
+- **Source:** register `roman_numerals_georgian`; lessons R21 (the same threshold lived in two programs with different exceptions).
+- **Mark:** **FIXED** (old: two taggers, and Roman numerals counted as Latin).
+- **Test:** `test_language_table`.
+
+#### Scenario: Roman numerals and number signs
+- **WHEN** a line has "VIII" or "N 5" / "№ 5"
+- **THEN** it is Georgian-document content; digits alone are "none"
 
 #### Scenario: Known-bad: a Georgian date line with "VIII"
 - **WHEN** it is tagged
 - **THEN** it is Georgian, not mixed
 
 ### Requirement: Document tags are kept, never deleted
-A document's script (Georgian, Cyrillic, Latin, other letters), style (modern, old-style) and kind (handwritten, typed, printed) SHALL be catalogue tags with their source; rows of a non-Georgian, typed or printed document SHALL leave Georgian training sets and Georgian test headlines but SHALL never be deleted.
-Source: register `keep_non_georgian_data` (owner 2026-11-27 "we should keep all the data anyway"), `german_russian_documents_out` (owner 2026-11-30 "German document should be excluded, and I think that Russian too."), `typed_pages_handwritten_back`. Mark: **RIGHT**. Test: `test_tagged_documents_leave_georgian_sets`.
+A document's script, style and kind SHALL be catalogue tags with their source; rows of a non-Georgian, typed or printed document SHALL leave Georgian training sets and test headlines and SHALL never be deleted.
+
+- **Source:** register `keep_non_georgian_data` (owner 2026-11-27 "we should keep all the data anyway"), `german_russian_documents_out` [S15], `typed_pages_handwritten_back`.
+- **Mark:** **RIGHT**.
+- **Test:** `test_tagged_documents_leave_georgian_sets`.
 
 #### Scenario: Known-bad: documents 12345 (German) and 67890 (Russian)
 - **WHEN** a Georgian training set is built
@@ -22,7 +32,10 @@ Source: register `keep_non_georgian_data` (owner 2026-11-27 "we should keep all 
 
 ### Requirement: Script is checked on the picture side too
 A check SHALL compare a training line's text language with its document's script tag, and SHALL refuse a Georgian-looking label on a document tagged as another script.
-Source: lessons R27 (two Cyrillic-looking pictures with Georgian labels). Mark: **FIXED** (old: written as a requirement, never built). Test: `test_label_against_document_script`.
+
+- **Source:** lessons R27 (two Cyrillic-looking pictures with Georgian labels).
+- **Mark:** **FIXED** (old: written as a requirement, never built).
+- **Test:** `test_label_against_document_script`.
 
 #### Scenario: Known-bad: a Georgian machine label on a document tagged Cyrillic
 - **WHEN** the training-set check runs
@@ -30,8 +43,44 @@ Source: lessons R27 (two Cyrillic-looking pictures with Georgian labels). Mark: 
 
 ### Requirement: Who sets a document tag
 A document tag SHALL change only through a decision record; a machine check MAY propose a tag.
-Source: owner decisions on 2026-11-27 and 2026-11-30 were all made by the owner. Mark: **UNDECIDED Q3** (recommended: machine proposes, the owner's tap decides). Test: `test_tag_needs_decision`.
+
+- **Source:** owner decisions on 2026-11-27 and 2026-11-30 were all made by the owner.
+- **Mark:** **UNDECIDED Q2** (one rule with routing's "card-level answer": recommended: a machine check or a card answer proposes; only the owner's tap decides).
+- **Test:** `test_tag_needs_decision`.
 
 #### Scenario: A machine check finds a Latin-script document
 - **WHEN** the catalogue is built
 - **THEN** a proposal appears for the owner; the document's rows stay where they are
+
+### Requirement: Empty pictures are found
+A check SHALL find pictures with no writing on them (blank or nearly blank crops) and keep them out of training and tests, listed with their lines.
+
+- **Source:** the owner's handwriting cards of 2026-11-29 (six "no text" crops found by the owner).
+- **Mark:** **FIXED** (old: none).
+- **Test:** `test_empty_picture_check`.
+
+#### Scenario: Known-bad: the six crops the owner marked as having no text
+- **WHEN** the check runs
+- **THEN** all six are found
+
+### Requirement: Handwriting versus print is checked, and adopted only with its bars
+A handwriting-versus-print check SHALL be adopted only if, on the owner's 120 labelled lines, it keeps ≥ 90 % of their handwritten lines and admits ≤ 10 % of the others; the old score filter SHALL not alone drop a Georgian line.
+
+- **Source:** the owner's two handwriting cards of 2026-11-29 and their words "About another 90 lines - ok, I'll label them"; bars fixed 2026-11-29.
+- **Mark:** **FIXED** (old: a score filter alone dropped ~2,240 lines).
+- **Test:** `test_handwriting_check_bars`.
+
+#### Scenario: A check that keeps 85 % of the handwritten lines
+- **WHEN** it is evaluated on the 120
+- **THEN** it is not adopted
+
+### Requirement: Lines that pass return as candidates
+Lines the old filter dropped that pass the adopted handwriting check SHALL return as training candidates with machine labels, counted in the plan as their own group.
+
+- **Source:** the same cards (2026-11-29).
+- **Mark:** **FIXED**.
+- **Test:** `test_returned_lines_counted`.
+
+#### Scenario: 1,500 lines pass
+- **WHEN** the plan is written
+- **THEN** they are one counted group with their label source

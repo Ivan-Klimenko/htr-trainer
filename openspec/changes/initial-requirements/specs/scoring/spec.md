@@ -1,14 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: One scorer, the Georgian view
-`ghtr score` SHALL be the only scorer. It SHALL give one Georgian number per model and test, with Latin and Cyrillic letters scored in their own buckets beside it. Its rules SHALL be written as a planted table:
-- punctuation is not scored (Q11);
-- digits and symbols count;
-- "№", "N" and "No" before a number are one sign;
-- ჶ counts as ფ, while ჷ and ჸ stay themselves;
-- Mtavruli and the five old letters fold to their Mkhedruli forms;
-- the space rules are Q1.
-Source: register `official_score_first` (owner 2026-11-17), `separate_script_scores` (owner 2026-11-22 "we need to have separate score and also we need one scor anyway"), `georgian_view_rules`; retired `pre_geo_view_scoring`. Mark: **RIGHT**, with the space rules **UNDECIDED Q1**. Test: `test_scoring_table`.
+`ghtr score` SHALL be the only scorer: one Georgian number per model and test, Latin and Cyrillic in their own buckets beside it, its rules a planted table.
+
+- **Source:** register `official_score_first` (owner 2026-11-17), `separate_script_scores` (owner 2026-11-22 "we need to have separate …" [S22]), `georgian_view_rules`; retired `pre_geo_view_scoring`.
+- **Mark:** **RIGHT**, with the space rules **UNDECIDED Q1**.
+- **Test:** `test_scoring_table`.
+
+#### Scenario: The table's rules
+- **WHEN** a line is scored
+- **THEN** punctuation is not scored (Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; the fold of Mtavruli and old letters is Q17; spaces are Q1
 
 #### Scenario: A line with a Latin "N" before a number
 - **WHEN** it is scored
@@ -16,7 +17,10 @@ Source: register `official_score_first` (owner 2026-11-17), `separate_script_sco
 
 ### Requirement: The tag decides what is in the headline
 A test line of a Georgian document SHALL count in the headline unless it is tagged foreign, mixed, old-style or typed; the characters of its text SHALL never decide.
-Source: register `headline_by_tag` (owner 2026-11-29 "Yes, I agree with your recommendation"). Mark: **FIXED** (old: "a line needs a Georgian letter"). Test: `test_headline_by_tag`.
+
+- **Source:** register `headline_by_tag` (owner 2026-11-29 "Yes, I agree with your recommendation").
+- **Mark:** **FIXED** (old: "a line needs a Georgian letter").
+- **Test:** `test_headline_by_tag`.
 
 #### Scenario: A digit-only line of a Georgian document
 - **WHEN** the headline is scored
@@ -28,7 +32,10 @@ Source: register `headline_by_tag` (owner 2026-11-29 "Yes, I agree with your rec
 
 ### Requirement: The official score comes first; the best is announced at once
 Every report SHALL show the official score first: the Georgian score on the current test, in each model's own view. Other views appear only beside it, labelled. The best model SHALL be one record. A new best, or a tie, SHALL be stated as such at once.
-Source: register `official_score_first`, `headline_is_the_newest_best` (owner 2026-11-28 "you continue to tell me Official score: 94.09 %. It is unacceptable"); lessons A5. Mark: **RIGHT**. Test: `test_report_order`, `test_best_model_record`.
+
+- **Source:** register `official_score_first`, `headline_is_the_newest_best` (owner 2026-11-28 "you continue to tell me …" [S23]); lessons A5.
+- **Mark:** **RIGHT**.
+- **Test:** `test_report_order`, `test_best_model_record`.
 
 #### Scenario: A new model scores highest
 - **WHEN** its read-out is written
@@ -36,7 +43,10 @@ Source: register `official_score_first`, `headline_is_the_newest_best` (owner 20
 
 ### Requirement: Judge by the wider interval only
 A difference between models or packages SHALL be judged by a paired interval that resamples documents, and also seeds when there are two or more. Only that interval is printed. A call of "better" needs the interval to exclude 0.
-Source: register `wider_interval_only` (owner 2026-11-27 "Let's judge by the wider range. Let's do not print both"); lessons A3. Mark: **RIGHT**. Test: `test_interval_resamples_documents_and_seeds`.
+
+- **Source:** register `wider_interval_only` (owner 2026-11-27 "Let's judge by the wider …" [S24]); lessons A3.
+- **Mark:** **RIGHT**.
+- **Test:** `test_interval_resamples_documents_and_seeds`.
 
 #### Scenario: Two seeds against four
 - **WHEN** the difference is computed
@@ -48,7 +58,10 @@ Every read-out SHALL start with:
 - what each model trained on, as receipted;
 - the count of choices made on these same lines ("best of N");
 - a check line that reproduces known numbers before anything new is scored.
-Source: owner 2026-11-29 (held-out lines named in every status, relayed); lessons R26; the research session's rule of 2026-11-30 (reproduce known numbers first). Mark: **FIXED**. Test: `test_readout_header`.
+
+- **Source:** owner 2026-11-29 (held-out lines named in every status, relayed); lessons R26; the research session's rule of 2026-11-30 (reproduce known numbers first).
+- **Mark:** **FIXED**.
+- **Test:** `test_readout_header`.
 
 #### Scenario: Known-bad: a read-out whose check line differs from the known numbers
 - **WHEN** it is written
@@ -56,8 +69,48 @@ Source: owner 2026-11-29 (held-out lines named in every status, relayed); lesson
 
 ### Requirement: Per-line breakdown with every verdict
 A verdict SHALL come with a per-line and per-part breakdown. When a few lines carry most of a difference, that SHALL be said first.
-Source: lessons section 4 ("every verdict comes with a per-line breakdown"). Mark: **RIGHT**. Test: `test_verdict_breakdown`.
+
+- **Source:** lessons section 4 ("every verdict comes with a per-line breakdown").
+- **Mark:** **RIGHT**.
+- **Test:** `test_verdict_breakdown`.
 
 #### Scenario: A difference carried by 10 teacher lines
 - **WHEN** the read-out is written
 - **THEN** its first sentence says so
+
+### Requirement: The number itself
+The Georgian score SHALL be 1 − (edit errors summed over all headline lines) ÷ (reference characters summed over all headline lines): pooled over characters, not a mean of lines; an empty reading counts every reference character as an error.
+
+- **Source:** the scorer's definition (one scorer since 10-18); research session review 2026-11-30.
+- **Mark:** **RIGHT** (stated for the first time).
+- **Test:** `test_score_is_pooled_characters`.
+
+#### Scenario: Two lines: 10 characters with 1 error, and 90 with 0
+- **WHEN** they are scored
+- **THEN** the score is 99.0, not 95.0
+
+#### Scenario: An empty reading of a 20-character line
+- **WHEN** it is scored
+- **THEN** it adds 20 errors
+
+### Requirement: Mtavruli and the old letters fold
+Mtavruli capitals and the five old letters SHALL fold to their Mkhedruli forms before scoring, as Q17 decides.
+
+- **Source:** register `georgian_view_rules` (the rule text includes the fold; the owner's recorded answers of 2026-11-29 approve the proposal, but the fold's own words are not found).
+- **Mark:** **UNDECIDED Q17** (recommended: fold, as every score since 2026-11-29 has).
+- **Test:** `test_fold_rule`.
+
+#### Scenario: A reading in Mtavruli of a Mkhedruli label
+- **WHEN** it is scored
+- **THEN** it follows the decided rule
+
+### Requirement: The bootstrap's settings are printed
+The number of bootstrap draws and the random seed SHALL be named values, printed in every read-out.
+
+- **Source:** research session review 2026-11-30.
+- **Mark:** **FIXED** (old: fixed inside the program).
+- **Test:** `test_bootstrap_settings_printed`.
+
+#### Scenario: A read-out
+- **WHEN** it is written
+- **THEN** it says "4,000 draws, seed 0" (or the card's values)
