@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "src" / "ghtr" / "sample"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 
 def pictures(folder):
@@ -95,7 +94,6 @@ def test_one_page_under_two_names_is_the_same_bytes():
     assert (pages / "p1.png").read_bytes() == (pages / "p1_copy.png").read_bytes()
 
 
-@building_021
 def test_render_records_name_their_layout_engine():
     """rehearsal: Sample data is synthetic or hand-written
 
@@ -115,7 +113,6 @@ def test_render_records_name_their_layout_engine():
         render(record)
 
 
-@building_021
 def test_raqm_is_refused_where_missing_and_differs_where_present():
     """rehearsal: Sample data is synthetic or hand-written
 

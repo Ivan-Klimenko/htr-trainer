@@ -195,9 +195,25 @@ def claim(cfg):
     return None
 
 
+DEVICE = "GHTR_DEVICE"     # the physical GPU (or cpu) the queue gave the running job; inherited by everything inside it
+
+
+def device_for(requested):
+    """One meaning of device: the physical GPU the queue gave the job. Inside a job the job's device is taken and
+    another is refused; outside a job one must be given (a GPU index, or cpu)."""
+    inherited = os.environ.get(DEVICE)
+    if inherited:
+        if requested in (None, inherited):
+            return inherited
+        raise QueueError(f"device {requested} asked inside a job given device {inherited}")
+    if requested is None:
+        raise QueueError("no device given (a GPU index, or cpu)")
+    return str(requested)
+
+
 def run_step(cfg, record, step, log, device):
     """Run one step as a child process on the worker's device, its pid and start time recorded; -> exit status."""
-    env = {**os.environ, "CUDA_VISIBLE_DEVICES": device}
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": device, DEVICE: record["gpu"]}
     with log.open("a", encoding="utf-8") as out:
         process = subprocess.Popen(step["command"], stdout=out, stderr=subprocess.STDOUT, env=env,
                                    start_new_session=True)       # its own process group: a stop ends its children
@@ -253,6 +269,7 @@ def stop_package(cfg, failed):
 
 def work_once(cfg, gpu):
     """Run the oldest pending job that may start; -> its name, or None when nothing may start."""
+    gpu = device_for(gpu)
     record = claim(cfg)
     if record is None:
         return None

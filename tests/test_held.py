@@ -17,7 +17,6 @@ from conftest import stamp_for, sync_exports
 from test_import_split import _cfg, _run, setup  # noqa: F401  (the split import's fixture)
 
 
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (htr-e8 notes on b9c2831)")
 NOW = datetime(2026, 1, 9, 10, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -119,7 +118,6 @@ def test_apply_stops_on_a_bad_list(setup, case):
     assert not (setup["records_root"] / "split.toml").exists()
 
 
-@building_021
 def test_applied_split_is_the_dry_runs_with_only_the_placed_documents_changed(setup):
     """catalogue: Documents held by the owner
 
@@ -147,7 +145,6 @@ def test_applied_split_is_the_dry_runs_with_only_the_placed_documents_changed(se
     assert applied["documents"]["u9"] == {"role": "held", "source": "decision:IMP-owner_held"}
 
 
-@building_021
 @pytest.mark.parametrize("with_words", [True, False])
 def test_owner_decision_records_need_the_owners_words(setup, with_words):
     """catalogue: Documents held by the owner

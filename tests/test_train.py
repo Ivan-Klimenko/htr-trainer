@@ -109,17 +109,18 @@ def test_environment_in_receipt(ready, monkeypatch):
     from ghtr import train
 
     receipt = train.receipt(ready["cfg"], ready["card"])
-    assert receipt["environment"]["torch"] == torch.__version__
+    from importlib.metadata import version
+
+    assert receipt["environment"]["torch"] == version("torch")              # the distribution, compared with the card
+    assert receipt["environment"]["torch_runtime"] == torch.__version__     # the runtime string, recorded
     assert {"python", "pillow", "ghtr"} <= set(receipt["environment"])
     monkeypatch.setattr(train, "installed_versions", lambda: {**receipt["environment"], "torch": "0.0.1"})
     with pytest.raises(train.TrainingStopped, match=r"^environment: torch 0\.0\.1"):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
 
 
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 
-@building_021
 def test_a_build_tag_is_not_another_version(ready):
     """training: The environment is recorded and compared
 

@@ -27,7 +27,6 @@ import pytest
 import torch
 
 
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 GEO = "ქართული"          # seven Mkhedruli letters, three UTF-8 bytes each
 
@@ -118,7 +117,6 @@ def test_base_is_refused_after_a_change_until_rehashed(tmp_path):
     assert adapter.check_base(again) == record["sha256"]
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 def test_base_record_leaves_out_hidden_caches(tmp_path):
     """training: Every model provides one interface
 
@@ -396,7 +394,6 @@ def test_real_soup_deltas_by_the_library(tmp_path):
         assert float((alone - want).abs().max()) > 100 * tolerance, target       # the control separates
 
 
-@building_021
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=15)
 def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
@@ -455,13 +452,13 @@ def test_real_rehearsal_level2_passes_on_the_registered_base(tmp_path):
     from ghtr.cli import main
 
     _real()
-    device = "0" if torch.cuda.is_available() else "cpu"
+    # the physical GPU the queue gave the job running this suite (its CUDA_VISIBLE_DEVICES), else the processor
+    device = os.environ.get("CUDA_VISIBLE_DEVICES") or ("0" if torch.cuda.is_available() else "cpu")
     code = main(["rehearse", "--gpu", "--device", device, "--base", os.environ["GHTR_REAL_MODEL"],
                  "--work", str(tmp_path)])
     assert code == 0
 
 
-@building_021
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=45, minutes=20)
 def test_real_self_soup_bf16_difference_is_recorded(tmp_path, record_property):
@@ -493,7 +490,6 @@ def test_real_self_soup_bf16_difference_is_recorded(tmp_path, record_property):
     assert diff == diff                                                        # a number, recorded
 
 
-@building_021
 def test_real_model_tests_state_their_limits(tmp_path):
     """rehearsal: One rehearsal command, two levels
 

@@ -113,10 +113,8 @@ def dry_run(cfg, name, now):
     for record, d in decisions.items():
         (folder / "decisions" / f"{d['id']}.json").write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n",
                                                              encoding="utf-8")
-    split_rows = [f'[documents."{doc}"]\nrole = "{r["role"]}"\nsource = "decision:{decisions[r["record"]]["id"]}"\n'
-                  for doc, r in sorted(roles.items())]
-    (folder / "split.toml").write_text("# Imported from the old project's role records (c1).\n\n" + "\n".join(split_rows),
-                                       encoding="utf-8")
+    (folder / "split.toml").write_text(split_text({doc: {"role": r["role"], "source": f"decision:{decisions[r['record']]['id']}"}
+                                                   for doc, r in roles.items()}), encoding="utf-8")
     tag_rows = [f'[documents."{doc}"]\nscript = "{t["script"]}"\n' + (f'kind = "{t["kind"]}"\n' if t.get("kind") else "")
                 + f'source = "{t["source"]}"\n' for doc, t in sorted(tags.items())]
     (folder / "document_tags.toml").write_text("\n".join(tag_rows), encoding="utf-8")
@@ -219,22 +217,24 @@ def owner_placed(folder, words, via, owner_lists):
                 raise SplitImportError(f"{doc} is not among the documents no record places")
             docs[doc] = role
         decisions.append({"id": f"IMP-owner_{kind}", "decision": decision, "words": words, "lists": {kind: approved},
-                          "approved": {"words": words, "via": via}, "pending": False})
+                          "by": f"the owner (words relayed by {via})", "approved": {"words": words, "via": via},
+                          "pending": False})
     return docs, decisions
 
 
+def split_text(rows):
+    """The split as a records file, written from data: {document: {"role", "source"}}, sorted by document."""
+    q = lambda v: json.dumps(v, ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
+    return "# Imported from the old project's role records (c1).\n\n" + "\n".join(
+        f"[documents.{q(doc)}]\nrole = {q(row['role'])}\nsource = {q(row['source'])}\n" for doc, row in sorted(rows.items()))
+
+
 def with_owner_places(path, placed):
-    """The dry run's split with each owner-placed document's role and source replaced (its old row's two lines)."""
-    lines, out, doc = Path(path).read_text(encoding="utf-8").splitlines(keepends=True), [], None
-    for line in lines:
-        if line.startswith("[documents."):
-            doc = line.strip()[len("[documents."):-1].strip('"')
-        if doc in placed and line.startswith("role = "):
-            line = f'role = "{placed[doc]}"\n'
-        elif doc in placed and line.startswith("source = "):
-            line = f'source = "decision:IMP-owner_{"held" if placed[doc] == "held" else "training"}"\n'
-        out.append(line)
-    return "".join(out)
+    """The dry run's split read as data, each owner-placed document given its role and the owner's decision."""
+    rows = {doc: dict(row) for doc, row in tomllib.loads(Path(path).read_text(encoding="utf-8"))["documents"].items()}
+    for doc, role in placed.items():
+        rows[doc] = {"role": role, "source": f"decision:IMP-owner_{'held' if role == 'held' else 'training'}"}
+    return split_text(rows)
 
 
 def apply_split(cfg, name, words, via, owner_lists=None):

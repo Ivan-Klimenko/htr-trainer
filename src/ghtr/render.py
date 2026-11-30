@@ -12,11 +12,41 @@ import io
 import random
 from importlib.resources import files
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 from .script import group_of
 
 RENDERER = "ghtr.render/1"
+LAYOUTS = ("basic", "raqm")      # the text layout engine: raqm applies the font's own shaping rules, basic does not
+ENGINES = {"basic": ImageFont.Layout.BASIC, "raqm": ImageFont.Layout.RAQM}
+
+
+def layout_record(engine):
+    """What a render record says about its layout: the engine and the versions of the libraries that shape the text
+    (byte-identity is promised per engine and versions)."""
+    if engine not in LAYOUTS:
+        raise RenderError(f"layout {engine!r} is not one of: {'; '.join(LAYOUTS)}")
+    record = {"engine": engine, "freetype": features.version("freetype2")}
+    if engine == "raqm":
+        check_raqm()
+        record.update(harfbuzz=features.version("harfbuzz"), raqm=features.version("raqm"))
+    return record
+
+
+def check_raqm():
+    if not features.check("raqm"):
+        raise RenderError("raqm is not available on this machine (Pillow would fall back to basic layout in silence); "
+                          "lines laid out with raqm are drawn on the server")
+
+
+def layout_of(record):
+    """The record's layout engine; a record that names none is refused."""
+    layout = record.get("layout") or {}
+    if layout.get("engine") not in LAYOUTS:
+        raise RenderError("the render record names no layout engine (basic or raqm)")
+    if layout["engine"] == "raqm":
+        check_raqm()
+    return ENGINES[layout["engine"]]
 
 
 class RenderError(Exception):
@@ -40,8 +70,8 @@ def font_path(record, fonts_dir=None):
     return path
 
 
-def load_font(record, size, fonts_dir=None):
-    font = ImageFont.truetype(str(font_path(record, fonts_dir)), size)
+def load_font(record, size, fonts_dir=None, engine=ImageFont.Layout.BASIC):
+    font = ImageFont.truetype(str(font_path(record, fonts_dir)), size, layout_engine=engine)
     if record.get("instance"):
         font.set_variation_by_name(record["instance"])
     return font
@@ -76,7 +106,8 @@ def draw_page(record, fonts_dir=None):
 
 def draw_line(record, fonts_dir=None):
     check_one_font(record)
-    font = load_font(record, record["font_size"], fonts_dir)
+    engine = layout_of(record)
+    font = load_font(record, record["font_size"], fonts_dir, engine)
     shift = random.Random(record["seed"])
     image = Image.new("RGB", tuple(record["size"]), tuple(record["paper"]))
     pen = ImageDraw.Draw(image)
@@ -85,7 +116,7 @@ def draw_line(record, fonts_dir=None):
     if not companion.get("chars"):
         pen.text((x, y), record["text"], font=font, fill=tuple(record["ink"]))
         return image
-    other = load_font(companion, record["font_size"], fonts_dir)
+    other = load_font(companion, record["font_size"], fonts_dir, engine)
     for own, run in runs(record["text"], set(companion["chars"])):
         use = font if own else other
         pen.text((x, y), run, font=use, fill=tuple(record["ink"]))
@@ -101,7 +132,7 @@ def render(record, fonts_dir=None):
     if record.get("renderer") != RENDERER:
         raise RenderError(f"renderer {record.get('renderer')!r} is not {RENDERER}")
     if record.get("kind") not in DRAW:
-        raise RenderError(f"unknown kind {record.get('kind')!r}")
+        raise RenderError(f"unknown kind {record.get('kind')!r}")      # a line names its layout engine (draw_line)
     out = io.BytesIO()
     DRAW[record["kind"]](record, fonts_dir).save(out, format="PNG", optimize=False, compress_level=6)
     return out.getvalue()

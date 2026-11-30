@@ -18,7 +18,6 @@ import time
 import pytest
 
 PY = sys.executable
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 
 def _cfg(sample_setup):
@@ -317,7 +316,6 @@ def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
     assert _record(sample_setup, "done", "dev")["device"] == seen
 
 
-@building_021
 def test_the_device_is_the_physical_gpu_and_is_inherited(sample_setup, tmp_path, monkeypatch):
     """queue: Every GPU job goes through one queue
 

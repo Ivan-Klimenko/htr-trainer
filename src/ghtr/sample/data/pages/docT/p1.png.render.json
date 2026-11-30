@@ -34,5 +34,9 @@
    620,
    300
   ]
- ]
+ ],
+ "layout": {
+  "engine": "basic",
+  "freetype": "2.14.3"
+ }
 }

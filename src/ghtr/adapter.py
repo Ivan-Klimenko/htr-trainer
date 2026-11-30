@@ -65,9 +65,14 @@ def _sha256(path):
     return h.hexdigest()
 
 
+BASE_RULE = "every file of the folder except those under hidden folders (a name starting with '.')"
+
+
 def _files(folder):
+    """The base's files by BASE_RULE: a download tool's own cache (.cache/huggingface) is not the base."""
     folder = Path(folder)
-    return sorted(p for p in folder.rglob("*") if p.is_file())
+    return sorted(p for p in folder.rglob("*") if p.is_file()
+                  and not any(part.startswith(".") for part in p.relative_to(folder).parts[:-1]))
 
 
 def register_base(folder):
@@ -80,7 +85,7 @@ def register_base(folder):
                                                        "sha256": _sha256(path)}
     total = hashlib.sha256("".join(f"{name}\t{row['sha256']}\n" for name, row in sorted(files.items()))
                            .encode("utf-8")).hexdigest()
-    return {"path": str(folder), "files": files, "sha256": total}
+    return {"path": str(folder), "rule": BASE_RULE, "files": files, "sha256": total}
 
 
 def check_base(record):

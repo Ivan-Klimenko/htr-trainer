@@ -9,6 +9,7 @@ shape. The picture a model sees is made by one function for the trainer and the 
 import hashlib
 import json
 import os
+import shutil
 import tomllib
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -293,3 +294,33 @@ def save_soup(folder, members_folders):
     meta = json.loads((Path(members_folders[0]) / MODEL_FILE).read_text(encoding="utf-8"))
     (Path(folder) / MODEL_FILE).write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return digest
+
+
+TINY_TEXT = {"hidden_size": 64, "intermediate_size": 128, "num_hidden_layers": 2, "num_attention_heads": 4,
+             "num_key_value_heads": 2, "head_dim": 16}
+TINY_VISION = {"depth": 2, "hidden_size": 64, "intermediate_size": 128, "num_heads": 4, "out_hidden_size": 64,
+               "deepstack_visual_indexes": [0, 1]}
+
+
+def tiny_base(base, folder):
+    """A tiny, randomly initialised model of the base's own architecture, with the base's tokenizer, processor and
+    chat template (no weights copied), registered as a base: for checks whose arithmetic, not size, is the point."""
+    import torch
+    from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
+
+    source, folder = Path(base["path"]), Path(folder)
+    folder.mkdir(parents=True)
+    for name in base["files"]:
+        if not name.endswith((".safetensors", ".safetensors.index.json")):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / name, folder / name)
+    config = json.loads((source / "config.json").read_text(encoding="utf-8"))
+    config["text_config"].update(TINY_TEXT)
+    scaling = dict(config["text_config"].get("rope_scaling") or {})
+    if "mrope_section" in scaling:
+        scaling["mrope_section"] = [4, 2, 2]                 # sums to head_dim / 2
+        config["text_config"]["rope_scaling"] = scaling
+    config["vision_config"].update(TINY_VISION)
+    torch.manual_seed(0)
+    Qwen3VLForConditionalGeneration(Qwen3VLConfig(**config)).to(torch.bfloat16).save_pretrained(folder)
+    return adapter.register_base(folder)

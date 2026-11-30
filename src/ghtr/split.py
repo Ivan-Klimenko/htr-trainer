@@ -53,6 +53,19 @@ def not_the_owners(source, decisions_dir):
     return None
 
 
+OWNER_PREFIX = "IMP-owner_"       # decisions written from the owner's words relayed by a session
+
+
+def check_owner_words(source, decisions_dir):
+    """An IMP-owner_* decision counts as the owner's only with the owner's words in it."""
+    m = SOURCE.match(source or "")
+    if not m or not m[1] or not m[2].startswith(OWNER_PREFIX):
+        return
+    data = json.loads((Path(decisions_dir) / f"{m[2]}.json").read_text(encoding="utf-8"))
+    if not str((data.get("approved") or {}).get("words") or "").strip():
+        raise SplitError(f"{m[2]}: an owner's decision without the owner's words")
+
+
 def load(path, decisions_dir, ledger_count):
     with Path(path).open("rb") as f:
         documents = tomllib.load(f).get("documents", {})
@@ -61,6 +74,7 @@ def load(path, decisions_dir, ledger_count):
         if row.get("role") not in ROLES:
             raise SplitError(f"{doc}: unknown role {row.get('role')!r}")
         check_source(doc, row.get("source"), decisions_dir, ledger_count)
+        check_owner_words(row["source"], decisions_dir)
         author = not_the_owners(row["source"], decisions_dir)
         if author and row["role"] != "excluded":                # only holding a document out may rest on it
             raise SplitError(f"{doc}: source {row['source']} was written by {author}; it cannot set the role "

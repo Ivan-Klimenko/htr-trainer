@@ -149,7 +149,12 @@ def cmd_rehearse(args):
     from . import models
     from .config import sample_config
 
-    level, device = (2, args.device) if args.gpu else (1, "cpu")
+    import os as _os
+
+    if args.gpu:
+        level, device = 2, queue.device_for(args.device)
+    else:                       # the tiny model: the job's device inside a job, else the processor
+        level, device = 1, queue.device_for(None) if _os.environ.get(queue.DEVICE) else "cpu"
     if args.config or os.environ.get("GHTR_CONFIG"):
         return rehearse.run(from_args(args.config), level, device)
     cfg = sample_config(tempfile.mkdtemp(prefix="ghtr-rehearse-", dir=args.work))
@@ -403,7 +408,8 @@ def parser():
     r = sub.add_parser("rehearse", help="run the whole chain on the sample, link by link")
     r.add_argument("--config", help="a configuration file; without one: the package's own sample in temporary roots")
     r.add_argument("--gpu", action="store_true", help="level 2: the real model (cards C0003 / C0004) on one device")
-    r.add_argument("--device", default="0", help="level 2: the GPU index the jobs run on (default 0; cpu for a check)")
+    r.add_argument("--device", help="level 2: the physical GPU (or cpu); inside a queued job the job's own device is "
+                                    "taken and another is refused")
     r.add_argument("--base", help="level 2 on the sample: the registered base's record (from ghtr base register)")
     r.add_argument("--work", help="where the temporary machine is made (default: the system's temporary folder)")
     r.set_defaults(run=cmd_rehearse)

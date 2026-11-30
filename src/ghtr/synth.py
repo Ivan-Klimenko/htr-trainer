@@ -21,7 +21,7 @@ from importlib.resources import files
 
 from fontTools.ttLib import TTFont
 
-from .render import RENDERER, load_font, render
+from .render import LAYOUTS, RENDERER, layout_of, layout_record, load_font, render
 from .roots import check_input, records_home
 from .script import SCOPE, group_of, script_of
 from .split import SplitError, check_source
@@ -30,7 +30,7 @@ GROUPS = ("handwriting", "printed")
 HANDWRITING, HANDWRITING_POINTS = 0.85, 1      # owner 2026-11-29 [S26]: 85 / 15; ±1 point (the approved spec)
 DRAWS = ("same for every seed", "per seed")
 FONT_SIZE, HEIGHT, PAPER, INK = 36, 64, (244, 238, 224), (40, 40, 40)
-NEEDED = ("count", "validation", "synth_draw", "fonts", "texts", "handwriting", "legacy_of_handwriting",
+NEEDED = ("count", "validation", "synth_draw", "layout", "fonts", "texts", "handwriting", "legacy_of_handwriting",
           "legacy_tolerance", "seed", "package")
 
 
@@ -83,7 +83,7 @@ def font_ref(entry):
             "instance": entry.get("instance")}
 
 
-def line_record(text, font_id, fonts, seed):
+def line_record(text, font_id, fonts, seed, layout):
     """The render record of one synthetic line: its font, and what (if anything) its companion draws."""
     font, companion = fonts[font_id], fonts[fonts[font_id]["companion"]]
     need = {ch for ch in text if not ch.isspace() and
@@ -92,15 +92,16 @@ def line_record(text, font_id, fonts, seed):
         if ch not in companion["chars"]:
             raise SynthError(f"no font of the line draws {ch!r} ({font_id}, {companion['id']})")
     record = {"renderer": RENDERER, "kind": "line", **font_ref(font), "font_size": FONT_SIZE, "text": text,
-              "seed": seed, "paper": list(PAPER), "ink": list(INK),
+              "seed": seed, "paper": list(PAPER), "ink": list(INK), "layout": layout_record(layout),
               "companion": {**font_ref(companion), "chars": "".join(ch for ch in text if ch in need)}}
     record["size"] = [line_width(record, font["path"].parent), HEIGHT]
     return record
 
 
 def line_width(record, fonts_dir=None):
-    own = load_font(record, FONT_SIZE, fonts_dir)
-    other = load_font(record["companion"], FONT_SIZE, fonts_dir)
+    engine = layout_of(record)
+    own = load_font(record, FONT_SIZE, fonts_dir, engine)
+    other = load_font(record["companion"], FONT_SIZE, fonts_dir, engine)
     chars = set(record["companion"]["chars"])
     width = sum(other.getlength(ch) if ch in chars else own.getlength(ch) for ch in record["text"])
     return int(math.ceil(width)) + 24
@@ -112,6 +113,8 @@ def check_values(values):
     for name in NEEDED:
         if name not in values:
             raise SynthError(f"{name} is not given (a card value)")
+    if values["layout"] not in LAYOUTS:
+        raise SynthError(f"layout {values['layout']!r} is not one of: {'; '.join(LAYOUTS)}")
     if values["synth_draw"] not in DRAWS:
         raise SynthError(f"synth_draw {values['synth_draw']!r} is not one of: {'; '.join(DRAWS)}")
 
@@ -149,7 +152,8 @@ def draw_part(key, count, values, fonts, texts):
         order += [rng.choice(by_kind[kind]) for _ in range(n)]
     shuffled = texts[:]
     rng.shuffle(shuffled)
-    return [line_record(shuffled[i % len(shuffled)], fid, fonts, rng.randrange(2 ** 31)) | {"_font_id": fid}
+    return [line_record(shuffled[i % len(shuffled)], fid, fonts, rng.randrange(2 ** 31), values["layout"])
+            | {"_font_id": fid}
             for i, fid in enumerate(order)]
 
 

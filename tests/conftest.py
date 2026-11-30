@@ -41,6 +41,12 @@ def write_config(path, roots, inputs):
     return path
 
 
+@pytest.fixture(autouse=True)
+def outside_any_job(monkeypatch):
+    """Each test is its own world: a suite run inside a queued job does not hand the job's device to the tests."""
+    monkeypatch.delenv("GHTR_DEVICE", raising=False)
+
+
 @pytest.fixture
 def sample_setup(tmp_path):
     """-> dict(config=, roots=, and each root by name), with the sample copied into the data root and the sample records

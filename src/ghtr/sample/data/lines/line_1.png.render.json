@@ -19,5 +19,9 @@
  "font_sha256": "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9",
  "font_size": 36,
  "text": "გამარჯობა, ჩემო მეგობარო",
- "seed": 1
+ "seed": 1,
+ "layout": {
+  "engine": "basic",
+  "freetype": "2.14.3"
+ }
 }

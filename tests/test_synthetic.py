@@ -15,7 +15,6 @@ import json
 
 import pytest
 
-building_021 = pytest.mark.xfail(strict=True, reason="tests-first: 0.2.1 (found on the server)")
 
 from conftest import SAMPLE_INPUTS, stamp_for, sync_exports, write_config
 
@@ -26,7 +25,7 @@ SERIF = ("package:NotoSerifGeorgian[wdth,wght].ttf", "a13a90c44a612ab80f79032d3e
 POOL = ["იოანე ბერიძე, ძე გიორგისა", "ქ. თბილისი, 1885 წლის 12 მარტი", "მღვდელი დავით ხელაძე",
         "ნათლობა: ნინო, ასული ივანესი", "სოფელი წინამძღვრიანთკარი", "მოწმე ზაქარია ლომიძე",
         "№ 14. ელისაბედ ჩხეიძე", "XII თავი, მესამე მუხლი", "გარდაიცვალა 1902 წელს", "ქორწინება: სიმონ და მარიამ"]
-SYNTH = {"count": 200, "validation": 20, "synth_draw": "same for every seed", "seed": 1, "package": "P-sample",
+SYNTH = {"count": 200, "validation": 20, "synth_draw": "same for every seed", "layout": "basic", "seed": 1, "package": "P-sample",
          "fonts": "groups.toml", "texts": "pool.txt", "handwriting": 0.85, "legacy_of_handwriting": 0.58,
          "legacy_tolerance": 0.02}
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
@@ -140,7 +139,7 @@ def test_one_font_per_line(synth_setup):
         record = row["render"]
         assert record["font"] == fonts[row["font_id"]]["file"].removeprefix("package:")
         assert not set(record["companion"]["chars"]) & georgian            # every letter from the line's own font
-    bad = synth.line_record("ქალაქი", "sans-light", fonts, seed=5)
+    bad = synth.line_record("ქალაქი", "sans-light", fonts, seed=5, layout="basic")
     bad["companion"]["chars"] = "ა"
     with pytest.raises(render.RenderError, match=r"a line drawing letters from two fonts: the companion draws 'ა'"):
         render.render(bad)
@@ -151,12 +150,12 @@ def test_companion_only_for_missing(synth_setup):
     from ghtr import synth
 
     fonts = _fonts(synth_setup)
-    legacy = synth.line_record("XII თავი, № 5.", "sans-regular", fonts, seed=1)
+    legacy = synth.line_record("XII თავი, № 5.", "sans-regular", fonts, seed=1, layout="basic")
     assert (legacy["companion"]["font"], legacy["companion"]["chars"]) == ("NotoSerifGeorgian[wdth,wght].ttf", "XII")
-    plain = synth.line_record("XII თავი, № 5.", "sans-light", fonts, seed=1)
+    plain = synth.line_record("XII თავი, № 5.", "sans-light", fonts, seed=1, layout="basic")
     assert plain["companion"]["chars"] == ""                               # it has every character itself
     with pytest.raises(synth.SynthError, match=r"no font of the line draws 'Ⅻ' \(sans-light, serif-regular\)"):
-        synth.line_record("Ⅻ თავი", "sans-light", fonts, seed=1)
+        synth.line_record("Ⅻ თავი", "sans-light", fonts, seed=1, layout="basic")
 
 
 # --- 85 / 15 ----------------------------------------------------------------------------------------------------------
@@ -245,7 +244,7 @@ def test_synthetic_text_takes_the_language_path(synth_setup):
 
 # --- The sheet shows synthetic rows as the model gets them ------------------------------------------------------------
 
-SYNTH_CARD = ('''synthetic = { count = 200, validation = 20, synth_draw = "same for every seed", fonts = "groups.toml", '''
+SYNTH_CARD = ('''synthetic = { count = 200, validation = 20, synth_draw = "same for every seed", layout = "basic", fonts = "groups.toml", '''
               '''texts = "pool.txt", handwriting = 0.85, legacy_of_handwriting = 0.58, legacy_tolerance = 0.02 }\n''')
 SYNTH_SOURCE = ('synthetic = "owner 2026-11-29 [S26] (85 / 15); register synth_legacy_share_kept, owner 2026-11-29 A3 '
                 '(about 58 %, no cap; tolerance chosen on this card); the sample\'s stand-in fonts and texts"\n')
@@ -332,7 +331,6 @@ def test_synthetic_validation_curve_when_asked(synth_card):
     assert result["chosen"] == min((10, 20), key=lambda s: (real[s], s))   # chosen on the real rows
 
 
-@building_021
 def test_the_card_names_the_synthetic_layout():
     """synthetic: Every synthetic picture can be re-made"""
     from ghtr import synth

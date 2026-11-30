@@ -26,8 +26,10 @@ class TrainingStopped(Exception):
 
 
 def installed_versions():
-    return {"python": platform.python_version(), "torch": torch.__version__, "pillow": installed("pillow"),
-            "ghtr": release.stamp()}
+    """Pinned libraries by their distribution version (the package records), with the runtime string beside it: the
+    Linux build of torch says 2.14.1+cu130 at runtime and 2.14.1 in its records; only the distribution is compared."""
+    return {"python": platform.python_version(), "torch": installed("torch"), "torch_runtime": torch.__version__,
+            "pillow": installed("pillow"), "ghtr": release.stamp()}
 
 
 def trainset_folder(cfg, card):
@@ -156,7 +158,8 @@ def check_receipt(cfg, card, got):
     """Stop on any difference from the card and its plan, before any model exists, naming the stage."""
     pinned = card.value("torch")
     if got["environment"]["torch"] != pinned:
-        raise TrainingStopped(f"environment: torch {got['environment']['torch']} installed, the card names {pinned}")
+        raise TrainingStopped(f"environment: torch {got['environment']['torch']} installed (runtime "
+                              f"{got['environment'].get('torch_runtime')}), the card names {pinned}")
     for name, digest in got["plan_files"].items():
         if got["files"][name] != digest:
             raise TrainingStopped(f"files: {name} differs from the plan")
