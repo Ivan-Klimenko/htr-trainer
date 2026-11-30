@@ -48,7 +48,7 @@ A cut stored turned by more than 45 degrees SHALL be flagged and kept off the de
 The page cutter SHALL be applied as a fixed model recorded by its version; training the cutter is out of the first version.
 
 - **Source:** GOAL.md (scope); old spec "Cutter applied, not trained here".
-- **Mark:** **UNDECIDED Q9** (recommended: out of the first version).
+- **Mark:** **RIGHT**; owner 2026-11-30, Q9.
 - **Test:** `test_cutter_version_recorded`.
 
 #### Scenario: A new cutter version

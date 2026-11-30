@@ -18,7 +18,7 @@
 ### Requirement: Split by document; test lines never train
 A training set SHALL contain no line of a document that has a test, test-candidate, development or teacher-test line, and no near-duplicate of such a page.
 
-- **Source:** register `split_by_document` (Q11), `one_role_per_line`; lessons B5.
+- **Source:** register `split_by_document` (owner 2026-11-30, Q11), `one_role_per_line`; lessons B5.
 - **Mark:** **RIGHT**.
 - **Test:** `test_no_test_document_trains`.
 
@@ -60,10 +60,10 @@ Every training set SHALL list, against the training set its card names as refere
 - **THEN** the 54 are listed with the rule
 
 ### Requirement: The old never-train list
-The never-train list of documents kept from the retired old ruler SHALL be applied as Q7 decides, and its count SHALL be printed in every plan.
+The never-train list of documents kept from the retired old ruler SHALL stay a listed exclusion with its reason until the owner releases it, and its count SHALL be printed in every plan.
 
 - **Source:** retired `old_ruler` (open note: whether its exclude list still binds).
-- **Mark:** **UNDECIDED Q7** (recommended: keep it as a listed exclusion with its reason until released).
+- **Mark:** **FIXED** (old: an open note whether it binds); owner 2026-11-30, Q7.
 - **Test:** `test_never_train_list_rule`.
 
 #### Scenario: A document on the list
@@ -74,7 +74,7 @@ The never-train list of documents kept from the retired old ruler SHALL be appli
 The cap on lines per writer SHALL be a named card field (`writer_cap`), today 300 lines (1,493 lines out); the plan SHALL count the lines it removes.
 
 - **Source:** the open item from the label rules (owner text already beats this cap: register `owner_text_beats_filters`).
-- **Mark:** **UNDECIDED Q14** (recommended: keep 300 until a card measures it).
+- **Mark:** **RIGHT** (300 kept until a card measures it); owner 2026-11-30, Q14.
 - **Test:** `test_writer_cap_field`.
 
 #### Scenario: A writer with 400 machine-labelled lines
@@ -96,7 +96,7 @@ A main training set SHALL hold only Georgian lines by the one language function;
 Whether every seed of a package draws the same synthetic lines SHALL be a named card field (`synth_draw`), today the same draw for every seed, recorded by its identity in each receipt.
 
 - **Source:** old spec "Same synthetic draw"; research session review 2026-11-30.
-- **Mark:** **UNDECIDED Q15** (recommended: the same draw, so seeds differ only by their seed).
+- **Mark:** **RIGHT** (the same draw, so seeds differ only by their seed); owner 2026-11-30, Q15.
 - **Test:** `test_synth_draw_field`.
 
 #### Scenario: Two seeds of one package
@@ -107,7 +107,7 @@ Whether every seed of a package draws the same synthetic lines SHALL be a named 
 The synthetic lines used for validation SHALL be a fixed draw named in the plan (identity and count), never "the first lines of the pool".
 
 - **Source:** research session review 2026-11-30 (today: the first 300 lines of the pool).
-- **Mark:** **UNDECIDED Q16** (recommended: a fixed named draw of 300 lines, recorded in the plan).
+- **Mark:** **FIXED** (old: the first 300 lines of the pool); a fixed named draw of 300, owner 2026-11-30, Q16.
 - **Test:** `test_synth_validation_named`.
 
 #### Scenario: Known-bad: a pool reordered between two runs

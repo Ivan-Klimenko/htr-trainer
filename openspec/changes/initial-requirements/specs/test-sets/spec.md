@@ -36,7 +36,7 @@ A build SHALL list every candidate line left out, with its reason. It SHALL refu
 ### Requirement: Frozen versions; the newest is current
 A registered version SHALL never be rewritten; a change is a new version, made before a real read-out when the owner has newer saves; the newest version SHALL be the current, official test from registration, every earlier one "previous".
 
-- **Source:** register `fixed_test_versions` (Q11), `growth_freeze_before_scoring` [S28], `newest_test_is_current` [S29].
+- **Source:** register `fixed_test_versions` (owner 2026-11-30, Q11), `growth_freeze_before_scoring` [S28], `newest_test_is_current` [S29].
 - **Mark:** **RIGHT**.
 - **Test:** `test_versions_frozen`, `test_newest_is_current`.
 
@@ -60,10 +60,10 @@ A correction or exclusion SHALL enter a new version only as a ledger record; a d
 - **THEN** it is not applied until it is a record
 
 ### Requirement: The teacher block outside the draw
-The teacher's test lines outside the 10-line draw SHALL be handled as Q8 decides.
+The teacher's test lines outside the 10-line draw SHALL not appear in read-outs; they SHALL be listed in the test record and used only as the soups' veto set.
 
 - **Source:** owner 2026-11-30 "Let's keep 10 teachers rows in our test".
-- **Mark:** **UNDECIDED Q8** (recommended: not in read-outs; used as the soup veto set).
+- **Mark:** **FIXED** (old: no written rule); owner 2026-11-30, Q8.
 - **Test:** `test_teacher_block_rule`.
 
 #### Scenario: A read-out on a version
@@ -73,7 +73,7 @@ The teacher's test lines outside the 10-line draw SHALL be handled as Q8 decides
 ### Requirement: The sealed page test
 The sealed page test SHALL never be read, scored or opened except on the owner's word; every opening SHALL be a logged record, and every status SHALL show its last opening.
 
-- **Source:** the project's standing rule ("the lockbox is opened only at gates"); confirmation in Q11.
+- **Source:** the project's standing rule ("the lockbox is opened only at gates"); owner 2026-11-30, Q11.
 - **Mark:** **RIGHT** (enforcement **FIXED**: old: a rule only).
 - **Test:** `test_sealed_test_needs_opening_record`.
 
@@ -84,8 +84,8 @@ The sealed page test SHALL never be read, scored or opened except on the owner's
 ### Requirement: Validation and development sets
 The validation set (fixed lines from documents that never train) SHALL be the only set used to choose checkpoints and set bands; the development set SHALL never train and never serve as the test; both SHALL be named catalogue roles with their documents listed.
 
-- **Source:** the project's method (checkpoints by validation, never by test); register `split_by_document` (Q11); Q10.
-- **Mark:** **FIXED** (old: defined only inside job arguments).
+- **Source:** the project's method (checkpoints by validation, never by test); `split_by_document`; owner 2026-11-30, Q10, Q11.
+- **Mark:** **FIXED** (old: only in job arguments).
 - **Test:** `test_validation_and_development_roles`.
 
 #### Scenario: Known-bad: a development line in a training set
@@ -94,4 +94,4 @@ The validation set (fixed lines from documents that never train) SHALL be the on
 
 #### Scenario: The owner reads development lines for soups
 - **WHEN** they are saved
-- **THEN** they become the soup selection set (Q10)
+- **THEN** they become the soup selection set (owner 2026-11-30, Q10)

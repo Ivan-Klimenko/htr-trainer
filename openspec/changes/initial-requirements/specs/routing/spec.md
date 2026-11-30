@@ -12,10 +12,10 @@ Every ledger key SHALL route to one of: a line, a document, a test line, a card-
 - **THEN** they are listed as unrouted with their prefix, not applied, and the desk check names the card
 
 ### Requirement: A card-level answer becomes a proposal, not a fact
-An answer to a card-level question (for example "Is this document Georgian?") SHALL be recorded as the owner's answer and SHALL change data only through a decision record (Q2).
+An answer to a card-level question (for example "Is this document Georgian?") SHALL be recorded as the owner's answer and SHALL change data only through a decision record (owner 2026-11-30, Q2).
 
 - **Source:** owner 2026-11-30 "German document should be excluded, …" [S21] (decided in chat after card answers).
-- **Mark:** **UNDECIDED Q2** (one rule with document-tags' "Who sets a document tag": recommended: a proposal, applied on the owner's tap).
+- **Mark:** **FIXED** (old: 233 card-level answers unrouted); a proposal, applied on the owner's tap, owner 2026-11-30, Q2.
 - **Test:** `test_card_answer_is_not_applied_without_decision`.
 
 #### Scenario: The owner answers "not Georgian" for a document on the script card

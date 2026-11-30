@@ -1,7 +1,7 @@
 ## 1. Approval
-- [ ] 1.1 The research session reviews this list
-- [ ] 1.2 The owner answers Q1–Q12 and approves the list (an approval record with their words)
-- [ ] 1.3 The answers are written into the requirements (UNDECIDED marks replaced, sources added)
+- [x] 1.1 The research session reviews this list
+- [x] 1.2 The owner answers Q1, Q2, Q4–Q18 and approves the list (`approval.md`, with their words)
+- [x] 1.3 The answers are written into the requirements (UNDECIDED marks replaced, sources added)
 
 ## 2. The thin chain (after approval; GOAL.md "one thin working chain first")
 - [ ] 2.1 The smallest version of each link, with its tests written first, until `ghtr rehearse` passes at level 1

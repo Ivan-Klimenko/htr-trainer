@@ -1,0 +1,31 @@
+# Approval of the requirements list
+
+- **Date:** 2026-11-30.
+- **What is approved:** this change (`initial-requirements`) as it stood at commit e97f7c1: 112 requirements in
+  20 mechanisms, and the owner questions Q1, Q2 (which covers the former Q3) and Q4–Q18, each put with its recommendation.
+- **How it was asked:** the research session put the list to the owner with the statement that agreeing with the
+  recommendations covers every question and approves the list.
+- **The owner's words (relayed by the research session):** "Yes, I agree with your recommendations"
+- **Effect:** every recommendation is the owner's decision. The requirements that were marked UNDECIDED now carry RIGHT or
+  FIXED with "owner 2026-11-30, Qn" as their source (the commit after e97f7c1 that adds this file). Package code may start,
+  tests first (tasks.md, section 2).
+
+| Q | decision |
+|---|---|
+| Q1 | Space rules a–e adopted; the "spaces on / off" switch ends. |
+| Q2 | Card-level answers and machine checks only propose (document tags included); the owner's tap decides. |
+| Q4 | A save followed within 2 minutes by the owner's own cut fix on the same card is a check of the new cut. |
+| Q5 | Weak-agreement lines out of training until a card measures them; kept in the catalogue, tagged. |
+| Q6 | Neighbour-masked pictures retired; the new project has none. |
+| Q7 | The old never-train list kept as a listed exclusion with its reason and count until released. |
+| Q8 | The teacher's lines outside the 10-line draw: not in read-outs; the soups' veto set; listed in the test record. |
+| Q9 | Cutter training not in the first version; the cutter is applied as a fixed model, recorded by version. |
+| Q10 | A development selection set of about 60 lines, read by the owner over time; until then "better than each of the top three", the teacher rows as a veto. |
+| Q11 | All eight practices confirmed: split by document; nothing removed without the owner's tap; actions through desk pages; the research-phase data policy; the bot changes only on the owner's word; fixed test versions; punctuation not scored; the sealed page test opened only on the owner's word. |
+| Q12 | No 160 px bridge reads; every model is read as it trained. |
+| Q13 | Arbiter labels unmasked, as a named setting, until a card measures it. |
+| Q14 | Writer cap of 300 machine-labelled lines kept until a card measures it; owner-typed lines never capped. |
+| Q15 | The same synthetic draw for every seed, as a named setting. |
+| Q16 | A fixed, named synthetic validation draw of 300, recorded with each training set. |
+| Q17 | Mtavruli and the five old letters fold to their ordinary forms in scoring. |
+| Q18 | The 26 Nov decision kept: line pictures on the private Drive as dated archives, never public. |

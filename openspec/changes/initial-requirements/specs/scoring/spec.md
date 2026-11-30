@@ -4,12 +4,12 @@
 `ghtr score` SHALL be the only scorer: one Georgian number per model and test, Latin and Cyrillic in their own buckets beside it, its rules a planted table.
 
 - **Source:** register `official_score_first` (owner 2026-11-17), `separate_script_scores` (owner 2026-11-22 "we need to have separate …" [S22]), `georgian_view_rules`; retired `pre_geo_view_scoring`.
-- **Mark:** **RIGHT**, with the space rules **UNDECIDED Q1**.
+- **Mark:** **RIGHT**; the space rules a–e **FIXED** (old: a switch, off by default), owner 2026-11-30, Q1.
 - **Test:** `test_scoring_table`.
 
 #### Scenario: The table's rules
 - **WHEN** a line is scored
-- **THEN** punctuation is not scored (Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; the fold of Mtavruli and old letters is Q17; spaces are Q1
+- **THEN** punctuation is not scored (owner 2026-11-30, Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; Mtavruli and the old letters fold (owner 2026-11-30, Q17); spaces follow rules a–e (owner 2026-11-30, Q1): a. trim and collapse whitespace; b. a missing or extra word break is one error; c. a space next to a digit or № is not scored; d. a space next to ⁇ is free; e. a space inside a foreign phrase is foreign
 
 #### Scenario: A line with a Latin "N" before a number
 - **WHEN** it is scored
@@ -94,10 +94,10 @@ The Georgian score SHALL be 1 − (edit errors summed over all headline lines) �
 - **THEN** it adds 20 errors
 
 ### Requirement: Mtavruli and the old letters fold
-Mtavruli capitals and the five old letters SHALL fold to their Mkhedruli forms before scoring, as Q17 decides.
+Mtavruli capitals and the five old letters SHALL fold to their Mkhedruli forms before scoring.
 
 - **Source:** register `georgian_view_rules` (the rule text includes the fold; the owner's recorded answers of 2026-11-29 approve the proposal, but the fold's own words are not found).
-- **Mark:** **UNDECIDED Q17** (recommended: fold, as every score since 2026-11-29 has).
+- **Mark:** **RIGHT** (as every score since 2026-11-29); owner 2026-11-30, Q17.
 - **Test:** `test_fold_rule`.
 
 #### Scenario: A reading in Mtavruli of a Mkhedruli label

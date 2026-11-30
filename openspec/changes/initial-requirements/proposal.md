@@ -5,7 +5,7 @@ GOAL.md point 3: every behaviour is written down first, as a requirement with a 
 carried over only when this list says it is right. This is that list. No package code is written before it is approved.
 
 ## What Changes
-The new project gets its full list of requirements: 112 requirements in 20 parts, each with its source, a mark (right / fixed / a question for you) and the test that will check it. Nothing is built before you approve it.
+The new project gets its full list of requirements: 112 requirements in 20 parts, each with its source, a mark (right / fixed / a question for you) and the test that will check it. Approved by the owner on 2026-11-30 (`approval.md`); every question below is answered.
 
 ## How to read it
 - One folder per mechanism under `specs/` (20 mechanisms, 112 requirements). Each requirement says:
@@ -16,7 +16,8 @@ The new project gets its full list of requirements: 112 requirements in 20 parts
   - **Mark**, one of:
     - **RIGHT**: the old project did this, and it is correct. It is carried over as behaviour, written anew.
     - **FIXED**: the old project did this wrongly or not at all. It says what changes.
-    - **UNDECIDED Qn**: a question for the owner (listed below), with the agent's recommendation.
+    - Questions for the owner (Qn, listed below) were answered on 2026-11-30; each such requirement now carries RIGHT or FIXED
+      with "owner 2026-11-30, Qn" as its source.
   - **Test**: the name of the test that will check it. The tests are written with the code, before it.
 - A scenario under a requirement is a case the test must cover. "Known-bad" means a fault that happened before; the test
   plants it and must fail.
@@ -45,11 +46,11 @@ The new project gets its full list of requirements: 112 requirements in 20 parts
 | 19 | desk | building the desk, its checks, verifying the live desk, the page, hints |
 | 20 | housekeeping | Drive backup, removals on the owner's word, the bot hand-over |
 
-## Questions for the owner (UNDECIDED)
-Each with the agent's recommendation. Nothing marked UNDECIDED is built until answered; until then the recommended answer
-is assumed only where a test needs a value, and that is said in the test's name.
+## Questions for the owner (answered 2026-11-30)
+Each was put with the agent's recommendation. The owner's answer to all of them: "Yes, I agree with your recommendations"
+(relayed by the research session), so every recommendation below is the owner's decision.
 
-| # | question | recommendation |
+| # | question | recommendation = decision |
 |---|---|---|
 | Q1 | Spaces in scoring (rules a–e): a missing or extra word break counts as 1 error; a space next to a digit or № is not scored; spacing around punctuation never costs. | Adopt a–e. They move known scores by 0.05 or less and end the "spaces on / off" switch. |
 | Q2 | Answers on card-level questions (script card, handwriting card, housekeeping) and document tags (script, language): do they change data by themselves, or only when you confirm? | They become proposals, shown to you as one tap ("Yes, tag document 12345 German"). A machine check may propose a tag too. Nothing changes data without your tap. |

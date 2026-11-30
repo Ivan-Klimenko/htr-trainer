@@ -45,7 +45,7 @@ A check SHALL compare a training line's text language with its document's script
 A document tag SHALL change only through a decision record; a machine check MAY propose a tag.
 
 - **Source:** owner decisions on 2026-11-27 and 2026-11-30 were all made by the owner.
-- **Mark:** **UNDECIDED Q2** (one rule with routing's "card-level answer": recommended: a machine check or a card answer proposes; only the owner's tap decides).
+- **Mark:** **FIXED** (old: tags changed by hand after chat); a machine check or a card answer proposes, only the owner's tap decides, owner 2026-11-30, Q2.
 - **Test:** `test_tag_needs_decision`.
 
 #### Scenario: A machine check finds a Latin-script document

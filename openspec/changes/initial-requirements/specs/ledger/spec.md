@@ -29,7 +29,7 @@ Each record SHALL carry the hash of the record before it; `ghtr ledger check` SH
 ### Requirement: Builds start from a fresh desk
 A build that uses owner work (catalogue, test version, training set, desk) SHALL start from a desk stamp (the desk's newest save time per collection) that the ledger fully holds, made at most 60 minutes before the build; it SHALL record the stamp and the ledger head.
 
-- **Source:** lessons B6; register `late_answers_next_build` (part of Q11 for its words).
+- **Source:** lessons B6; register `late_answers_next_build` (owner 2026-11-30, Q11).
 - **Mark:** **RIGHT**.
 - **Test:** `test_stale_desk_refused`.
 
@@ -40,7 +40,7 @@ A build that uses owner work (catalogue, test version, training set, desk) SHALL
 ### Requirement: Saves after a build go to the next build
 A save made after a build's stamp SHALL never change that build; the next build's record SHALL list how many saves it adds since the previous one.
 
-- **Source:** register `late_answers_next_build` (Q11).
+- **Source:** register `late_answers_next_build` (owner 2026-11-30, Q11).
 - **Mark:** **RIGHT**.
 - **Test:** `test_late_saves_listed_in_next_build`.
 

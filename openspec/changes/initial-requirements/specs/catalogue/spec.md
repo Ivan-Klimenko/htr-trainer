@@ -23,10 +23,10 @@ Each owner text SHALL be stored with the cut (outline) it was typed or checked o
 - **THEN** the old text is not used as the label of the new cut
 
 ### Requirement: The owner's own cut fix counts as a look
-When the owner fixes a cut and a text was saved on the same card before the fix (within the session window of Q4), the text SHALL count as checked on the new cut.
+When the owner fixes a cut and a text was saved on the same card before the fix (within 2 minutes, owner 2026-11-30, Q4), the text SHALL count as checked on the new cut.
 
 - **Source:** owner 2026-11-29 (a cut fix is a look at the text, relayed by the research session); lessons R23.
-- **Mark:** **UNDECIDED Q4** for the 2-minute window (recommended: keep).
+- **Mark:** **RIGHT**; the 2-minute window owner 2026-11-30, Q4.
 - **Test:** `test_own_cut_fix_confirms_text`.
 
 #### Scenario: Text saved, then the cut fixed 90 seconds later on the same card
@@ -36,7 +36,7 @@ When the owner fixes a cut and a text was saved on the same card before the fix 
 ### Requirement: Every line has one role and every test line a state with a reason
 Each line SHALL have one role, set by rules, never by hand, and SHALL never both train and test; each test or test-candidate line SHALL carry a state with a one-sentence reason, and a line with no explainable state SHALL stop the build.
 
-- **Source:** register `one_role_per_line`, `split_by_document` (Q11); owner 2026-11-29 "we silently remove the data …" [S3]; lessons R23.
+- **Source:** register `one_role_per_line`, `split_by_document` (owner 2026-11-30, Q11); owner 2026-11-29 "we silently remove the data …" [S3]; lessons R23.
 - **Mark:** **RIGHT**.
 - **Test:** `test_one_role`, `test_every_test_line_has_reason`.
 

@@ -60,10 +60,10 @@ A new labelling method SHALL be adopted only with every side change it brings li
 - **THEN** it is refused
 
 ### Requirement: Weak-agreement lines
-Lines whose readers agree only weakly SHALL be handled as Q5 decides.
+Lines whose readers agree only weakly SHALL stay out of training until a card measures them; they SHALL stay in the catalogue, tagged.
 
 - **Source:** the open item "lines near the agreement threshold".
-- **Mark:** **UNDECIDED Q5** (recommended: out of training until measured; kept and tagged).
+- **Mark:** **FIXED** (old: an open item); owner 2026-11-30, Q5.
 - **Test:** `test_weak_agreement_rule`.
 
 #### Scenario: A line just under the agreement threshold
@@ -74,7 +74,7 @@ Lines whose readers agree only weakly SHALL be handled as Q5 decides.
 Whether the doubtful parts of arbiter labels are masked SHALL be a named card field (`arbiter_masks`), today unmasked (as in Package 2; Package 1 masked them on 21,672 rows).
 
 - **Source:** lessons R26 (the change came unstated with the arbiter labels).
-- **Mark:** **UNDECIDED Q13** (recommended: unmasked stays the value until a card measures it).
+- **Mark:** **FIXED** (old: the value changed between packages unstated); unmasked until a card measures it, owner 2026-11-30, Q13.
 - **Test:** `test_arbiter_masks_field`.
 
 #### Scenario: A card without the field

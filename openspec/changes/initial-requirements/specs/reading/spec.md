@@ -23,7 +23,7 @@ The reader SHALL give each model its pictures as its training did (same picture 
 The new project SHALL not read taller-trained models squeezed to 160 px; old numbers made that way go to the differences list.
 
 - **Source:** owner 2026-11-29 "we should not transfer all …" [S20] (relayed).
-- **Mark:** **UNDECIDED Q12** (recommended: no bridge reads).
+- **Mark:** **FIXED** (old: taller-trained models were also read squeezed to 160 px for old tables); owner 2026-11-30, Q12.
 - **Test:** `test_no_fixed_160_mode`.
 
 #### Scenario: A request for a 160 px read
@@ -44,7 +44,7 @@ Every read file SHALL record the model, its own view, the picture kind, the read
 ### Requirement: No picture kind by default
 A read SHALL be told the picture kind or take it from the model's training; there SHALL be no default, and masked neighbour pictures do not exist in the new project.
 
-- **Source:** lessons R15 (third time a read used a retired picture kind by default); retired `masked_neighbours` (Q6).
+- **Source:** lessons R15 (third time a read used a retired picture kind by default); retired `masked_neighbours` (owner 2026-11-30, Q6).
 - **Mark:** **FIXED**.
 - **Test:** `test_no_picture_kind_default`.
 
@@ -55,7 +55,7 @@ A read SHALL be told the picture kind or take it from the model's training; ther
 ### Requirement: The reading rule handed to the bot
 The package SHALL export the reading rule (model, picture kind, letter size, prompt) as a file for the bot's own project; what the bot runs changes only on the owner's word.
 
-- **Source:** GOAL.md "The bot stays its own project"; register `bot_changes_need_owner` (Q11).
+- **Source:** GOAL.md "The bot stays its own project"; register `bot_changes_need_owner` (owner 2026-11-30, Q11).
 - **Mark:** **RIGHT**.
 - **Test:** `test_bot_rule_export`.
 

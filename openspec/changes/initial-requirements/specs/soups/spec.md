@@ -26,7 +26,7 @@ The candidates of a soup round SHALL be written in the card before any of them i
 A soup SHALL be called better only if its paired document interval against each of the three best models excludes 0. A selection set no candidate trained on MAY veto a candidate, but SHALL never choose one while its interval is wider than the differences it would decide.
 
 - **Source:** the rule of 2026-11-30 (the teacher veto set gives ±2 points).
-- **Mark:** **RIGHT**, with the selection set **UNDECIDED Q10**.
+- **Mark:** **RIGHT**; the selection set **FIXED** (owner-read development lines), owner 2026-11-30, Q10.
 - **Test:** `test_soup_call_rule`.
 
 #### Scenario: A candidate ahead by 0.2 with an interval crossing 0

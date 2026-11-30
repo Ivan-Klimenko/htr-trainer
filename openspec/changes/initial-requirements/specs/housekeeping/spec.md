@@ -18,7 +18,7 @@
 ### Requirement: Nothing is removed without a list and the owner's yes
 A removal SHALL follow: a list with sizes and losses, the owner's yes, a record of every path, a recheck of each item, a rename into a folder for deletion (never a direct delete), and a verification; data moves SHALL wait for running jobs.
 
-- **Source:** register `removals_on_the_owners_word` (Q11); old spec "List, yes, record, remove, verify"; the 2026-11-30 move of 453 old scripts.
+- **Source:** register `removals_on_the_owners_word` (owner 2026-11-30, Q11); old spec "List, yes, record, remove, verify"; the 2026-11-30 move of 453 old scripts.
 - **Mark:** **RIGHT**.
 - **Test:** `test_removal_protocol`.
 
@@ -52,7 +52,7 @@ Every fault in the lessons file SHALL be either a planted-fault test that fails 
 The private Drive SHALL hold only what the owner listed (records, models, label data, the archives approved 2026-11-26); nothing SHALL be public; third-party sets and the bot's photos stay off Drive; personal details never go into outside requests.
 
 - **Source:** register `drive_backup`, `drive_archives_and_removal_folder`, `research_data_policy`; owner 2026-11-17 / 11-26.
-- **Mark:** **RIGHT**; line pictures **UNDECIDED Q18**.
+- **Mark:** **RIGHT**; line pictures owner 2026-11-30, Q18.
 - **Test:** `test_backup_plan_lists_only_allowed`.
 
 #### Scenario: Known-bad: a backup plan listing a third-party dataset
@@ -61,4 +61,4 @@ The private Drive SHALL hold only what the owner listed (records, models, label 
 
 #### Scenario: Line pictures cut from library pages
 - **WHEN** a backup plan lists them
-- **THEN** it follows Q18: until answered, the 26 Nov decision stands (dated archives on the private Drive only, never public)
+- **THEN** they go only as dated archives on the private Drive, never public (the 26 Nov decision, kept: owner 2026-11-30, Q18)
