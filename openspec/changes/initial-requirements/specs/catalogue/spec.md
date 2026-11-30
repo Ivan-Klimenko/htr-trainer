@@ -52,6 +52,10 @@ Each line SHALL have one role, set by rules, never by hand, and SHALL never both
 - **Mark:** **RIGHT**.
 - **Test:** `test_one_role`, `test_every_test_line_has_reason`.
 
+#### Scenario: An old letter in a modern-set line
+- **WHEN** a test line's owner text holds ჱ, ჲ, ჳ, ჴ or ჵ
+- **THEN** its state is "needs a check" with the reason "old letter … in a modern-set line", for the owner's tap; a training line with one is left out with that reason; nothing is folded or dropped silently
+
 #### Scenario: Flags in order
 - **WHEN** a test line carries several flags
 - **THEN** the owner's exclusion wins over everything, then "no text", then "old style" (the vocabulary's order)

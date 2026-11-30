@@ -9,7 +9,7 @@
 
 #### Scenario: The table's rules
 - **WHEN** a line is scored
-- **THEN** punctuation is not scored (owner 2026-11-30, Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; Mtavruli and the old letters fold (owner 2026-11-30, Q17); spaces follow rules a–e (owner 2026-11-30, Q1): a. trim and collapse whitespace; b. a missing or extra word break is one error; c. a space next to a digit or № is not scored; d. a space next to ⁇ is free; e. a space inside a foreign phrase is foreign
+- **THEN** punctuation is not scored (owner 2026-11-30, Q11); digits and symbols count; "№", "N", "No" before a number are one sign; ჶ counts as ფ, ჷ and ჸ stay; Mtavruli folds (owner 2026-11-30, Q17) and the old letters are themselves; spaces follow rules a–e (owner 2026-11-30, Q1): a. trim and collapse whitespace; b. a missing or extra word break is one error; c. a space next to a digit or № is not scored; d. a space next to ⁇ is free; e. a space inside a foreign phrase is foreign
 
 #### Scenario: A line with a Latin "N" before a number
 - **WHEN** it is scored
@@ -98,15 +98,15 @@ The Georgian score SHALL be 1 − (edit errors summed over all headline lines) �
 - **THEN** it adds 20 errors
 
 ### Requirement: Mtavruli and the old letters fold
-Mtavruli capitals and the five old letters SHALL fold to their Mkhedruli forms before scoring.
+Mtavruli capitals SHALL fold to their Mkhedruli forms before scoring; the five old letters SHALL be scored as themselves.
 
 - **Source:** register `georgian_view_rules` (the rule text includes the fold; the owner's recorded answers of 2026-11-29 approve the proposal, but the fold's own words are not found).
-- **Mark:** **RIGHT** (as every score since 2026-11-29); owner 2026-11-30, Q17.
+- **Mark:** **RIGHT** for Mtavruli (owner 2026-11-30, Q17); **FIXED** for the old letters (owner 2026-11-30, in DECISIONS.md).
 - **Test:** `test_fold_rule`.
 
-#### Scenario: The fold's table (to be confirmed by the owner)
-- **WHEN** the five old letters fold
-- **THEN** ჳ→ვ, ჲ→ი, ჱ→ე, ჵ→ო, ჴ→ხ (from the project's evaluation notes, as data), and every read-out says how many reference characters each fold rule touched on the test
+#### Scenario: The old letters
+- **WHEN** a reference or a reading holds ჱ, ჲ, ჳ, ჴ or ჵ
+- **THEN** it is scored as itself (no fold); a line whose owner text holds one is shown for the owner's check, and every read-out says how many reference characters the Mtavruli fold touched
 
 #### Scenario: Doubt absorbs readings, visibly
 - **WHEN** a ⁇ in the reference matches a long stretch of a reading

@@ -429,3 +429,14 @@ def test_known_bad_manifest_changed_since_the_build(sample_setup, ledger_home):
     rows.write_text(rows.read_text(encoding="utf-8") + "\n", encoding="utf-8")       # the rows read the same
     with pytest.raises(trainset.TrainSetError, match=r"rows\.jsonl differs from the plan"):
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_old_letter_in_a_training_line_is_left_out_with_its_reason(sample_setup, ledger_home):
+    """training-set: Main model is Georgian only; languages are their own recipe"""
+    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "შჳლი", "cut": cut_id(layout_box("l01"))},
+           "old")
+    ts = _built(sample_setup, ledger_home, write=False)
+    assert "docA/p1/l01" not in [r["label"] for r in ts.rows]
+    assert ts.plan["exclusions"]["old letter ჳ in a modern-set line (for the owner's check)"] == 1

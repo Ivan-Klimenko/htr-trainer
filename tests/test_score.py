@@ -5,8 +5,9 @@ with every verdict; The number itself; Mtavruli and the old letters fold; The bo
 `scoring.line_errors(reference, reading)` -> {bucket: (errors, characters)} for the buckets Georgian, Latin, Cyrillic,
 after the Georgian view of both texts: NFC; punctuation (Unicode P*) removed, ⁇ kept (it is doubt, not punctuation);
 digits and everything in S* (№, +, =, currency signs) scored as Georgian-document content; "№", "N", "No" before a
-number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli and the five old letters fold (ჳ→ვ, ჲ→ი, ჱ→ე,
-ჵ→ო, ჴ→ხ: the project's evaluation notes, to be confirmed by the owner); spaces by rules a–e (a: trimmed and collapsed; b: a missing or extra word break is one error; c: a space
+number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli folds to Mkhedruli (Q17);
+the five old letters ჱ ჲ ჳ ჴ ჵ are scored as themselves (owner 2026-11-30: no fold); spaces by rules a–e (a: trimmed
+and collapsed; b: a missing or extra word break is one error; c: a space
 next to a digit or № costs nothing and is not counted; d: a space next to ⁇ likewise; e: a space between two letters of
 one foreign phrase belongs to that foreign bucket). A ⁇ in the reference matches any reading there at no cost and is
 not counted. Errors are character edits (substitution, deletion, insertion); a deleted or substituted reference
@@ -35,7 +36,7 @@ TABLE = [
     ("ჶერი", "ფერი", (0, 4), (0, 0), (0, 0), "ჶ is ფ"),
     ("ჷ", "ე", (1, 1), (0, 0), (0, 0), "ჷ stays itself"),
     ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", (0, 9), (0, 0), (0, 0), "Mtavruli folds (Q17)"),
-    ("ჴელი", "ხელი", (0, 4), (0, 0), (0, 0), "an old letter folds (Q17)"),
+    ("ჴელი", "ხელი", (1, 4), (0, 0), (0, 0), "an old letter is scored as itself (owner 2026-11-30)"),
     ("  ორი   სამი ", "ორი სამი", (0, 8), (0, 0), (0, 0), "a: trimmed and collapsed"),
     ("ორისამი", "ორი სამი", (1, 7), (0, 0), (0, 0), "a does not apply: an extra break inside a word"),
     ("ორი სამი", "ორისამი", (1, 8), (0, 0), (0, 0), "b: a missing word break is one error"),
@@ -55,7 +56,9 @@ TABLE = [
 ]
 
 
-@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", TABLE, ids=[r[5] for r in TABLE])
+@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", [
+    pytest.param(*row, marks=pytest.mark.xfail(strict=True, reason="not built yet")) if "old letter" in row[5] else row
+    for row in TABLE], ids=[r[5] for r in TABLE])
 def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
@@ -64,11 +67,12 @@ def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
     assert (got["Georgian"], got["Latin"], got["Cyrillic"]) == (georgian, latin, cyrillic), why
 
 
+@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_fold_rule():
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring
 
-    assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ვ ი ე ო ხ"
+    assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ჳ ჲ ჱ ჵ ჴ"
 
 
 def test_known_numbers_are_the_table(sample_setup):
@@ -308,12 +312,13 @@ def test_doubt_absorption_is_counted():
     assert scoring.line_errors("ა ⁇ ბ ⁇ გ", "ა xy ბ z გ")["absorbed"] == (3, 2)
 
 
+@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_readout_shows_fold_and_absorption(two_reads):
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring
 
     text = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")["text"]
-    assert "fold on test_v1: Mtavruli 0, ჳ→ვ 0, ჲ→ი 0, ჱ→ე 0, ჵ→ო 0, ჴ→ხ 0 reference characters" in text
+    assert "fold on test_v1: Mtavruli 0 reference characters" in text
     assert "A: ⁇ absorbed 0 read characters, longest 0" in text
 
 

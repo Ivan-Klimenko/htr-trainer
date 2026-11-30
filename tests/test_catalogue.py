@@ -422,3 +422,13 @@ def test_owner_exclusion_wins_over_every_flag(sample_setup, home):
     _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", flag="old style")
     _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:21:00Z", flag="exclude")
     assert _line(_build(sample_setup, home), "docT", "p1", "l01")["state"] == "excluded"
+
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_old_letter_in_a_modern_test_line_needs_a_check(sample_setup, home):
+    """catalogue: Every line has one role and every test line a state with a reason"""
+    _add_save(sample_setup, home, "answers", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", text="ჴელი",
+              cut=cut_id(layout_box("l01")))
+    t = _line(_build(sample_setup, home), "docT", "p1", "l01")
+    assert (t["state"], t["reason"]) == ("needs a check", "old letter ჴ in a modern-set line.")
