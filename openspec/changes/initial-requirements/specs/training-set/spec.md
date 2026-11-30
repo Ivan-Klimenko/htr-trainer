@@ -26,6 +26,10 @@ A training set SHALL contain no line of a document that has a test, test-candida
 - **Mark:** **RIGHT**.
 - **Test:** `test_no_test_document_trains`.
 
+#### Scenario: The page-look check is a first screen
+- **WHEN** a training page looks like a kept-out page (a difference hash within a named number of bits)
+- **THEN** it is a first screen: before it may refuse a real build, its false-alarm and miss rates are measured on real pages and a second look (a larger hash or the line crops) confirms a hit; the catalogue's exact-copy check stays the hard stop
+
 #### Scenario: Known-bad: a page of a test document stored under another name
 - **WHEN** the check runs
 - **THEN** it fails and names both names

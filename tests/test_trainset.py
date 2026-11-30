@@ -72,21 +72,22 @@ def _split_row(sample_setup, doc, role, decision="D0001"):
 
 # --- The plan is what the trainer reads -----------------------------------------------------------------------------
 
+@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_trainer_reads_the_plan(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from collections import Counter
 
-    from ghtr.loader import read_pass, read_rows
+    from ghtr.loader import open_picture, read_manifest, read_pass
 
     ts = _built(sample_setup, ledger_home)
-    rows = read_rows(_folder(sample_setup), "train")
+    rows = read_manifest(_folder(sample_setup), "train")
     assert len(rows) == ts.plan["rows"]["real"] == 5
     assert sorted(r["label"] for r in rows) == TRAINING
     one_pass = list(read_pass(_folder(sample_setup)))
     assert len(one_pass) == ts.plan["rows"]["samples"] == 30
     repeats = Counter(Counter(r["id"] for r in one_pass).values())
     assert {str(k): v for k, v in repeats.items()} == ts.plan["rows"]["repeats"] == {"6": 5}
-    assert all(r["image"].size[0] > 0 for r in one_pass)
+    assert all(open_picture(_folder(sample_setup), r).size[0] > 0 for r in rows)
 
 
 def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
@@ -179,13 +180,14 @@ def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
         _built(sample_setup, ledger_home)
 
 
+@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_development_and_validation_never_train(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
-    from ghtr.loader import read_rows
+    from ghtr.loader import read_manifest
 
     _split_row(sample_setup, "docB", "validation")
     ts = _built(sample_setup, ledger_home)
-    assert [r["label"] for r in read_rows(_folder(sample_setup), "validation")] == ["docB/p1/l01"]
+    assert [r["label"] for r in read_manifest(_folder(sample_setup), "validation")] == ["docB/p1/l01"]
     assert ts.plan["validation"] == {"rows": 1, "documents": ["docB"]}
     assert not any(r["doc"] == "docB" for r in ts.rows)
 
@@ -359,3 +361,61 @@ def test_cli_trainset_build_and_check(sample_setup, capsys):
     assert "plan, loader, pictures, canaries and documents agree" in capsys.readouterr().out
     plan = json.loads((_folder(sample_setup) / "plan.json").read_text(encoding="utf-8"))
     assert plan["rows"]["real"] == 5
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_counting_a_pass_opens_no_picture(sample_setup, ledger_home, monkeypatch):
+    """training-set: The plan is what the trainer reads"""
+    import builtins
+    import io
+
+    from ghtr.loader import read_pass
+
+    _built(sample_setup, ledger_home)
+    opened = []
+    real_open = io.open
+
+    def spy(f, *a, **k):
+        opened.append(str(f))
+        return real_open(f, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", spy)
+    monkeypatch.setattr(io, "open", spy)
+    assert sum(1 for _ in read_pass(_folder(sample_setup))) == 30
+    monkeypatch.undo()
+    assert [f for f in opened if f.endswith(".png")] == []
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_known_bad_validation_picture_replaced(sample_setup, ledger_home):
+    """test-sets: Validation and development sets"""
+    from ghtr import trainset
+    from ghtr.loader import read_manifest
+
+    _split_row(sample_setup, "docB", "validation")
+    _built(sample_setup, ledger_home)
+    [row] = read_manifest(_folder(sample_setup), "validation")
+    picture = _folder(sample_setup) / row["picture"]
+    picture.chmod(0o644)
+    picture.write_bytes(picture.read_bytes() + b"x")
+    with pytest.raises(trainset.TrainSetError, match="docB/p1/l01: the picture differs from its row"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_known_bad_validation_row_of_a_test_document(sample_setup, ledger_home):
+    """test-sets: Validation and development sets"""
+    from ghtr import trainset
+
+    _split_row(sample_setup, "docB", "validation")
+    _built(sample_setup, ledger_home)
+    split = sample_setup["records_root"] / "split.toml"
+    split.write_text(split.read_text(encoding="utf-8").replace('role = "validation"', 'role = "test"'), encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match="docB/p1/l01: a test line in the validation rows"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+def test_no_training_row_from_a_validation_document(sample_setup, ledger_home):
+    """test-sets: Validation and development sets"""
+    _split_row(sample_setup, "docB", "validation")
+    assert not any(r["doc"] == "docB" for r in _built(sample_setup, ledger_home).rows)     # covered by roles
