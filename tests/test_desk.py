@@ -363,3 +363,111 @@ def test_render_fails_without_the_browser(made, monkeypatch):
     desk.write(folder, built)
     with pytest.raises(desk.DeskError, match="the headless browser is missing"):
         desk.render(folder)
+
+
+# --- The owner's own words on the old desk (htr-e8) -----------------------------------------------------------------------
+
+def _rebuild_catalogue(made):
+    from ghtr import catalogue
+
+    made["catalogue"] = catalogue.build(made["cfg"], made["ledger"], stamp_for(made["ledger"], made["tmp"],
+                                                                               NOW - timedelta(minutes=10)), NOW)
+
+
+def _answer(made, key, text, line, name, at="2026-01-08T09:40:00Z"):
+    add_saves(made["sample"]["data_root"], made["ledger"], "answers", [(key, at, {"text": text,
+                                                                                    "cut": cut_id(layout_box(line))})],
+              name)
+
+
+@NOT_BUILT
+def test_sections_for_the_sets_kept_apart(made, monkeypatch):
+    """desk: Every test line says where it stands"""
+    from ghtr import script
+
+    add_saves(made["sample"]["data_root"], made["ledger"], "flags", [("testread/docT/p1/l01", "2026-01-08T09:30:00Z",
+                                                                     {"flag": "old style"})], "old")
+    _answer(made, "read/docA/p1/l01", "Привет, мой друг", "l01", "ru")
+    _answer(made, "read/docA/p1/l02", "Hello my friend", "l02", "en")
+    _answer(made, "read/docA/p1/l04", "ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "l04", "nusk")
+    _answer(made, "read/docB/p1/l01", "Ωμέγα", "l01", "gr")
+    _answer(made, "read/docA/p1/l05", "Բարեւ", "l05", "hy", at="2026-01-08T09:41:00Z")
+    monkeypatch.setitem(script.SCOPE, "groups", script.SCOPE["groups"] + ["Armenian"])
+    monkeypatch.setitem(script.SCOPE["ranges"], "Armenian", [(0x0531, 0x0587)])
+    _rebuild_catalogue(made)
+    built = _build(made)
+    where = {}
+    for card in built.cards.values():
+        if card.get("line"):
+            where.setdefault(card["line"], set()).add((card["section"], card["group"]))
+    kept = "Other scripts (kept, not scored)"
+    assert where["docT/p1/l01"] == {("Old-style (kept, not scored)", "docT")}
+    assert where["docA/p1/l01"] == {(kept, "Cyrillic")} and where["docA/p1/l02"] == {(kept, "Latin")}
+    assert where["docA/p1/l04"] == {(kept, "old Georgian")} and where["docB/p1/l01"] == {(kept, "other")}
+    assert where["docA/p1/l05"] == {(kept, "Armenian")}                  # a new group: no code, one table change
+
+
+@NOT_BUILT
+def test_never_saved_is_not_yet_read_and_saved_shows_its_tick(made):
+    """desk: Every test line says where it stands"""
+    from ghtr import catalogue, testset
+
+    home = sync_exports(made["sample"]["data_root"], made["tmp"] / "ledger2", EXPORTS[:2] + EXPORTS[3:])
+    made["ledger"] = home
+    made["catalogue"] = catalogue.build(made["cfg"], home, stamp_for(home, made["tmp"], NOW - timedelta(minutes=10)),
+                                        NOW)
+    testset.register(made["tests_home"], testset.build(made["cfg"], made["catalogue"], NOW, made["tests_home"]))
+    built = _build(made)
+    unread = _card_of(built, "docT/p1/l01", "testread")
+    assert (unread["desk_state"], unread["mark"], unread["saved"]) == ("not yet read", None, None)
+    assert built.counts["needs your action"] == 0 and built.counts["not yet read"] >= 1
+    saved = _card_of(built, "docA/p1/l01", "read")
+    assert saved["saved"] == "✓" and saved["answer"]["text"] == "გამარჯობა, ჩემო მეგობარო"
+
+
+@NOT_BUILT
+def test_held_out_lines_visible_where_they_are_held_out(made):
+    """desk: Every test line says where it stands"""
+    from ghtr import catalogue, testset
+
+    home = sync_exports(made["sample"]["data_root"], made["tmp"] / "ledger2", EXPORTS[:2] + EXPORTS[3:])
+    made["ledger"] = home
+    made["catalogue"] = catalogue.build(made["cfg"], home, stamp_for(home, made["tmp"], NOW - timedelta(minutes=10)),
+                                        NOW)
+    v = testset.build(made["cfg"], made["catalogue"], NOW, made["tests_home"])
+    testset.register(made["tests_home"], v)
+    built = _build(made)
+    card = _card_of(built, "docT/p1/l01", "testread")
+    [left] = v.record["left_out"]
+    assert card["held_out"] == f"{left['state']}: {left['reason']}"
+    assert built.held_out == {"lines": {left["state"]: 1}, "of": "of the 1 test-document lines", "version": v.name}
+
+
+@NOT_BUILT
+def test_known_bad_held_out_counts_that_differ(made, monkeypatch):
+    """desk: Every test line says where it stands"""
+    from ghtr import desk
+
+    monkeypatch.setattr(desk, "held_out_of", lambda card, left: None)     # a build that forgot to mark one
+    from ghtr import catalogue, testset
+
+    home = sync_exports(made["sample"]["data_root"], made["tmp"] / "ledger2", EXPORTS[:2] + EXPORTS[3:])
+    made["ledger"] = home
+    made["catalogue"] = catalogue.build(made["cfg"], home, stamp_for(home, made["tmp"], NOW - timedelta(minutes=10)),
+                                        NOW)
+    testset.register(made["tests_home"], testset.build(made["cfg"], made["catalogue"], NOW, made["tests_home"]))
+    with pytest.raises(desk.DeskError, match=r"held-out lines differ from test_v2's record"):
+        _build(made)
+
+
+@NOT_BUILT
+def test_saved_answer_survives_a_rebuild(made):
+    """desk: Every owner write is logged before it is current"""
+    first = _build(made)
+    _answer(made, "read/docA/p1/l04", "ერთი, ორი", "l04", "l04")
+    _rebuild_catalogue(made)
+    second = _build(made, previous=first.record)
+    card = _card_of(second, "docA/p1/l04", "read")
+    assert card["answer"]["text"] == "ერთი, ორი" and card["saved"] == "✓" and card["prefill"] is None
+    assert all(row["out"] == 0 for row in second.record["sections"].values())
+    assert "answers" not in json.dumps(second.record.get("writes", {}))  # the build writes no answer

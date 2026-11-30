@@ -33,6 +33,18 @@ A test line SHALL show its state and reason on its card, with a "!" only when a 
 - **Mark:** **RIGHT**.
 - **Test:** `test_line_state_shown`.
 
+#### Scenario: Sections for the sets kept apart
+- **WHEN** the desk is built
+- **THEN** old-style lines are in "Old-style (kept, not scored)" and every out-of-scope group's lines in "Other scripts (kept, not scored)" under the group's name, from the scope table with no code per group
+
+#### Scenario: Never saved, or saved
+- **WHEN** a line was never saved
+- **THEN** it is "not yet read" with no "!", counted only there; a saved line shows its ✓ and its saved text, never a prefill
+
+#### Scenario: Held-out lines
+- **WHEN** a line is out of the current test
+- **THEN** its card shows the reason in the version record's words, and the top of the desk counts them by reason with their population, equal to the record's
+
 #### Scenario: An old-style test line
 - **WHEN** the desk is built
 - **THEN** it shows "kept apart, not scored; nothing needed" and no "!"
