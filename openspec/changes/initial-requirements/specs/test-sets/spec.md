@@ -20,7 +20,22 @@ A version SHALL hold the headline (modern-style Georgian lines, with the fixed 1
 
 #### Scenario: Known-bad: an old-style line with text saved on an earlier cut
 - **WHEN** the test is built
-- **THEN** it is in the old-style set with the text and picture of the current version, and nothing asks the owner to check it
+- **THEN** it is in the old-style set with the text and the picture of the cut it was typed on, and nothing asks the owner to check it
+
+#### Scenario: The tag decides, never the letters alone
+- **WHEN** a version is built
+- **THEN** a digit-only line of a Georgian document is in the headline; a line of only Cyrillic or Latin letters, or mixing Georgian with a foreign phrase (marked mixed, as one unit), is foreign; every line of a document tagged as another script by a decision is foreign
+
+### Requirement: The fixed teacher draw is a records file
+The headline's ten teacher lines SHALL be a records file naming them and the decision that fixed them; a vanished draw line SHALL be listed, never replaced.
+
+- **Source:** owner 2026-11-30 "Let's keep 10 teachers rows in our test"; research review; added after approval.
+- **Mark:** **FIXED** (old: the draw lived in a program).
+- **Test:** `test_known_bad_draw_file_disagrees_with_its_decision`, `test_known_bad_draw_line_that_no_longer_exists`.
+
+#### Scenario: Known-bad: teacher lines and no draw
+- **WHEN** a version is built
+- **THEN** it refuses until a draw is made by a decision (at import, the existing draw is imported as that file)
 
 ### Requirement: No line leaves a test silently
 A build SHALL list every candidate line left out, with its reason. It SHALL refuse while any line has no reason, and refuse when the headline shrinks against the previous version without a visible reason for every dropped line. A held-out line SHALL say so on its desk card.

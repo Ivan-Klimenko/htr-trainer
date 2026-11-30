@@ -85,6 +85,10 @@ A sync SHALL hold a lock on the ledger; a second sync that finds it SHALL be ref
 - **WHEN** an old record is imported
 - **THEN** its key is translated by routing's table of old key families, and the old key is kept in the record
 
+#### Scenario: Owner state that is not a save
+- **WHEN** the ledger is imported
+- **THEN** the existing teacher draw and the first split are imported as their records files, each shown to the owner to confirm
+
 #### Scenario: Known-bad: one old record missing from the new chain
 - **WHEN** the completeness proof runs
 - **THEN** it fails and names the record

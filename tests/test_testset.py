@@ -128,12 +128,18 @@ def test_old_style_line_is_kept_apart(sample_setup, ledger_home, tests_home):
 @NOT_BUILT
 def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
+    from ghtr.cuts import crop
+
     _plant(sample_setup, ledger_home, "flags", {"flag": "old style"}, "old")
     _plant(sample_setup, ledger_home, "cuts", {"box": [20, 24, 620, 74]}, "recut", key=f"cutfix/{DOCT}",
            at="2026-01-07T09:25:00Z")
-    v = _version(sample_setup, ledger_home, tests_home, register=False)
+    v = _version(sample_setup, ledger_home, tests_home)
     [row] = _rows(v, "old-style")
-    assert (row["text"], row["cut"]) == ("საცდელი სტრიქონი", cut_id([20, 24, 620, 74]))
+    typed_on = layout_box("l01")                                       # the text's cut, not the current one
+    assert (row["text"], row["cut"]) == ("საცდელი სტრიქონი", cut_id(typed_on))
+    assert row["note"] == "text and picture of the cut the owner checked"
+    page = (sample_setup["data_root"] / "pages" / "docT" / "p1.png").read_bytes()
+    assert (tests_home / v.name / row["picture"]).read_bytes() == crop(page, typed_on)
     assert v.record["left_out"] == []                                  # nothing asks the owner to check it
 
 
@@ -254,17 +260,100 @@ def _plant_teacher_document(sample_setup, ledger_home, n=12):
          {"text": f"მასწავლებლის სტრიქონი {i}", "cut": cut_id(b)}) for i, b in enumerate(boxes, 1)], "teacher")
 
 
+def _make_draw(sample_setup, ledger_home):
+    from ghtr import testset
+
+    return testset.make_teacher_draw(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), "D0003",
+                                     "made-up words for the sample: draw the teacher's ten lines")
+
+
 @NOT_BUILT
 def test_teacher_block_rule(sample_setup, ledger_home, tests_home):
     """test-sets: The teacher block outside the draw"""
     _plant_teacher_document(sample_setup, ledger_home)
+    draw = _make_draw(sample_setup, ledger_home)
+    records = sample_setup["records_root"]
+    assert json.loads((records / "teacher_draw.json").read_text(encoding="utf-8")) == {"decision": "D0003",
+                                                                                         "lines": draw}
+    assert json.loads((records / "decisions" / "D0003.json").read_text(encoding="utf-8"))["lines"] == draw
     v1 = _version(sample_setup, ledger_home, tests_home)
-    assert len(v1.record["teacher_draw"]) == 10
+    assert v1.record["teacher_draw"] == draw and len(draw) == 10
     assert len(_rows(v1, "headline")) == 11                            # docT's line and the 10 drawn
     block = [x for x in v1.record["left_out"] if x["state"] == "teacher block"]
     assert len(block) == 2 and all(x["reason"].endswith(".") for x in block)
-    v2 = _version(sample_setup, ledger_home, tests_home)
-    assert v2.record["teacher_draw"] == v1.record["teacher_draw"]      # the draw is fixed
+    assert _version(sample_setup, ledger_home, tests_home).record["teacher_draw"] == draw
+
+
+@NOT_BUILT
+def test_known_bad_teacher_lines_without_a_draw(sample_setup, ledger_home, tests_home):
+    """test-sets: The fixed teacher draw is a records file"""
+    from ghtr import testset
+
+    _plant_teacher_document(sample_setup, ledger_home)
+    with pytest.raises(testset.TestSetError, match="no teacher draw"):
+        _version(sample_setup, ledger_home, tests_home)
+
+
+@NOT_BUILT
+def test_known_bad_draw_file_disagrees_with_its_decision(sample_setup, ledger_home, tests_home):
+    """test-sets: The fixed teacher draw is a records file"""
+    from ghtr import testset
+
+    _plant_teacher_document(sample_setup, ledger_home)
+    draw = _make_draw(sample_setup, ledger_home)
+    path = sample_setup["records_root"] / "teacher_draw.json"
+    others = [line_id for line_id in _catalogue(sample_setup, ledger_home).lines if line_id not in draw
+              and "docR" in _catalogue(sample_setup, ledger_home).lines[line_id]["doc"]]
+    path.write_text(json.dumps({"decision": "D0003", "lines": draw[:9] + others[:1]}), encoding="utf-8")
+    with pytest.raises(testset.TestSetError, match="the teacher draw file disagrees with its decision D0003"):
+        _version(sample_setup, ledger_home, tests_home)
+
+
+@NOT_BUILT
+def test_known_bad_draw_line_that_no_longer_exists(sample_setup, ledger_home, tests_home):
+    """test-sets: The fixed teacher draw is a records file"""
+    _plant_teacher_document(sample_setup, ledger_home)
+    draw = _make_draw(sample_setup, ledger_home)
+    layout = sample_setup["data_root"] / "layout" / "docR" / "p1.json"
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    gone = [name for name, box in data["lines"].items() if draw[0].endswith(cut_id(box))][0]
+    del data["lines"][gone]
+    layout.write_text(json.dumps(data), encoding="utf-8")
+    v = _version(sample_setup, ledger_home, tests_home)
+    assert v.record["teacher_draw_missing"] == [{"id": draw[0], "reason": "the line is no longer in the catalogue"}]
+    assert len(_rows(v, "headline")) == 10                             # docT's line and 9 drawn, none replaced
+
+
+# --- The tag decides, never the letters alone -----------------------------------------------------------------------
+
+@NOT_BUILT
+@pytest.mark.parametrize("text, set_name, script", [
+    ("1892 - 1893", "headline", "none"),
+    ("Hello my friend", "foreign", "Latin"),
+    ("Привет, мой друг", "foreign", "Cyrillic"),
+    ("ტფილისი, улица Головинская", "foreign", "mixed"),
+    ("20 VIII 1892 წ.", "headline", "Georgian"),
+])
+def test_set_follows_the_text_script(sample_setup, ledger_home, tests_home, text, set_name, script):
+    """test-sets: Sets inside a version"""
+    _plant(sample_setup, ledger_home, "answers", {"text": text, "cut": cut_id(layout_box("l01"))}, "script")
+    v = _version(sample_setup, ledger_home, tests_home, register=False)
+    [row] = v.lines
+    assert (row["set"], row["script"]) == (set_name, script)
+
+
+@NOT_BUILT
+def test_document_tag_decides_the_set(sample_setup, ledger_home, tests_home):
+    """test-sets: Sets inside a version"""
+    records = sample_setup["records_root"]
+    (records / "decisions" / "D0004.json").write_text('{"id": "D0004", "decision": "docT is a Russian document"}',
+                                                      encoding="utf-8")
+    (records / "document_tags.toml").write_text('[documents.docT]\nscript = "Cyrillic"\nsource = "decision:D0004"\n',
+                                               encoding="utf-8")
+    v = _version(sample_setup, ledger_home, tests_home, register=False)
+    [row] = v.lines
+    assert (row["set"], row["script"]) == ("foreign", "Georgian")
+    assert row["why"] == "document tagged Cyrillic (decision:D0004)"
 
 
 # --- Command --------------------------------------------------------------------------------------------------------
