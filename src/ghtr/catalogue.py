@@ -102,7 +102,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
 
 
 def write(folder, catalogue):
-    """build.json (the build record and the accounting), catalogue.jsonl (one line per record), conflicts.json."""
+    """build.json (the build record and the accounting), catalogue.jsonl (one line per record), conflicts.json, and
+    machine_without_a_line.jsonl (machine readings whose line key matches no line)."""
     folder = Path(folder)
     build_record = {**catalogue.record, "accounting": catalogue.accounting, "pages_index": catalogue.pages}
     (folder / "build.json").write_text(json.dumps(build_record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -110,6 +111,9 @@ def write(folder, catalogue):
     (folder / "catalogue.jsonl").write_text("".join(rows), encoding="utf-8")
     (folder / "conflicts.json").write_text(json.dumps(catalogue.conflicts, ensure_ascii=False, indent=1) + "\n",
                                            encoding="utf-8")
+    stray = catalogue.record["machine_labels"]["without_a_line"]
+    (folder / "machine_without_a_line.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in stray), encoding="utf-8")
 
 def stand_in_stamp(records, taken_at):
     """What the desk's stamp would be right after a sync of these records (the rehearsal's stand-in desk)."""

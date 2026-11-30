@@ -69,9 +69,14 @@ def build_catalogue(cfg, stamp_name, now):
     previous = json.loads((last / "build.json").read_text(encoding="utf-8")) if last else None
     built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous)
     run = run_name(now)
-    catalogue.write(run_folder(cfg, "catalogue", run), built)
+    folder = run_folder(cfg, "catalogue", run)
+    catalogue.write(folder, built)
     catalogue.register_lines(cfg, built)            # the line registry keeps ids across re-cuts
     r = built.record
+    stray = len(r["machine_labels"]["without_a_line"])
+    if stray:                                       # first, so it is not missed
+        print(f"{stray} machine reading{' matches' if stray == 1 else 's match'} no catalogue line: listed in "
+              f"{folder / 'machine_without_a_line.jsonl'}")
     print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
           f"{r['ledger_count']} saves ({r['added_since_previous']} new)")
     return built

@@ -340,7 +340,8 @@ def test_cli_catalogue_build(sample_setup, capsys):
     assert out.startswith("catalogue build ") and out.endswith(": 4 pages, 9 lines, 0 conflicts, 18 saves (18 new)")
     run = out.split()[2].rstrip(":")
     folder = sample_setup["output_root"] / "catalogue" / run
-    assert sorted(p.name for p in folder.iterdir()) == ["build.json", "catalogue.jsonl", "conflicts.json"]
+    assert sorted(p.name for p in folder.iterdir()) == ["build.json", "catalogue.jsonl", "conflicts.json",
+                                                               "machine_without_a_line.jsonl"]
     assert len((folder / "catalogue.jsonl").read_text(encoding="utf-8").splitlines()) == 9
 
 

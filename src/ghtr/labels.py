@@ -60,13 +60,14 @@ def read_labels(cfg, methods):
 
 
 def attach(cfg, lines, by_key, ledger_count):
-    """Each reading onto its line (line["machine"]), weak ones tagged; -> the record's summary."""
+    """Each reading onto its line (line["machine"]), weak ones tagged; -> the record's summary, with every reading whose
+    line key matches no catalogue line listed (never only counted)."""
     methods = load_methods(cfg, ledger_count)
-    without_line = 0
+    without_line = []
     for row in read_labels(cfg, methods):
         line_id = by_key.get(row["line"])
         if line_id is None:
-            without_line += 1
+            without_line.append({"line": row["line"], "method": row["method"], "cut": row["cut"]})
             continue
         method = methods[row["method"]]
         weak = method["kind"] == "arbiter" and row["agreement"] < method["threshold"]
@@ -74,4 +75,4 @@ def attach(cfg, lines, by_key, ledger_count):
                                           "cut": row["cut"], "agreement": row.get("agreement"),
                                           "doubt": row.get("doubt", []), "writer": row.get("writer"),
                                           "guard": row.get("guard"), "weak": weak, "threshold": method["threshold"]})
-    return {"methods": sorted(methods), "readings_without_a_line": without_line}
+    return {"methods": sorted(methods), "without_a_line": without_line}

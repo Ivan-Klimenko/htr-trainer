@@ -16,7 +16,6 @@ import pytest
 
 from conftest import SAMPLE_INPUTS, cut_id, layout_box, stamp_for, sync_exports, write_config
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 1}, "label_method": "arbiter/1",
           "arbiter_masks": False}
@@ -345,7 +344,6 @@ def test_receipt_states_the_labels(labels_setup):
 
 # --- Readings that match no line are listed, not only counted ---------------------------------------------------------
 
-@NOT_BUILT
 def test_readings_without_a_line_are_listed(labels_setup, tmp_path):
     """labels: Order of truth for a training label"""
     from ghtr import catalogue
@@ -362,7 +360,6 @@ def test_readings_without_a_line_are_listed(labels_setup, tmp_path):
     assert listed == cat.record["machine_labels"]["without_a_line"]
 
 
-@NOT_BUILT
 def test_cli_says_readings_without_a_line_first(labels_setup, capsys):
     """labels: Order of truth for a training label"""
     from datetime import datetime, timezone
