@@ -121,6 +121,24 @@ class TinySample:
     def trainable(self):
         return list(self.net.parameters())
 
+    def named_trainable(self):
+        return list(self.net.named_parameters())
+
+    def save_mean(self, states, path, validation=()):
+        """The exact mean of checkpoint states saved as the model; -> (hash, validation loss of the mean)."""
+        import torch as _torch
+
+        self.restore({k: sum(s[k] for s in states) / len(states) for k in states[0]})
+        loss = None
+        if validation:
+            images = [open_row_picture(r) for r in validation]
+            self.net.eval()
+            with _torch.no_grad():
+                loss = round(float(self.loss(images, [r["text"] for r in validation],
+                                             [r["mask"] for r in validation])), 6)
+            self.net.train()
+        return self.save(path), loss
+
     def checkpoint(self):
         return {k: v.detach().clone() for k, v in self.net.state_dict().items()}
 
@@ -318,3 +336,10 @@ def inputs_of_saved(path):
         return real.Inputs(meta["base"], meta["settings"]).record
     meta = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8"))
     return lambda image: model_input(meta["model"], image)
+
+
+def open_row_picture(row):
+    """A validation row's picture through the trainer's loader (the row carries its folder)."""
+    from .loader import open_picture
+
+    return open_picture(row["_folder"], row)

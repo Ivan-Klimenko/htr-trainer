@@ -193,6 +193,19 @@ class RealModel:
     def trainable(self):
         return [p for p in self.net.parameters() if p.requires_grad]
 
+    def named_trainable(self):
+        return [(n, p) for n, p in self.net.named_parameters() if p.requires_grad]
+
+    def save_mean(self, states, path, validation=()):
+        """The exact mean of the checkpoints' adapters (the concatenated adapter) saved as the model, with this model's
+        record; the mean is not loaded into the training model, so its validation loss is not measured here."""
+        shape = self.adapter_state()
+        members = [{**shape, "tensors": dict(s), "members": []} for s in states]
+        digest = adapter.save(path, adapter.soup(members))
+        meta = {"model": NAME, "seed": self.seed, "base": self.base, "settings": self.values}
+        (Path(path) / MODEL_FILE).write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return digest, None
+
     def checkpoint(self):
         """The adapter's tensors (a checkpoint holds the adapter, never the base)."""
         return {k: v.clone() for k, v in self.adapter_state()["tensors"].items()}

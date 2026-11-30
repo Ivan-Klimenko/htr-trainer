@@ -105,7 +105,32 @@ def last(scores, checkpoints):
     return max(checkpoints)
 
 
-CHOICES = {"lowest validation loss on real validation rows": lowest_validation_loss, "last": last}
+MEAN_RULE = "mean of the checkpoints at mean_steps"
+CHOICES = {"lowest validation loss on real validation rows": lowest_validation_loss, "last": last, MEAN_RULE: None}
+OPTIMIZERS = {"adam": torch.optim.Adam, "adamw": torch.optim.AdamW}
+SCHEDULES = ("constant", "one cycle")
+SAMPLERS = ("passes, continued", "passes, last partial batch dropped")
+RECIPE_CHOICES = {"optimizer": tuple(OPTIMIZERS), "schedule": SCHEDULES, "sampler": SAMPLERS}
+
+
+def parameter_groups(named, lr, vision_rate):
+    """The trainable parameters in two groups: the vision tower's at lr x vision_rate, the rest at lr."""
+    vision = [p for n, p in named if ".visual." in f".{n}"]
+    language = [p for n, p in named if ".visual." not in f".{n}"]
+    groups = [{"name": "language", "params": language, "lr": lr}]
+    if vision:
+        groups.append({"name": "vision", "params": vision, "lr": lr * vision_rate})
+    return groups
+
+
+def schedule_of(card, optimiser):
+    """The card's rate schedule over its steps (None: a constant rate)."""
+    if card.value("schedule") == "constant":
+        return None
+    return torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=[g["lr"] for g in optimiser.param_groups],
+                                               total_steps=card.value("steps"), pct_start=card.value("warmup_share"),
+                                               div_factor=card.value("start_div"),
+                                               final_div_factor=card.value("end_div"))
 CURVES = ("synthetic validation",)        # extra logged curves a card may ask for; never part of the choice
 
 
@@ -141,7 +166,9 @@ def receipt(cfg, card):
                       for name in ("plan.json", *MANIFESTS.values(), "machine_out.jsonl")},
             "plan_files": plan["files"], "split": plan["split"],
             "rows": {"real": len(rows), "synthetic": len(read_manifest(folder, "synthetic")),
-                     "samples": sum(one_pass.values()), "repeats": repeats},
+                     "samples": sum(one_pass.values()), "repeats": repeats,
+                     "dropped_per_pass": sum(one_pass.values()) % card.value("batch")
+                     if card.value("sampler") == SAMPLERS[1] else 0},
             "validation_rows": len(validation_rows(cfg, card)),
             "labels": labels_of(card, rows),
             "validation": {"read": ["real"] + (["synthetic"] if "synthetic validation" in curves(card) else []),
@@ -176,6 +203,13 @@ def check_receipt(cfg, card, got):
             raise TrainingStopped(f"card: curve {name!r} is not a known curve (known: {', '.join(CURVES)})")
     if "synthetic validation" in curves(card) and not synthetic_validation_rows(cfg, card):
         raise TrainingStopped(f"card: curves asks for synthetic validation, but trainset {card.trainset} has none")
+    for name, allowed in RECIPE_CHOICES.items():
+        if card.value(name) not in allowed:
+            raise TrainingStopped(f"card: {name} {card.value(name)!r} is not one of: {'; '.join(allowed)}")
+    if card.value("choose") == MEAN_RULE:
+        for step in card.value("mean_steps"):
+            if step not in card.value("checkpoints"):
+                raise TrainingStopped(f"card: mean_steps {step} is not a saved checkpoint")
     if card.value("choose") not in CHOICES:
         raise TrainingStopped(f"card: choose {card.value('choose')!r} is not a known rule (known: "
                               f"{', '.join(sorted(CHOICES))})")
@@ -213,14 +247,16 @@ def band_check(curve, band):
     return None
 
 
-def batches(folder, size, seed, steps):
-    """`steps` batches drawn in order from one pass after another, each pass shuffled by the seed."""
+def batches(folder, size, seed, steps, sampler=SAMPLERS[0]):
+    """`steps` batches drawn in order from one pass after another, each pass shuffled by the seed; with "last partial
+    batch dropped" a batch never crosses a pass (the old trainer's sampler), else the passes continue into each other."""
     rng, queue, out = random.Random(seed), [], []
+    drop = sampler == SAMPLERS[1]
     while len(out) < steps:
         if len(queue) < size:
             one_pass = list(read_pass(folder))
             rng.shuffle(one_pass)
-            queue += one_pass
+            queue = one_pass if drop else queue + one_pass
         out.append(queue[:size])
         queue = queue[size:]
     return out
@@ -242,17 +278,29 @@ def loop(cfg, card, model, folder):
     """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out."""
     data, validation, band = trainset_folder(cfg, card), validation_rows(cfg, card), band_of(card)
     synthetic = synthetic_validation_rows(cfg, card) if "synthetic validation" in curves(card) else []
-    optimiser = torch.optim.Adam(model.trainable(), lr=card.value("lr"))
+    groups = parameter_groups(model.named_trainable(), card.value("lr"), card.value("vision_rate"))
+    optimiser = OPTIMIZERS[card.value("optimizer")]([{"params": g["params"], "lr": g["lr"]} for g in groups],
+                                                    lr=card.value("lr"), weight_decay=card.value("weight_decay"))
+    schedule = schedule_of(card, optimiser)
+    clip = card.value("clip_norm")
     checkpoints, curve = {}, []
     model.net.train()
     with (folder / "curve.jsonl").open("w", encoding="utf-8") as log:
-        for step, batch in enumerate(batches(data, card.value("batch"), card.value("seed"), card.value("steps")), 1):
+        for step, batch in enumerate(batches(data, card.value("batch"), card.value("seed"), card.value("steps"),
+                                             card.value("sampler")), 1):
             loss = model.loss([open_picture(data, r) for r in batch], [r["text"] for r in batch],
                               [r["mask"] for r in batch])
+            if not torch.isfinite(loss):
+                raise TrainingStopped(f"loss: not a finite number at step {step}")
+            rate = optimiser.param_groups[0]["lr"]
             optimiser.zero_grad()
             loss.backward()
+            if clip != "off":
+                torch.nn.utils.clip_grad_norm_([p for g in groups for p in g["params"]], clip)
             optimiser.step()
-            points = [{"step": step, "loss": round(loss.item(), 6)}]
+            if schedule is not None:
+                schedule.step()
+            points = [{"step": step, "loss": round(loss.item(), 6), "lr": rate}]
             if step % card.value("val_every") == 0:
                 points.append({"step": step, "validation_loss": evaluate(model, validation)["validation_loss"]})
                 if synthetic:                                    # logged only; save() chooses on validation_loss
@@ -273,14 +321,20 @@ def loop(cfg, card, model, folder):
     return curve, checkpoints
 
 
-def save(card, model, folder, curve, checkpoints):
-    """The checkpoint the card's rule chooses from the validation scores, saved as the model; -> the result."""
+def save(card, model, folder, curve, checkpoints, validation=()):
+    """The checkpoint the card's rule chooses from the validation scores (or the exact mean of named checkpoints),
+    saved as the model; -> the result."""
     scores = {p["step"]: p["validation_loss"] for p in curve if "validation_loss" in p}
-    chosen = choose(card.value("choose"), scores, sorted(checkpoints))
-    model.restore(checkpoints[chosen])
-    result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": model.save(
-        folder / "model.pt"), "validation_loss": scores[chosen], "inputs": {"trainset": card.trainset,
-                                                                            "card": card.id},
+    if card.value("choose") == MEAN_RULE:
+        steps = list(card.value("mean_steps"))
+        chosen = "mean of steps " + ", ".join(str(s) for s in steps)
+        digest, loss = model.save_mean([checkpoints[s] for s in steps], folder / "model.pt", validation)
+    else:
+        chosen = choose(card.value("choose"), scores, sorted(checkpoints))
+        model.restore(checkpoints[chosen])
+        digest, loss = model.save(folder / "model.pt"), scores[chosen]
+    result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": digest,
+              "validation_loss": loss, "inputs": {"trainset": card.trainset, "card": card.id},
               "steps": card.value("steps"), "package": release.stamp()}
     write_json(folder / "result.json", result)
     return result
@@ -296,4 +350,4 @@ def run(cfg, card_id, folder):
     models.set_determinism(card.value("model"))
     _, model = start(cfg, card, folder)
     curve, checkpoints = loop(cfg, card, model, folder)
-    return save(card, model, folder, curve, checkpoints)
+    return save(card, model, folder, curve, checkpoints, validation_rows(cfg, card))

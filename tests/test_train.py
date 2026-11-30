@@ -80,7 +80,7 @@ def test_receipt_stops_on_difference(ready):
     from ghtr import train
 
     receipt = train.receipt(ready["cfg"], ready["card"])
-    assert receipt["rows"] == {"real": 5, "synthetic": 0, "samples": 30, "repeats": {"6": 5}}
+    assert receipt["rows"] == {"real": 5, "synthetic": 0, "samples": 30, "repeats": {"6": 5}, "dropped_per_pass": 0}
     assert receipt["validation_rows"] == 2 and receipt["masked_rows"] == 1
     assert receipt["label_sources"] == {"owner": 5}
     assert {k: receipt["recipe"][k] for k in ("lr", "steps", "batch", "seed")} == {
@@ -325,7 +325,7 @@ def test_choice_names_the_rows_it_chooses_on(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
 
-    assert set(train.CHOICES) == {"lowest validation loss on real validation rows", "last"}
+    assert set(train.CHOICES) == {"lowest validation loss on real validation rows", "last", train.MEAN_RULE}
     receipt = train.receipt(ready["cfg"], ready["card"])
     assert receipt["validation"] == {"read": ["real"], "chooses": "real"}
 
@@ -399,13 +399,16 @@ def test_determinism_is_an_explicit_level_one_setting(ready):
 
 # --- The old approved recipe as card values (htr-e8, the night of 30 November) ----------------------------------------
 
-recipe_022 = pytest.mark.xfail(strict=True, reason="tests-first: the recipe as card values (first real training)")
 AUG = 'augmentation = "none"\n'
 AUG_SOURCE = 'augmentation = "the sample card trains on the pictures as they are"\n'
 
 
 def _recipe(ready, **values):
-    """The sample card with recipe values set (each with a made-up source), built, shown and approved."""
+    """The sample card with recipe values set (each with a made-up source; a value already on the card is replaced),
+    built, shown and approved."""
+    path = ready["records"] / "cards" / "C0001.toml"
+    path.write_text("".join(line for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
+                            if line.split(" = ")[0] not in values), encoding="utf-8")
     lines = "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items())
     sources = "".join(f'{k} = "this test"\n' for k in values)
     return _variant(ready, (AUG, AUG + lines), (AUG_SOURCE, AUG_SOURCE + sources))
@@ -415,7 +418,6 @@ OLD = {"optimizer": "adamw", "weight_decay": 0.0, "schedule": "one cycle", "warm
        "end_div": 10000.0, "clip_norm": 1.0, "vision_rate": 0.2, "sampler": "passes, last partial batch dropped"}
 
 
-@recipe_022
 def test_the_old_recipe_runs_as_card_values(ready):
     """training: Start receipt
 
@@ -443,7 +445,6 @@ def test_the_old_recipe_runs_as_card_values(ready):
     assert rates == pytest.approx(want, rel=1e-12)
 
 
-@recipe_022
 @pytest.mark.parametrize("name, value, message", [
     ("optimizer", "sgd", "optimizer 'sgd' is not one of: adam; adamw"),
     ("schedule", "linear", "schedule 'linear' is not one of: constant; one cycle"),
@@ -457,7 +458,6 @@ def test_an_unknown_recipe_value_is_refused_at_the_receipt(ready, name, value, m
         train.check_receipt(ready["cfg"], card, train.receipt(ready["cfg"], card))
 
 
-@recipe_022
 def test_vision_parameters_get_their_own_rate():
     """training: Start receipt"""
     import torch
@@ -469,7 +469,6 @@ def test_vision_parameters_get_their_own_rate():
     assert [(g["name"], g["lr"], len(g["params"])) for g in groups] == [("language", 1e-3, 2), ("vision", 2e-4, 2)]
 
 
-@recipe_022
 def test_the_last_partial_batch_of_a_pass_is_dropped(ready):
     """training: Start receipt
 
@@ -490,7 +489,6 @@ def test_the_last_partial_batch_of_a_pass_is_dropped(ready):
     assert train.receipt(ready["cfg"], card)["rows"]["dropped_per_pass"] == one_pass % size
 
 
-@recipe_022
 def test_the_mean_of_named_checkpoints_is_a_choice_rule(ready):
     """training: Saved model and evaluation
 
@@ -508,12 +506,16 @@ def test_the_mean_of_named_checkpoints_is_a_choice_rule(ready):
     a, b = (torch.load(ready["tmp"] / "run" / f"checkpoint_{s}.pt", weights_only=True) for s in (10, 20))
     for name, tensor in saved.items():
         assert torch.allclose(tensor, (a[name] + b[name]) / 2, atol=1e-7), name
-    card = _recipe(ready, **OLD, choose="mean of the checkpoints at mean_steps", mean_steps=[10, 15])
+    from ghtr import cards
+
+    path = ready["records"] / "cards" / "C0001.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace("mean_steps = [10, 20]", "mean_steps = [10, 15]"),
+                    encoding="utf-8")
+    card = cards.load(ready["cfg"], "C0001")
     with pytest.raises(train.TrainingStopped, match="^card: mean_steps 15 is not a saved checkpoint"):
         train.check_receipt(ready["cfg"], card, train.receipt(ready["cfg"], card))
 
 
-@recipe_022
 def test_a_loss_that_is_not_finite_stops_the_run(ready, monkeypatch):
     """training: Early band and stop-both
 

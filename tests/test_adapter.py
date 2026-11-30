@@ -517,3 +517,29 @@ def test_real_model_tests_state_their_limits(tmp_path):
     assert "test_slow" in done.stdout and "time limit of 0.02 minutes" in done.stdout
     assert "test_no_limits" in done.stdout and "states no peak memory and time limit" in done.stdout
     assert done.returncode != 0
+
+
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=15)
+def test_real_mean_of_checkpoints_is_the_exact_mean(tmp_path):
+    """training: Saved model and evaluation
+
+    The real model's "mean of the checkpoints" save (the old runs read a mean of their last checkpoints): the saved
+    adapter is the concatenated mean of the checkpoints' adapters, and the pinned library's delta of the reloaded model
+    equals the mean of the checkpoints' changes (on a tiny model of the base's architecture)."""
+    from ghtr import adapter, models, real
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")
+    model = _moved(_model(dtype="float32", base=tiny))
+    first = model.checkpoint()
+    _moved(model)
+    second = model.checkpoint()
+    model.save_mean([first, second], tmp_path / "mean")
+    shape = model.adapter_state()
+    states = [{**shape, "tensors": s} for s in (first, second)]
+    loaded = models.load(tmp_path / "mean")
+    layers = {n: m for n, m in loaded.net.named_modules() if hasattr(m, "get_delta_weight")}
+    for target in states[0]["targets"][:3] + [t for t in states[0]["targets"] if "visual" in t][:1]:
+        got = next(m for n, m in layers.items() if n.endswith(target)).get_delta_weight("default").float().cpu()
+        want = ((adapter.change(states[0], target) + adapter.change(states[1], target)) / 2).float()
+        assert float((got - want).abs().max()) <= 1e-5 * float(want.abs().max()) + 1e-8, target
