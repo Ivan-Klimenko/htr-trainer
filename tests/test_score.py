@@ -3,9 +3,10 @@ best is announced at once; Judge by the wider interval only; Every read-out says
 with every verdict; The number itself; Mtavruli and the old letters fold; The bootstrap's settings are printed.
 
 `scoring.line_errors(reference, reading)` -> {bucket: (errors, characters)} for the buckets Georgian, Latin, Cyrillic,
-after the Georgian view of both texts: NFC; punctuation removed (⁇ is kept: it is doubt, not punctuation); "№", "N",
-"No" before a number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli and the five old letters fold (ჳ→ვ, ჲ→ი, ჱ→ე,
-ჵ→ო, ჴ→ხ); spaces by rules a–e (a: trimmed and collapsed; b: a missing or extra word break is one error; c: a space
+after the Georgian view of both texts: NFC; punctuation (Unicode P*) removed, ⁇ kept (it is doubt, not punctuation);
+digits and everything in S* (№, +, =, currency signs) scored as Georgian-document content; "№", "N", "No" before a
+number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli and the five old letters fold (ჳ→ვ, ჲ→ი, ჱ→ე,
+ჵ→ო, ჴ→ხ: the project's evaluation notes, to be confirmed by the owner); spaces by rules a–e (a: trimmed and collapsed; b: a missing or extra word break is one error; c: a space
 next to a digit or № costs nothing and is not counted; d: a space next to ⁇ likewise; e: a space between two letters of
 one foreign phrase belongs to that foreign bucket). A ⁇ in the reference matches any reading there at no cost and is
 not counted. Errors are character edits (substitution, deletion, insertion); a deleted or substituted reference
@@ -307,3 +308,28 @@ def test_best_model_record(sample_setup):
     assert better == "new best: B"
     record = json.loads((sample_setup["records_root"] / "best_model.json").read_text())
     assert (record["name"], record["test_version"]) == ("B", "test_v1")
+
+
+
+@NOT_BUILT
+def test_doubt_absorption_is_counted():
+    """scoring: One scorer, the Georgian view
+
+    A reading that runs on for 40 characters where the reference has ⁇ costs nothing, but the absorption is counted:
+    40 read characters absorbed, the longest 40.
+    """
+    from ghtr import scoring
+
+    got = scoring.line_errors("ა⁇ბ", "ა" + "x" * 40 + "ბ")
+    assert got["Georgian"] == (0, 2) and got["absorbed"] == (40, 40)
+    assert scoring.line_errors("ა ⁇ ბ ⁇ გ", "ა xy ბ z გ")["absorbed"] == (3, 2)
+
+
+@NOT_BUILT
+def test_readout_shows_fold_and_absorption(two_reads):
+    """scoring: Mtavruli and the old letters fold"""
+    from ghtr import scoring
+
+    text = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")["text"]
+    assert "fold on test_v1: Mtavruli 0, ჳ→ვ 0, ჲ→ი 0, ჱ→ე 0, ჵ→ო 0, ჴ→ხ 0 reference characters" in text
+    assert "A: ⁇ absorbed 0 read characters, longest 0" in text

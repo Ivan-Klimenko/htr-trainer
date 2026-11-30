@@ -104,6 +104,14 @@ Mtavruli capitals and the five old letters SHALL fold to their Mkhedruli forms b
 - **Mark:** **RIGHT** (as every score since 2026-11-29); owner 2026-11-30, Q17.
 - **Test:** `test_fold_rule`.
 
+#### Scenario: The fold's table (to be confirmed by the owner)
+- **WHEN** the five old letters fold
+- **THEN** ჳ→ვ, ჲ→ი, ჱ→ე, ჵ→ო, ჴ→ხ (from the project's evaluation notes, as data), and every read-out says how many reference characters each fold rule touched on the test
+
+#### Scenario: Doubt absorbs readings, visibly
+- **WHEN** a ⁇ in the reference matches a long stretch of a reading
+- **THEN** it costs nothing, and the read-out gives per model the read characters absorbed by ⁇ and the longest single absorption
+
 #### Scenario: A reading in Mtavruli of a Mkhedruli label
 - **WHEN** it is scored
 - **THEN** it follows the decided rule
