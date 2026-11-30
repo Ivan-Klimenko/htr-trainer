@@ -1,0 +1,277 @@
+"""Training sets (spec training-set, labels): built from a catalogue build with the card's values, written once, and
+checked through the trainer's own loader.
+
+A row is a training line with the owner's text: on the current cut (weight "confirmed") or only on an earlier cut (that
+text with the picture of the cut it was typed on, weight "unconfirmed"). A weight is the whole number of times the row is
+read in one pass. Lines of documents kept out of training (test, test candidate, development, validation, teacher test)
+never train; validation lines are written as their own part. Every line left out is counted under its reason.
+"""
+import hashlib
+import json
+import tomllib
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from datetime import timezone
+from pathlib import Path
+
+from . import __version__, script
+from .catalogue import FLAGS, flags
+from .cuts import crop
+from .loader import read_pass, read_rows
+from .pages import NEAR_COPY_BITS, dhash, distance
+from .roots import RunNameUsed, check_input, existing_run, records_home, run_folder
+from .split import check_source, load_tags
+
+KEPT_OUT = ("test", "test candidate", "development", "validation", "teacher test")
+NO_TEXT = "no owner text (machine labels come with the labels link)"
+
+
+class TrainSetError(Exception):
+    pass
+
+
+@dataclass
+class TrainingSet:
+    name: str
+    rows: list
+    validation: list
+    plan: dict
+    pictures: dict        # picture path inside the set -> PNG bytes
+
+
+# --- Parameters and records -----------------------------------------------------------------------------------------
+
+def check_params(params):
+    if "writer_cap" not in params:
+        raise TrainSetError("writer_cap is not given (a card value)")
+    weights = params.get("weights", {})
+    for name in ("confirmed", "unconfirmed"):
+        value = weights.get(name)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise TrainSetError(f"a weight is a whole number of reads per pass: {name} {value}")
+
+
+def load_never_train(path, decisions_dir, ledger_count):
+    """The old never-train list (records file): document -> reason; each row needs its source."""
+    if not Path(path).is_file():
+        return {}
+    with Path(path).open("rb") as f:
+        documents = tomllib.load(f).get("documents", {})
+    for doc, row in documents.items():
+        check_source(doc, row.get("source"), decisions_dir, ledger_count)
+    return {doc: row["reason"] for doc, row in documents.items()}
+
+
+# --- Checks ---------------------------------------------------------------------------------------------------------
+
+def check_near_copies(catalogue, pages_dir):
+    """No page of a training document looks like a page of a document kept out of training."""
+    kept, training = [], []
+    for page in catalogue.pages.values():
+        role = catalogue.record["split"].get(page["doc"], {}).get("role", "training")
+        name = page["names"][0]
+        (training if role == "training" else kept).append((name, role, dhash((pages_dir / name).read_bytes())))
+    for name, _, bits in training:
+        for other, role, other_bits in kept:
+            if role in KEPT_OUT and distance(bits, other_bits) <= NEAR_COPY_BITS:
+                raise TrainSetError(f"{name} looks like {other} (a {role} page)")
+
+
+def check_language(rows):
+    """A main training set holds Georgian lines only (and lines of no letters)."""
+    foreign = {}
+    for row in rows:
+        if row["script"] not in ("Georgian", "none"):
+            foreign.setdefault(row["script"], []).append(row["label"])
+    for name, labels in sorted(foreign.items()):
+        raise TrainSetError(f"rows of script {name}: {len(labels)} ({', '.join(sorted(labels))})")
+
+
+def check_labels(rows):
+    for row in rows:
+        if unicodedata.normalize("NFC", row["text"]) != row["text"]:
+            raise TrainSetError(f"{row['label']}: the label is not NFC")
+
+
+def mask_of(text):
+    """The spans of ⁇ (doubt), merged when adjacent: masked in the loss, never guessed."""
+    spans = []
+    for i, ch in enumerate(text):
+        if ch == "⁇":
+            if spans and spans[-1][1] == i:
+                spans[-1][1] = i + 1
+            else:
+                spans.append([i, i + 1])
+    return spans
+
+
+# --- Building -------------------------------------------------------------------------------------------------------
+
+def owner_text_on(line, cut):
+    on_cut = [e for e in line["texts"] if e["cut"] == cut]
+    return on_cut[-1]["text"] if on_cut else None
+
+
+def exclusion(line, tags):
+    """The reason a training or validation line is left out, or None."""
+    for value, row in FLAGS.items():
+        if value in flags(line) and row["state"] == "excluded":
+            return f"flag '{value}'"
+    tag = tags.get(line["doc"])
+    if tag and tag["script"] != "Georgian":
+        return f"document tagged {tag['script']} ({tag['source']})"
+    if line["text"] is None and line["starting_text"] is None:
+        return NO_TEXT
+    text = line["text"] if line["text"] is not None else line["starting_text"]["text"]
+    if script.script_of(text) not in ("Georgian", "none"):
+        return f"main model is Georgian only: {script.script_of(text)}"
+    return None
+
+
+def make_row(line, weights, pages_dir):
+    if line["text"] is not None:
+        text, cut, weight_name = line["text"], line["current_cut"], "confirmed"
+    else:
+        text, cut, weight_name = line["starting_text"]["text"], line["starting_text"]["cut"], "unconfirmed"
+    outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
+    picture = crop((pages_dir / line["page_names"][0]).read_bytes(), outline)
+    row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut,
+           "page": line["page_names"][0], "outline": outline,
+           "picture": f"pictures/{line['id'].replace(':', '_')}.png",
+           "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": "owner",
+           "weight": weights[weight_name], "weight_name": weight_name, "mask": mask_of(text),
+           "script": script.script_of(text)}
+    return row, picture
+
+
+def counts(rows):
+    by_source, by_weight = {}, {}
+    for row in rows:
+        source = by_source.setdefault(row["label_source"], {"rows": 0, "samples": 0})
+        source["rows"] += 1
+        source["samples"] += row["weight"]
+        weight = by_weight.setdefault(row["weight_name"], {"weight": row["weight"], "rows": 0, "samples": 0})
+        weight["rows"] += 1
+        weight["samples"] += row["weight"]
+    repeats = Counter(row["weight"] for row in rows)
+    return {"real": len(rows), "samples": sum(r["weight"] for r in rows), "by_source": by_source,
+            "by_weight": by_weight, "repeats": {str(k): v for k, v in sorted(repeats.items(), reverse=True)}}
+
+
+def against(reference_rows, rows, reasons):
+    """Rows added, removed (with the reason) and changed against the reference set."""
+    before = {r["id"]: r for r in reference_rows}
+    after = {r["id"]: r for r in rows}
+    return {"added": sorted(after[i]["label"] for i in after.keys() - before.keys()),
+            "removed": sorted(({"label": before[i]["label"],
+                                "reason": reasons.get(i, "no longer a training line of the catalogue")}
+                               for i in before.keys() - after.keys()), key=lambda x: x["label"]),
+            "changed": sorted(({"label": after[i]["label"], "from": before[i]["text"], "to": after[i]["text"]}
+                               for i in before.keys() & after.keys() if before[i]["text"] != after[i]["text"]),
+                              key=lambda x: x["label"])}
+
+
+def build(cfg, catalogue, name, params, now, reference=None):
+    check_params(params)
+    pages_dir = check_input(cfg, "pages", "read")
+    check_near_copies(catalogue, pages_dir)
+    count = catalogue.record["ledger_count"]
+    decisions = records_home(cfg, "decisions")
+    tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
+    never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
+    rows, validation, pictures, reasons = [], [], {}, {}
+    for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
+        if line["role"] not in ("training", "validation"):
+            continue
+        why = exclusion(line, tags)
+        if why:
+            reasons[line["id"]] = why
+            continue
+        row, picture = make_row(line, params["weights"], pages_dir)
+        (rows if line["role"] == "training" else validation).append(row)
+        pictures[row["picture"]] = picture
+    check_language(rows)
+    check_labels(rows + validation)
+    plan = {"name": name, "version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(),
+            "params": params, "language_function": script.VERSION,
+            "catalogue": {"ledger_head": catalogue.record["ledger_head"],
+                          "ledger_count": catalogue.record["ledger_count"],
+                          "stamp_taken_at": catalogue.record["stamp"]["taken_at"]},
+            "rows": counts(rows), "exclusions": dict(Counter(reasons.values())),
+            "masked_rows": sum(1 for r in rows if r["mask"]),
+            "never_train": {"documents": sorted(never), "reason": never, "rows_out": 0,
+                            "owner_rows_kept": sum(1 for r in rows if r["doc"] in never)},
+            "writer_cap": {"cap": params["writer_cap"], "rows_out": 0},
+            "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
+            "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"}}
+    if reference:
+        plan["against_reference"] = {"reference": reference,
+                                     **against(read_rows(existing_run(cfg, "trainsets", reference), "train"), rows,
+                                               reasons)}
+    return TrainingSet(name, rows, validation, plan, pictures)
+
+
+# --- Writing and checking -------------------------------------------------------------------------------------------
+
+def write_into(folder, ts):
+    """Write a training set into a new, empty folder; files and folders read-only."""
+    folder = Path(folder)
+    (folder / "pictures").mkdir()
+    for rel, data in ts.pictures.items():
+        (folder / rel).write_bytes(data)
+    for manifest, rows in (("rows.jsonl", ts.rows), ("validation.jsonl", ts.validation)):
+        (folder / manifest).write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows),
+                                       encoding="utf-8")
+    (folder / "plan.json").write_text(json.dumps(ts.plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for path in folder.rglob("*"):
+        path.chmod(0o444 if path.is_file() else 0o555)
+
+
+def write(cfg, ts):
+    try:
+        folder = run_folder(cfg, "trainsets", ts.name)
+    except RunNameUsed:
+        raise TrainSetError(f"trainsets/{ts.name} exists; a rebuild needs a new name") from None
+    write_into(folder, ts)
+    return folder
+
+
+def check_folder(cfg, folder, catalogue):
+    """The plan, the trainer's loader, the pictures, the documents, the labels and the canaries agree."""
+    folder = Path(folder)
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            raise TrainSetError(f"{path.relative_to(folder).as_posix()} is a link")
+    plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+    rows = read_rows(folder, "train")
+    if len(rows) != plan["rows"]["real"]:
+        raise TrainSetError(f"row count: the loader reads {len(rows)} rows, the plan says {plan['rows']['real']}")
+    one_pass = Counter(row["id"] for row in read_pass(folder))
+    if sum(one_pass.values()) != plan["rows"]["samples"]:
+        raise TrainSetError(f"samples per pass: the loader reads {sum(one_pass.values())}, "
+                            f"the plan says {plan['rows']['samples']}")
+    repeats = {str(k): v for k, v in sorted(Counter(one_pass.values()).items(), reverse=True)}
+    if repeats != plan["rows"]["repeats"]:
+        raise TrainSetError(f"repeats per row: the loader reads {repeats}, the plan says {plan['rows']['repeats']}")
+    pages_dir = check_input(cfg, "pages", "read")
+    for row in rows:
+        if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
+            raise TrainSetError(f"{row['label']}: the picture differs from its row")
+        line = catalogue.lines.get(row["id"])
+        if line is not None and line["role"] in KEPT_OUT:
+            raise TrainSetError(f"{row['label']}: a {line['role']} line in the training rows")
+    check_near_copies(catalogue, pages_dir)
+    check_language(rows)
+    check_labels(rows)
+    for row in (r for r in rows if r["label_source"] == "owner"):
+        line = catalogue.lines.get(row["id"])
+        if line is None or owner_text_on(line, row["cut"]) != row["text"]:
+            raise TrainSetError(f"canary {row['label']}: the text is not the owner's")
+        if (folder / row["picture"]).read_bytes() != crop((pages_dir / row["page"]).read_bytes(), row["outline"]):
+            raise TrainSetError(f"canary {row['label']}: the picture is not the crop of its cut")
+    return plan
+
+
+def check(cfg, name, catalogue):
+    return check_folder(cfg, existing_run(cfg, "trainsets", name), catalogue)

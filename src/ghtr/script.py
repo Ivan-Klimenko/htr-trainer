@@ -1,15 +1,17 @@
 """The one language function (spec document-tags): the script of a text, for the scorer, the label builder, the
 training-set check and the test builder alike.
 
-A script is the text's when at least 90 % of its letters are in it; otherwise the text is "mixed"; with no letters it is
-"none". Roman numerals and a number sign before a number ("N 5", "No 5", "№ 5") are Georgian-document content, not
-Latin. ⁇ is not a letter.
+A script is the text's when at least SHARE of its letters are in it; otherwise the text is "mixed"; with no letters it
+is "none". A Roman number (well-formed, up to 3999; a single letter only when the text holds a digit) and a number sign
+before a number ("N 5", "No 5", "№ 5") are Georgian-document content, not Latin. ⁇ is not a letter.
 """
 import re
 import unicodedata
 
-SHARE = 0.9
-ROMAN = re.compile(r"\b[IVXLCDM]+\b")
+VERSION = "script/1"
+SHARE = 0.9          # a named value nobody decided yet (spec document-tags); the owner is asked to confirm it
+WORD = re.compile(r"\b[IVXLCDM]+\b")
+WELL_FORMED = re.compile(r"^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 NUMBER_SIGN = re.compile(r"(?:\bNo|\bN|№)\.?\s*(?=\d)")
 GEORGIAN_RANGES = ((0x10A0, 0x10FF), (0x1C90, 0x1CBF), (0x2D00, 0x2D2F))
 
@@ -26,9 +28,20 @@ def letter_script(ch):
     return "other"
 
 
+def without_numerals(text):
+    """Remove Roman numbers: well-formed, and a single letter only when the text holds a digit."""
+    has_digit = any(ch.isdigit() for ch in text)
+
+    def numeral(m):
+        word = m.group(0)
+        return " " if WELL_FORMED.match(word) and (len(word) > 1 or has_digit) else word
+
+    return WORD.sub(numeral, text)
+
+
 def script_of(text):
     """-> "Georgian", "Cyrillic", "Latin", "mixed" or "none"."""
-    text = NUMBER_SIGN.sub(" ", ROMAN.sub(" ", text))
+    text = NUMBER_SIGN.sub(" ", without_numerals(text))
     counts = {}
     for ch in text:
         if ch.isalpha():

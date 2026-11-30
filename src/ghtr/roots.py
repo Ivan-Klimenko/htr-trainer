@@ -55,6 +55,14 @@ def latest_run(cfg, command):
     return runs[-1] if runs else None
 
 
+def existing_run(cfg, command, name):
+    """An existing run folder of a command under the output root, for reading."""
+    folder = cfg.output_root / command / name
+    if not folder.is_dir():
+        raise InputRefused(f"{command}/{name}: no such run")
+    return folder
+
+
 def run_name(moment):
     """A run's name: its UTC time to the second."""
     return moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

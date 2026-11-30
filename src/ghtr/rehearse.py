@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, routing, testset
+from . import __version__, catalogue, ledger, routing, testset, trainset
 from .config import Config
 from .roots import InputRefused, check_input, input_folders, run_folder, run_name
 from .split import SplitError
@@ -102,8 +102,26 @@ def check_test_set(ctx):
         raise LinkFailed("the sample's headline is empty")
 
 
+SAMPLE_CARD = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}   # the sample card's values
+
+
+def check_training_set(ctx):
+    """Build a training set from the run's catalogue into the run folder and check it through the trainer's loader."""
+    folder = ctx.folder / "trainset"
+    try:
+        ts = trainset.build(ctx.cfg, ctx.made["catalogue"], "rehearsal", SAMPLE_CARD, ctx.now)
+        folder.mkdir()
+        trainset.write_into(folder, ts)
+        trainset.check_folder(ctx.cfg, folder, ctx.made["catalogue"])
+    except (trainset.TrainSetError, SplitError, InputRefused) as e:
+        raise LinkFailed(str(e)) from None
+    if ts.plan["rows"]["real"] == 0:
+        raise LinkFailed("the sample's training set is empty")
+    ctx.made["trainset"] = folder
+
+
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
-               "test-set": check_test_set}
+               "test-set": check_test_set, "training-set": check_training_set}
 
 
 def run_links(ctx):

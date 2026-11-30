@@ -22,7 +22,6 @@ import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 LATER_SYNTH = pytest.mark.xfail(strict=True, reason="later link: synthetic lines")
 LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
@@ -73,7 +72,6 @@ def _split_row(sample_setup, doc, role, decision="D0001"):
 
 # --- The plan is what the trainer reads -----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_trainer_reads_the_plan(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from collections import Counter
@@ -91,7 +89,6 @@ def test_trainer_reads_the_plan(sample_setup, ledger_home):
     assert all(r["image"].size[0] > 0 for r in one_pass)
 
 
-@NOT_BUILT
 def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from ghtr.script import VERSION
@@ -107,7 +104,6 @@ def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
     assert plan["params"] == PARAMS
 
 
-@NOT_BUILT
 def test_known_bad_duplicated_row_fails_at_the_row_count(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
@@ -121,7 +117,6 @@ def test_known_bad_duplicated_row_fails_at_the_row_count(sample_setup, ledger_ho
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
 
 
-@NOT_BUILT
 def test_known_bad_weight_in_the_manifest_differs_from_the_plan(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
@@ -137,7 +132,6 @@ def test_known_bad_weight_in_the_manifest_differs_from_the_plan(sample_setup, le
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
 
 
-@NOT_BUILT
 def test_known_bad_fractional_weight(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
@@ -147,7 +141,6 @@ def test_known_bad_fractional_weight(sample_setup, ledger_home):
                write=False)
 
 
-@NOT_BUILT
 def test_known_bad_linked_picture(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
@@ -163,14 +156,12 @@ def test_known_bad_linked_picture(sample_setup, ledger_home):
 
 # --- Split by document ----------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_no_test_document_trains(sample_setup, ledger_home):
     """training-set: Split by document; test lines never train"""
     ts = _built(sample_setup, ledger_home)
     assert not any(r["doc"] == "docT" for r in ts.rows)
 
 
-@NOT_BUILT
 def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
     """training-set: Split by document; test lines never train"""
     import io
@@ -188,7 +179,6 @@ def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
         _built(sample_setup, ledger_home)
 
 
-@NOT_BUILT
 def test_development_and_validation_never_train(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     from ghtr.loader import read_rows
@@ -200,7 +190,6 @@ def test_development_and_validation_never_train(sample_setup, ledger_home):
     assert not any(r["doc"] == "docB" for r in ts.rows)
 
 
-@NOT_BUILT
 def test_known_bad_development_line_in_a_training_set(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     from ghtr import trainset
@@ -213,7 +202,6 @@ def test_known_bad_development_line_in_a_training_set(sample_setup, ledger_home)
 
 # --- Never rebuilt in place -----------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_no_rebuild_in_place(sample_setup, ledger_home):
     """training-set: Never rebuilt in place"""
     from ghtr import trainset
@@ -225,7 +213,6 @@ def test_no_rebuild_in_place(sample_setup, ledger_home):
 
 # --- Canaries -------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_canaries_present(sample_setup, ledger_home):
     """training-set: The owner's exact work is in the build"""
     from ghtr import trainset
@@ -242,7 +229,6 @@ def test_canaries_present(sample_setup, ledger_home):
 
 # --- What changed against the reference -----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_diff_against_reference(sample_setup, ledger_home):
     """training-set: What changed against the reference"""
     _built(sample_setup, ledger_home)
@@ -260,7 +246,6 @@ def test_diff_against_reference(sample_setup, ledger_home):
 
 # --- The never-train list, the writer cap, Georgian only ------------------------------------------------------------
 
-@NOT_BUILT
 def test_never_train_list_rule(sample_setup, ledger_home):
     """training-set: The old never-train list"""
     (sample_setup["records_root"] / "never_train.toml").write_text(
@@ -271,7 +256,6 @@ def test_never_train_list_rule(sample_setup, ledger_home):
     assert any(r["doc"] == "docB" for r in ts.rows)                    # the owner's text beats the list
 
 
-@NOT_BUILT
 def test_writer_cap_field(sample_setup, ledger_home):
     """training-set: The per-writer cap"""
     from ghtr import trainset
@@ -288,7 +272,6 @@ def test_writer_cap_counts_machine_rows():
     raise NotImplementedError("a writer with 400 machine-labelled lines: 300 in, 100 counted out")
 
 
-@NOT_BUILT
 def test_main_set_georgian_only(sample_setup, ledger_home):
     """training-set: Main model is Georgian only; languages are their own recipe"""
     from ghtr import trainset
@@ -301,7 +284,6 @@ def test_main_set_georgian_only(sample_setup, ledger_home):
 
 # --- Labels ---------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_labels_nfc_no_case_mapping(sample_setup, ledger_home):
     """labels: Labels are NFC and never case-mapped"""
     from ghtr import trainset
@@ -313,7 +295,6 @@ def test_labels_nfc_no_case_mapping(sample_setup, ledger_home):
         trainset.check_labels([bad])
 
 
-@NOT_BUILT
 def test_unclear_text_masked(sample_setup, ledger_home):
     """labels: Doubt is a mask, never a guess"""
     ts = _built(sample_setup, ledger_home, write=False)
@@ -322,7 +303,6 @@ def test_unclear_text_masked(sample_setup, ledger_home):
     assert ts.plan["masked_rows"] == 1
 
 
-@NOT_BUILT
 def test_hand_labelled_weights(sample_setup, ledger_home):
     """labels: Hand-labelled lines are one class with one weight"""
     from ghtr.cuts import crop
@@ -339,7 +319,6 @@ def test_hand_labelled_weights(sample_setup, ledger_home):
     assert ts.plan["rows"]["repeats"] == {"6": 4, "2": 1}
 
 
-@NOT_BUILT
 def test_owner_text_beats_filters(sample_setup, ledger_home):
     """labels: Order of truth for a training label"""
     ts = _built(sample_setup, ledger_home, params={**PARAMS, "writer_cap": 1}, write=False)
@@ -362,7 +341,6 @@ def test_synth_validation_named():
 
 # --- Command --------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_cli_trainset_build_and_check(sample_setup, capsys):
     """training-set: The plan is what the trainer reads"""
     from ghtr.cli import main

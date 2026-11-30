@@ -7,7 +7,6 @@ Latin; digits and punctuation alone are "none"; ⁇ is not a letter.
 """
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 TABLE = [
     ("გამარჯობა ჩემო მეგობარო", "Georgian"),
@@ -42,10 +41,10 @@ def _share(georgian, latin):
     (_share(89, 11), "mixed"),
     (_share(90, 10), "Georgian"),
     (_share(91, 9), "Georgian"),
-    pytest.param("DIM LI MIX", "Latin", marks=NOT_BUILT),     # a well-formed numeral only; DIM is a word
+    ("DIM LI MIX", "Latin"),     # a well-formed numeral only; DIM is a word
     ("I am", "Latin"),
     ("XIX ს.", "Georgian"),
-    pytest.param("C", "Latin", marks=NOT_BUILT),              # a lone letter counts only beside a number
+    ("C", "Latin"),              # a lone letter counts only beside a number
     ("V 1892 წ.", "Georgian"),
 ])
 def test_language_edges(text, script):

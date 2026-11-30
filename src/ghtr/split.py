@@ -6,7 +6,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-ROLES = ("training", "test", "test candidate", "development", "teacher test", "teacher training", "excluded")
+ROLES = ("training", "test", "test candidate", "development", "validation", "teacher test", "teacher training",
+         "excluded")
 TEST_ROLES = ("test", "test candidate", "teacher test")
 SOURCE = re.compile(r"^(decision):(\S+)$|^(ledger):(\d+)$")
 

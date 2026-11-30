@@ -5,13 +5,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, rehearse, testset
+from . import __version__, catalogue, ledger, rehearse, testset, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
-            ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError)
+            ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError)
 
 
 def file_in(cfg, folder, name):
@@ -81,6 +81,13 @@ def cmd_testset_build(args):
     return 0
 
 
+def cmd_testset_complete(args):
+    home = records_home(from_args(args.config), "tests")
+    testset.complete(home, args.name)
+    print(f"testset {args.name}: registered (current)")
+    return 0
+
+
 def cmd_testset_check(args):
     cfg = from_args(args.config)
     home = records_home(cfg, "tests")
@@ -89,6 +96,36 @@ def cmd_testset_check(args):
         testset.check_pictures(cfg, home, entry["name"])
     print(f"testset registry: {len(entries)} version{'s' if len(entries) != 1 else ''}, "
           f"current {entries[-1]['name'] if entries else 'none'}, all files and pictures match")
+    return 0
+
+
+def number(text):
+    """A card value from the command line: a whole number stays whole, so a fraction can be refused by name."""
+    value = float(text)
+    return int(value) if value.is_integer() else value
+
+
+def cmd_trainset_build(args):
+    cfg = from_args(args.config)
+    now = datetime.now(timezone.utc)
+    params = {"writer_cap": number(args.writer_cap),
+              "weights": {"confirmed": number(args.weight_confirmed), "unconfirmed": number(args.weight_unconfirmed)}}
+    ts = trainset.build(cfg, build_catalogue(cfg, args.stamp, now), args.name, params, now, args.reference)
+    trainset.write(cfg, ts)
+    r, s = ts.plan["rows"], ts.plan["rows"]["by_source"].get("owner", {"rows": 0, "samples": 0})
+    print(f"trainset {ts.name}: {r['real']} rows, {r['samples']} samples per pass (owner {s['rows']} rows / "
+          f"{s['samples']} samples), {sum(ts.plan['exclusions'].values())} left out, "
+          f"{ts.plan['synthetic']['rows']} synthetic, validation {ts.plan['validation']['rows']}")
+    return 0
+
+
+def cmd_trainset_check(args):
+    cfg = from_args(args.config)
+    last = latest_run(cfg, "catalogue")
+    if last is None:
+        raise InputRefused("catalogue: no build yet; the check compares the set with the newest catalogue")
+    trainset.check(cfg, args.name, catalogue.read_build(last))
+    print(f"trainset {args.name}: plan, loader, pictures, canaries and documents agree (catalogue {last.name})")
     return 0
 
 
@@ -122,6 +159,24 @@ def parser():
     tc = ts.add_parser("check", help="re-hash every registered version and re-make its pictures")
     tc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tc.set_defaults(run=cmd_testset_check)
+    tco = ts.add_parser("complete", help="register a version folder a crash left outside the registry")
+    tco.add_argument("name")
+    tco.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tco.set_defaults(run=cmd_testset_complete)
+    tr = sub.add_parser("trainset", help="training sets").add_subparsers(dest="trainset_command", required=True)
+    trb = tr.add_parser("build", help="build the catalogue, then a training set with the card's values")
+    trb.add_argument("name", help="a new name; a set is never rebuilt in place")
+    trb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    trb.add_argument("--writer-cap", required=True, help="the card's writer_cap")
+    trb.add_argument("--weight-confirmed", required=True, help="reads per pass of a confirmed owner row")
+    trb.add_argument("--weight-unconfirmed", required=True, help="reads per pass of a row not yet re-confirmed")
+    trb.add_argument("--reference", help="the training set to list the changes against")
+    trb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    trb.set_defaults(run=cmd_trainset_build)
+    trc = tr.add_parser("check", help="check a training set against its plan, its loader and the newest catalogue")
+    trc.add_argument("name")
+    trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    trc.set_defaults(run=cmd_trainset_check)
     return p
 
 

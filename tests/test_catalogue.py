@@ -414,7 +414,6 @@ def test_known_bad_unknown_flag_value_is_a_conflict(sample_setup, home):
 
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_owner_exclusion_wins_over_every_flag(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     from ghtr import catalogue

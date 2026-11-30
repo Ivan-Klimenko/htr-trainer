@@ -270,7 +270,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
 def write(folder, catalogue):
     """build.json (the build record and the accounting), catalogue.jsonl (one line per record), conflicts.json."""
     folder = Path(folder)
-    build_record = {**catalogue.record, "accounting": catalogue.accounting}
+    build_record = {**catalogue.record, "accounting": catalogue.accounting, "pages_index": catalogue.pages}
     (folder / "build.json").write_text(json.dumps(build_record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     rows = (json.dumps(catalogue.lines[k], ensure_ascii=False, sort_keys=True) + "\n" for k in sorted(catalogue.lines))
     (folder / "catalogue.jsonl").write_text("".join(rows), encoding="utf-8")
@@ -285,3 +285,16 @@ def stand_in_stamp(records, taken_at):
         newest[r["collection"]] = max(newest.get(r["collection"], ""), r["utc"])
     return {"taken_at": taken_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "newest": newest}
 
+
+def read_build(folder):
+    """A written catalogue build, read back (for checks that run after the build)."""
+    folder = Path(folder)
+    build_record = json.loads((folder / "build.json").read_text(encoding="utf-8"))
+    lines = {}
+    for text in (folder / "catalogue.jsonl").read_text(encoding="utf-8").splitlines():
+        line = json.loads(text)
+        lines[line["id"]] = line
+    conflicts = json.loads((folder / "conflicts.json").read_text(encoding="utf-8"))
+    accounting = build_record.pop("accounting")
+    pages = build_record.pop("pages_index")
+    return Catalogue(pages, lines, conflicts, accounting, build_record)

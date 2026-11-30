@@ -54,8 +54,21 @@ def file_hashes(folder):
             for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
+def unregistered(home):
+    """Version folders in place but not in the registry (a register that died before its last step)."""
+    home = Path(home)
+    if not home.is_dir():
+        return []
+    names = {e["name"] for e in load_registry(home)["versions"]}
+    return sorted(p.name for p in home.iterdir() if p.is_dir() and p.name.startswith("test_v") and p.name not in names)
+
+
 def check_registry(home):
-    """Every registered version's files as registered; the newest current, every earlier one previous."""
+    """Every registered version's files as registered; the newest current, every earlier one previous (the stored
+    status is a convenience this check enforces); no version folder outside the registry."""
+    for name in unregistered(home):
+        raise TestSetError(f"{name} is a version folder not in the registry: complete it with "
+                           f"`ghtr testset complete {name}`, or remove it by the removal protocol")
     entries = load_registry(home)["versions"]
     for entry in entries:
         found = file_hashes(Path(home) / entry["name"])
@@ -89,6 +102,21 @@ def write_durably(path, data):
     path.chmod(0o444)
 
 
+def write_registry(home, registry):
+    staged = Path(home) / ".registry-being-written.json"
+    staged.write_text(json.dumps(registry, indent=1) + "\n", encoding="utf-8")
+    os.replace(staged, Path(home) / "registry.json")
+
+
+def add_to_registry(home, name, number, registered_at):
+    registry = load_registry(home)
+    for entry in registry["versions"]:
+        entry["status"] = "previous"
+    registry["versions"].append({"name": name, "number": number, "status": "current", "registered_at": registered_at,
+                                 "files": file_hashes(Path(home) / name)})
+    write_registry(home, registry)
+
+
 def register(home, version):
     """Write the version once (a temporary folder renamed into place, files read-only) and make it current."""
     home = Path(home)
@@ -97,22 +125,31 @@ def register(home, version):
     if (home / version.name).exists() or any(e["name"] == version.name for e in registry["versions"]):
         raise TestSetError(f"{version.name} is already registered")
     temporary = Path(tempfile.mkdtemp(prefix=".version-being-written-", dir=home))
-    rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines)
-    write_durably(temporary / "lines.jsonl", rows.encode("utf-8"))
-    write_durably(temporary / "version.json", (json.dumps(version.record, ensure_ascii=False, indent=1) + "\n").encode())
+    rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines).encode("utf-8")
+    record = {**version.record, "lines_sha256": hashlib.sha256(rows).hexdigest()}
+    write_durably(temporary / "lines.jsonl", rows)
+    write_durably(temporary / "version.json", (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode())
     (temporary / "pictures").mkdir()
     for rel, data in version.pictures.items():
         write_durably(temporary / rel, data)
-    files = file_hashes(temporary)
     os.rename(temporary, home / version.name)
-    for entry in registry["versions"]:
-        entry["status"] = "previous"
-    registry["versions"].append({"name": version.name, "number": version.record["number"], "status": "current",
-                                 "registered_at": version.record["built_at"], "files": files})
-    staged = home / ".registry-being-written.json"
-    staged.write_text(json.dumps(registry, indent=1) + "\n", encoding="utf-8")
-    os.replace(staged, home / "registry.json")
+    add_to_registry(home, version.name, record["number"], record["built_at"])
     return version.name
+
+
+def complete(home, name):
+    """Register a version folder a crash left outside the registry, after proving it matches its own record."""
+    if name not in unregistered(home):
+        raise TestSetError(f"{name} is not an unregistered version folder")
+    folder = Path(home) / name
+    record = json.loads((folder / "version.json").read_text(encoding="utf-8"))
+    if hashlib.sha256((folder / "lines.jsonl").read_bytes()).hexdigest() != record.get("lines_sha256"):
+        raise TestSetError(f"{name}: lines.jsonl does not match its version record")
+    rows, _ = read_version(home, name)
+    for row in rows:
+        if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
+            raise TestSetError(f"{name}: {row['picture']} does not match its version record")
+    add_to_registry(home, name, record["number"], record["built_at"])
 
 
 def check_pictures(cfg, home, name):
@@ -139,14 +176,19 @@ def stale(home, name, catalogue):
 # --- The teacher draw -----------------------------------------------------------------------------------------------
 
 def make_teacher_draw(cfg, catalogue, decision_id, words):
-    """Fix the teacher draw by a decision: the 10 teacher-test lines with the smallest sha256("teacher-draw:" + id).
+    """Fix the teacher draw by a decision: among the teacher-test lines in test now, the 10 with the smallest
+    sha256("teacher-draw:" + id), or all of them if fewer.
     Writes the decision record and teacher_draw.json; refuses when a draw exists."""
     path = records_home(cfg, "teacher_draw.json")
     if path.exists():
         raise TestSetError(f"a teacher draw exists ({path.name}); a new draw needs its own decision and a new file")
-    teacher = [line_id for line_id, line in catalogue.lines.items() if line["role"] == "teacher test"]
+    teacher = [line_id for line_id, line in catalogue.lines.items()
+               if line["role"] == "teacher test" and line.get("state") == "in test"]
     draw = sorted(teacher, key=lambda i: hashlib.sha256(f"teacher-draw:{i}".encode()).hexdigest())[:TEACHER_DRAW]
     decision = {"id": decision_id, "decision": "the fixed 10-line teacher draw", "words": words, "lines": draw}
+    if len(teacher) < TEACHER_DRAW:
+        decision["note"] = (f"only {len(teacher)} teacher-test lines were in test when the draw was made; "
+                            f"all {len(teacher)} are drawn")
     (records_home(cfg, "decisions") / f"{decision_id}.json").write_text(json.dumps(decision, indent=1) + "\n",
                                                                          encoding="utf-8")
     path.write_text(json.dumps({"decision": decision_id, "lines": draw}, indent=1) + "\n", encoding="utf-8")

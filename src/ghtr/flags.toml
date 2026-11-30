@@ -2,6 +2,11 @@
 # Read by the catalogue and, later, by the desk page. The first flag of a line found in this order decides its state.
 # An unknown flag value is a conflict.
 
+[exclude]
+meaning = "the owner takes this line out of the test"
+state = "excluded"
+reason = "The owner took this line out of the test."
+
 ["no text"]
 meaning = "the picture has no writing on it"
 state = "excluded"
@@ -11,8 +16,3 @@ reason = "The owner marked this picture as having no text."
 meaning = "the line is written in the old style"
 state = "old-style kept"
 reason = "The owner marked this line as old style; it is kept apart and not scored."
-
-[exclude]
-meaning = "the owner takes this line out of the test"
-state = "excluded"
-reason = "The owner took this line out of the test."

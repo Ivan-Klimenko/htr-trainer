@@ -17,7 +17,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 DOCT = "docT/p1/l01"
@@ -307,7 +306,6 @@ def test_known_bad_draw_line_that_no_longer_exists(sample_setup, ledger_home, te
     assert len(_rows(v, "headline")) == 10                             # docT's line and 9 drawn, none replaced
 
 
-@NOT_BUILT
 def test_draw_is_made_among_lines_in_test(sample_setup, ledger_home, tests_home):
     """test-sets: The fixed teacher draw is a records file"""
     _plant_teacher_document(sample_setup, ledger_home, n=12, answered=8)
@@ -321,7 +319,6 @@ def test_draw_is_made_among_lines_in_test(sample_setup, ledger_home, tests_home)
 
 # --- A crash between the version folder and the registry ------------------------------------------------------------
 
-@NOT_BUILT
 def test_unregistered_version_folder_is_listed_and_completed(sample_setup, ledger_home, tests_home, monkeypatch):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -342,7 +339,6 @@ def test_unregistered_version_folder_is_listed_and_completed(sample_setup, ledge
     assert [(e["name"], e["status"]) for e in testset.check_registry(tests_home)] == [("test_v1", "current")]
 
 
-@NOT_BUILT
 def test_known_bad_completing_a_changed_folder(sample_setup, ledger_home, tests_home, monkeypatch):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
