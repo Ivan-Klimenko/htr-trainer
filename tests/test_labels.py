@@ -1,0 +1,216 @@
+"""labels: Order of truth for a training label; Weak-agreement lines; Doubtful parts of machine labels; A labelling
+method comes with its whole list of changes. training-set: The per-writer cap; The old never-train list.
+
+Machine labels are a registered data input: files in the data root's `machine_labels` folder, one JSON row per reading
+(line key, the cut id it was read on, method, text, agreement, doubtful spans, writer; a base label also its guard), each
+file listed with its sha256 under its method in the records file `label_methods.toml` (kind "arbiter" or "base", the
+agreement threshold, the side changes the method brings, its source). The catalogue attaches them to their lines and
+tags weak ones; a training set uses them only when its card names the method (`label_method`), with the card's
+`arbiter_masks` and a `machine` weight.
+"""
+import hashlib
+import json
+
+import pytest
+
+from conftest import SAMPLE_INPUTS, cut_id, layout_box, stamp_for, sync_exports, write_config
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
+PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 1}, "label_method": "arbiter/1",
+          "arbiter_masks": False}
+L03 = "მესამე სტრიქონი აქ"
+
+
+def _row(line="docA/p1/l03", text=L03, agreement=0.95, cut=None, method="arbiter/1", **extra):
+    box = line.rsplit("/", 1)[1]
+    return {"line": line, "cut": cut or cut_id(layout_box(box)), "method": method, "text": text,
+            "agreement": agreement, "doubt": [[0, 6]], "writer": "w1", **extra}
+
+
+@pytest.fixture
+def labels_setup(sample_setup, tmp_path):
+    """The sample with a machine_labels input and a method registry; `put(rows)` writes the labels file and lists its
+    hash."""
+    folder = sample_setup["data_root"] / "machine_labels"
+    folder.mkdir()
+
+    def put(rows, base_rows=()):
+        files = {}
+        for name, part in (("arbiter_1.jsonl", rows), ("base_1.jsonl", base_rows)):
+            data = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in part).encode("utf-8")
+            (folder / name).write_bytes(data)
+            files[name] = hashlib.sha256(data).hexdigest()
+        (sample_setup["records_root"] / "label_methods.toml").write_text(
+            '[methods."arbiter/1"]\nkind = "arbiter"\nthreshold = 0.8\nchanges = ["no masks on the new labels"]\n'
+            f'source = "decision:D0001"\nfiles = {{ "arbiter_1.jsonl" = "{files["arbiter_1.jsonl"]}" }}\n\n'
+            '[methods."base/1"]\nkind = "base"\nthreshold = 0.0\nchanges = []\nsource = "decision:D0001"\n'
+            f'files = {{ "base_1.jsonl" = "{files["base_1.jsonl"]}" }}\n', encoding="utf-8")
+
+    inputs = {**SAMPLE_INPUTS, "machine_labels": ["read", "list"]}
+    config = write_config(tmp_path / "ghtr_labels.toml", sample_setup["roots"], inputs)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    return {**sample_setup, "config": config, "home": home, "put": put}
+
+
+def _cfg(setup):
+    from ghtr.config import load
+
+    return load(setup["config"])
+
+
+def _catalogue(setup):
+    from datetime import datetime, timedelta, timezone
+
+    from ghtr import catalogue
+
+    now = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+    home = setup["home"]
+    return catalogue.build(_cfg(setup), home, stamp_for(home, home.parent, now - timedelta(minutes=30)), now), now
+
+
+def _build(setup, params=PARAMS):
+    from ghtr import trainset
+
+    cat, now = _catalogue(setup)
+    return trainset.build(_cfg(setup), cat, "ts1", params, now)
+
+
+def _by_label(ts, label):
+    return [r for r in ts.rows if r["label"] == label]
+
+
+# --- Order of truth ---------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_label_order(labels_setup):
+    """labels: Order of truth for a training label"""
+    put = labels_setup["put"]
+    put([_row(), _row("docA/p1/l01", text="სხვა რამ")])
+    ts = _build(labels_setup)
+    [l01], [l03] = _by_label(ts, "docA/p1/l01"), _by_label(ts, "docA/p1/l03")
+    assert (l01["text"], l01["label_source"]) == ("გამარჯობა, ჩემო მეგობარო", "owner")   # the owner's text first
+    assert (l03["text"], l03["label_source"], l03["weight_name"]) == (L03, "arbiter", "machine")
+    put([], base_rows=[_row(method="base/1", guard="kept")])                # no arbiter reading: the kept base label
+    [l03] = _by_label(_build(labels_setup), "docA/p1/l03")
+    assert l03["label_source"] == "base"
+    put([], base_rows=[_row(method="base/1", guard="dropped")])
+    ts = _build(labels_setup)
+    assert not _by_label(ts, "docA/p1/l03") and ts.plan["exclusions"]["base label not kept by its guard"] == 1
+
+
+@NOT_BUILT
+def test_machine_label_on_another_cut(labels_setup):
+    """labels: Order of truth for a training label"""
+    labels_setup["put"]([_row(cut="k000000000000")])
+    ts = _build(labels_setup)
+    assert not _by_label(ts, "docA/p1/l03") and ts.plan["exclusions"]["machine label on another cut"] == 1
+
+
+def test_owner_text_beats_weak_agreement(labels_setup):
+    """labels: Order of truth for a training label"""
+    labels_setup["put"]([_row("docA/p1/l01", text="სხვა რამ", agreement=0.1)])
+    [l01] = _by_label(_build(labels_setup), "docA/p1/l01")
+    assert (l01["text"], l01["label_source"]) == ("გამარჯობა, ჩემო მეგობარო", "owner")
+
+
+@NOT_BUILT
+def test_known_bad_machine_labels_file_changed(labels_setup):
+    """labels: Order of truth for a training label"""
+    from ghtr import catalogue
+
+    labels_setup["put"]([_row()])
+    path = labels_setup["data_root"] / "machine_labels" / "arbiter_1.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace("0.95", "0.96"), encoding="utf-8")
+    with pytest.raises(catalogue.BuildStopped, match=r"machine_labels/arbiter_1\.jsonl: sha256 [0-9a-f]{64} is not "
+                                                     r"the one listed under arbiter/1"):
+        _catalogue(labels_setup)
+
+
+# --- Weak agreement ---------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_weak_agreement_rule(labels_setup):
+    """labels: Weak-agreement lines"""
+    labels_setup["put"]([_row(agreement=0.79)])
+    cat, _ = _catalogue(labels_setup)
+    [line] = [x for x in cat.lines.values() if x["label"] == "docA/p1/l03"]
+    assert [(m["method"], m["weak"]) for m in line["machine"]] == [("arbiter/1", True)]   # kept, tagged
+    ts = _build(labels_setup)
+    assert not _by_label(ts, "docA/p1/l03")
+    assert ts.plan["exclusions"]["weak agreement (below 0.8)"] == 1
+
+
+# --- Doubtful parts of machine labels ---------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_arbiter_masks_field(labels_setup):
+    """labels: Doubtful parts of machine labels"""
+    from ghtr import trainset
+
+    labels_setup["put"]([_row()])
+    with pytest.raises(trainset.TrainSetError, match=r"arbiter_masks is not given \(a card value\)"):
+        _build(labels_setup, {k: v for k, v in PARAMS.items() if k != "arbiter_masks"})
+    [unmasked] = _by_label(_build(labels_setup), "docA/p1/l03")
+    assert unmasked["mask"] == []
+    ts = _build(labels_setup, {**PARAMS, "arbiter_masks": True})
+    assert _by_label(ts, "docA/p1/l03")[0]["mask"] == [[0, 6]]
+    assert ts.plan["machine"]["arbiter_masks"] is True and ts.plan["machine"]["method"] == "arbiter/1"
+
+
+@NOT_BUILT
+def test_no_machine_rows_without_the_cards_method(labels_setup):
+    """labels: Order of truth for a training label"""
+    labels_setup["put"]([_row()])
+    ts = _build(labels_setup, {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}})
+    assert not _by_label(ts, "docA/p1/l03") and ts.plan["machine"] == {"method": None, "rows": 0}
+
+
+# --- A labelling method comes with its list of changes ----------------------------------------------------------------
+
+@NOT_BUILT
+def test_card_lists_label_method_changes(labels_setup):
+    """labels: A labelling method comes with its whole list of changes"""
+    from ghtr import cards
+
+    labels_setup["put"]([_row()])
+    path = labels_setup["records_root"] / "cards" / "C0001.toml"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("weights = { confirmed = 6, unconfirmed = 2 }\n",
+                        'weights = { confirmed = 6, unconfirmed = 2, machine = 1 }\nlabel_method = "arbiter/1"\n'
+                        "arbiter_masks = false\n")
+    text = text.replace("[sources]\n", '[sources]\nlabel_method = "the sample"\narbiter_masks = "owner 2026-11-30, Q13"\n')
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(cards.CardError, match=r"C0001: label method arbiter/1 brings 'no masks on the new labels'; "
+                                              r"list it in the card's differences"):
+        cards.load(_cfg(labels_setup), "C0001")
+    path.write_text(text.replace('differences = ["first card: nothing to compare with"]',
+                                 'differences = ["first card: nothing to compare with", '
+                                 '"label method arbiter/1: no masks on the new labels"]'), encoding="utf-8")
+    assert cards.load(_cfg(labels_setup), "C0001").trainset_params()["label_method"] == "arbiter/1"
+
+
+# --- Machine rows and the filters -------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_writer_cap_counts_machine_rows():
+    """training-set: The per-writer cap"""
+    from ghtr import trainset
+
+    machine = [{"id": f"m{i}", "label": f"m{i}", "doc": "d", "writer": "w1", "label_source": "arbiter"}
+               for i in range(400)]
+    owner = [{"id": f"o{i}", "label": f"o{i}", "doc": "d", "writer": "w1", "label_source": "owner"} for i in range(5)]
+    kept, out = trainset.cap_writers(machine + owner, 300)
+    assert sum(1 for r in kept if r["label_source"] == "arbiter") == 300 and len(out) == 100
+    assert all(o in kept for o in owner)                                  # owner-typed lines are never capped
+
+
+@NOT_BUILT
+def test_never_train_removes_machine_rows(labels_setup):
+    """training-set: The old never-train list"""
+    labels_setup["put"]([_row()])
+    (labels_setup["records_root"] / "never_train.toml").write_text(
+        '[documents.docA]\nreason = "kept from the retired old ruler"\nsource = "decision:D0001"\n', encoding="utf-8")
+    ts = _build(labels_setup)
+    assert not _by_label(ts, "docA/p1/l03")
+    assert ts.plan["never_train"]["rows_out"] == 1 and ts.plan["never_train"]["owner_rows_kept"] == 4

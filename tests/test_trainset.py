@@ -22,7 +22,6 @@ import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 
-LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
@@ -266,10 +265,7 @@ def test_writer_cap_field(sample_setup, ledger_home):
     assert ts.plan["rows"]["real"] == 5 and ts.plan["writer_cap"] == {"cap": 1, "rows_out": 0}   # owner text never capped
 
 
-@LATER_LABELS
-def test_writer_cap_counts_machine_rows():
-    """training-set: The per-writer cap"""
-    raise NotImplementedError("a writer with 400 machine-labelled lines: 300 in, 100 counted out")
+# Machine rows under the cap: tests/test_labels.py::test_writer_cap_counts_machine_rows
 
 
 def test_main_set_georgian_only(sample_setup, ledger_home):
