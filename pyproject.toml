@@ -16,6 +16,7 @@ ghtr = "ghtr.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-xdist==3.8.0",
 ]
 
 [build-system]

@@ -8,7 +8,7 @@ will configure the openspec properly, it will be a separate activity").
 ## 1. Closing the baseline
 When the widening's closing test passes (every requirement has a passing test), the change `initial-requirements` is
 archived, so `openspec/specs/` holds the standing truth, tied to release 0.1.0. Before archiving, the owner gets a
-one-page summary in plain words of everything that changed since their approval (commit e97f7c1): requirements added
+one-page summary in plain words of everything that changed since their approval (commit 3b8f4c0): requirements added
 and changed, and the named values nobody decided (approval.md's list, made readable). They read it first. tasks.md is
 brought to the present.
 

@@ -25,7 +25,7 @@ KINDS = {"a picture": (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".gif"
          "a model": (".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".gguf", ".bin", ".npz", ".npy"),
          "an archive": (".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".xz", ".bz2")}
 TEXT_RULES = [
-    ("an e-mail address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
+    ("an e-mail address", re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
     ("a home or server path", re.compile(r"(?:/Users/|/home/|/private/var/|/mnt/|/Volumes/|[A-Za-z]:\\Users\\)\w")),
     ("a host name or address", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w-]+\.(?:local|lan|internal|corp)\b")),
     ("a document number", re.compile(r"\b[a-z][a-z0-9]*__\d{4,}|(?i:\b(?:doc(?:ument)?s?|pages?|fonds?|delo|opis)\b)"
@@ -76,7 +76,8 @@ def file_findings(root, name, allowed):
         out.append(f"{name}: {kind} not in the allowed list")
     elif kind and allowed["files"][name] != sha(data):
         out.append(f"{name}: sha256 differs from the allowed list")
-    return out, (None if kind or b"\0" in data[:8192] else data)
+    too_big = len(data) > MAX_BYTES                   # already refused; its text is not scanned as well
+    return out, (None if kind or too_big or b"\0" in data[:8192] else data)
 
 
 def text_findings(name, data, allowed):

@@ -113,3 +113,14 @@ def test_the_numbers_that_got_through_are_caught(tmp_path):
     found = guard.findings(tmp_path, files=["spec.md"], allowed={"files": {}, "lines": [], "georgian": []})
     assert [f.split(": ", 2)[:2] for f in found] == [["spec.md:1", "a document number"],
                                                      ["spec.md:2", "a document number"]]
+
+
+def test_a_long_line_is_scanned_quickly(tmp_path):
+    """release: The repository is public, so what may enter it is checked"""
+    import time
+
+    guard = _guard()
+    (tmp_path / "long.txt").write_text("x" * (guard.MAX_BYTES - 10) + "\n", encoding="utf-8")
+    started = time.monotonic()
+    assert guard.findings(tmp_path, files=["long.txt"], allowed={"files": {}, "lines": [], "georgian": []}) == []
+    assert time.monotonic() - started < 2.0                                   # no pattern backtracks over a long line

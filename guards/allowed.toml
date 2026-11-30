@@ -1,6 +1,6 @@
 # What may enter the public repository beyond plain text (guards/public_repo.py). Each entry is a deliberate,
 # reviewed step: binaries by path and sha256, single lines by path and sha256 with their reason, Georgian runs
-# by sha256 with where they come from. Generated 2026-11-30 from the reviewed tree (research session, 4ebe1e4).
+# by sha256 with where they come from. Generated 2026-11-30 from the reviewed tree (research session, 89c7992).
 
 [files]
 "src/ghtr/fonts/NotoSansGeorgian[wdth,wght].ttf" = "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9"

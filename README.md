@@ -51,4 +51,4 @@ machine's roots (level 2).
 
 ## Tests
 
-    uv run pytest -q                     # every test, no server data needed (it also builds and installs the wheel)
+    uv run pytest -q -n auto             # every test in parallel (about half a minute); no server data needed

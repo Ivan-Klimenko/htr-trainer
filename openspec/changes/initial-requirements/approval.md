@@ -1,13 +1,13 @@
 # Approval of the requirements list
 
 - **Date:** 2026-11-30.
-- **What is approved:** this change (`initial-requirements`) as it stood at commit e97f7c1: 112 requirements in
+- **What is approved:** this change (`initial-requirements`) as it stood at commit 3b8f4c0: 112 requirements in
   20 mechanisms, and the owner questions Q1, Q2 (which covers the former Q3) and Q4–Q18, each put with its recommendation.
 - **How it was asked:** the research session put the list to the owner with the statement that agreeing with the
   recommendations covers every question and approves the list.
 - **The owner's words (relayed by the research session):** "Yes, I agree with your recommendations"
 - **Effect:** every recommendation is the owner's decision. The requirements that were marked UNDECIDED now carry RIGHT or
-  FIXED with "owner 2026-11-30, Qn" as their source (the commit after e97f7c1 that adds this file). Package code may start,
+  FIXED with "owner 2026-11-30, Qn" as their source (the commit after 3b8f4c0 that adds this file). Package code may start,
   tests first (tasks.md, section 2).
 
 | Q | decision |
