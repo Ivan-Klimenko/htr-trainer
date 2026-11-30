@@ -101,7 +101,6 @@ def test_create_record_refuses_an_existing_file(tmp_path):
         roots.create_record(tmp_path / ".lock", b"host y")
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_append_record_only_adds(tmp_path):
     """config: Records that only grow have their own root"""
     from ghtr import roots

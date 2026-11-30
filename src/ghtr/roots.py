@@ -4,6 +4,7 @@ Every data folder a command reads is obtained from `check_input` (or `input_fold
 registry); every folder a command writes into is obtained from `run_folder`, or, for records that only grow, from
 `records_home`. No other module builds a path from a root; a test scans the package for that.
 """
+import hashlib
 import os
 import shutil
 import tempfile
@@ -15,6 +16,10 @@ from .config import USES
 
 
 class InputRefused(Exception):
+    pass
+
+
+class RecordChanged(Exception):
     pass
 
 
@@ -133,6 +138,25 @@ def create_record(path, data):
         f.flush()
         os.fsync(f.fileno())
     return Path(path)
+
+
+def append_record(path, data):
+    """Grow a log that only grows: check that its bytes so far are the ones the last entry left (their sha256 is kept
+    beside it in "<name>.sha256"), append `data`, flush, fsync, then record the new digest. A log whose earlier bytes
+    changed is refused, never rewritten."""
+    path = Path(path)
+    seal = path.with_name(path.name + ".sha256")
+    before = path.read_bytes() if path.is_file() else b""
+    expected = seal.read_text(encoding="utf-8").strip() if seal.is_file() else hashlib.sha256(b"").hexdigest()
+    if hashlib.sha256(before).hexdigest() != expected:
+        raise RecordChanged(f"{path.name}: earlier rows changed since the last entry")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    write_record(seal, (hashlib.sha256(before + data).hexdigest() + "\n").encode("utf-8"))
+    return path
 
 
 def planned_run(cfg, command, name):

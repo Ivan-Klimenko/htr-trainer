@@ -13,7 +13,7 @@ import math
 import tomllib
 
 from . import ledger
-from .roots import records_home, write_record
+from .roots import RecordChanged, append_record, records_home
 from .split import SplitError, check_source
 
 KEPT_BAR, ADMITTED_BAR = 0.90, 0.10      # bars fixed 2026-11-29 (spec document-tags)
@@ -94,5 +94,8 @@ def evaluate(cfg, candidate, verdicts, parts, baseline=None):
            "bars": {"kept": KEPT_BAR, "admitted": ADMITTED_BAR},
            "meets_bars": random["kept"]["rate"] >= KEPT_BAR and random["admitted"]["rate"] <= ADMITTED_BAR,
            "words": words(random), "adopt": "only by the owner's decision record citing this file"}
-    write_record(log, ("\n".join(earlier + [json.dumps(out, ensure_ascii=False, sort_keys=True)]) + "\n").encode("utf-8"))
+    try:
+        append_record(log, (json.dumps(out, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
+    except RecordChanged as e:
+        raise HandwritingError(str(e)) from None
     return out

@@ -14,6 +14,8 @@ MARGIN = 4          # pixels left out at each edge; a named value, measured on t
 INK_LEVEL = 128     # a grey level darker than this is ink; a named value, measured in (c)
 EMPTY_INK = 0.001   # a crop with a smaller share of ink inside the margin is empty; a named value, measured in (c)
 OWNER_CROPS = 6     # the owner's "no text" crops of 2026-11-29 the measure must find before it is adopted
+LABELLED_EMPTY_BAR = 0.02   # at most this share of the crops the owner typed text on may be called empty; this
+                            # session's proposed value (2026-11-30), listed for the owner in approval.md
 
 
 class EmptyError(Exception):
@@ -51,6 +53,12 @@ def adopted(cfg, ledger_count):
     if not evaluation or not evaluation.get("file"):
         raise EmptyError("the empty-picture check is adopted only with its evaluation on the owner's six 'no text' "
                          "crops")
+    if not evaluation.get("labelled") or evaluation.get("labelled_called_empty") is None:
+        raise EmptyError("the empty-picture evaluation must say how many of the owner-labelled crops it calls empty")
+    share = evaluation["labelled_called_empty"] / evaluation["labelled"]
+    if share > LABELLED_EMPTY_BAR:
+        raise EmptyError(f"the empty-picture check calls {share * 100:.1f} % of the owner-labelled crops empty; the bar "
+                         f"is at most {LABELLED_EMPTY_BAR * 100:.0f} %")
     if (evaluation.get("found"), evaluation.get("of")) != (OWNER_CROPS, OWNER_CROPS):
         raise EmptyError(f"the empty-picture check found {evaluation.get('found')} of {evaluation.get('of')} of the "
                          f"owner's crops; it is adopted only when it finds all {OWNER_CROPS}")

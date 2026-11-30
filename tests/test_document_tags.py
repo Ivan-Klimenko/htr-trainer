@@ -21,7 +21,6 @@ from conftest import add_saves, stamp_for, sync_exports
 
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
 
 
@@ -242,7 +241,6 @@ def test_returned_lines_counted(sample_setup, home):
 
 # --- The empty-picture evaluation has two sides; the evaluation log only grows ----------------------------------------
 
-@NOT_BUILT
 @pytest.mark.parametrize("evaluation, message", [
     ('{ found = 6, of = 6, file = "e.json" }', r"the empty-picture evaluation must say how many of the owner-labelled "
                                                r"crops it calls empty"),
@@ -259,7 +257,6 @@ def test_empty_adoption_needs_both_sides(sample_setup, home, evaluation, message
         _build(sample_setup, home)
 
 
-@NOT_BUILT
 def test_evaluation_log_only_grows(sample_setup):
     """document-tags: Handwriting versus print is checked, and adopted only with its bars"""
     from ghtr import handwriting
