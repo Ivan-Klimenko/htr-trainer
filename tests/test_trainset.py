@@ -22,7 +22,6 @@ import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 
-LATER_SYNTH = pytest.mark.xfail(strict=True, reason="later link: synthetic lines")
 LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
@@ -326,18 +325,7 @@ def test_owner_text_beats_filters(sample_setup, ledger_home):
     assert sorted(r["label"] for r in ts.rows) == TRAINING
 
 
-# --- Synthetic (later link) -----------------------------------------------------------------------------------------
-
-@LATER_SYNTH
-def test_synth_draw_field():
-    """training-set: The synthetic draw is a named value"""
-    raise NotImplementedError("two seeds of one package draw the same synthetic lines, by the card's synth_draw")
-
-
-@LATER_SYNTH
-def test_synth_validation_named():
-    """training-set: Synthetic validation is a fixed, named draw"""
-    raise NotImplementedError("a pool reordered between two runs gives the same named validation lines")
+# Synthetic rows: tests/test_synthetic.py (test_synth_draw_field, test_synth_validation_named)
 
 
 # --- Command --------------------------------------------------------------------------------------------------------

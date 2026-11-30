@@ -7,6 +7,10 @@ Synthetic lines SHALL be drawn only by the package's own renderer from font file
 - **Mark:** **RIGHT**.
 - **Test:** `test_only_our_renderer`.
 
+#### Scenario: Font groups are registered data
+- **WHEN** fonts are loaded
+- **THEN** each font's file matches its sha256 and its group names the owner's decision as its source, or loading stops
+
 #### Scenario: Known-bad: a shard made from a letters dataset
 - **WHEN** a training set reaches it
 - **THEN** the check fails
@@ -27,7 +31,7 @@ Every glyph of a synthetic line SHALL come from its font; a missing character SH
 - **THEN** the renderer refuses it
 
 ### Requirement: 85 / 15 font groups
-A training set SHALL draw 85 % of its synthetic lines from handwriting fonts and 15 % from printed-looking fonts (±1 point), with the legacy handwriting fonts at about 58 % of handwriting lines.
+A training set SHALL draw 85 % of its synthetic lines from handwriting fonts and 15 % from printed-looking fonts (±1 point), with the legacy handwriting fonts at 58 % of handwriting lines (±2 points).
 
 - **Source:** owner 2026-11-29 "85% of handwriting font and …" [S26]; register `synth_legacy_share_kept`.
 - **Mark:** **RIGHT**.
