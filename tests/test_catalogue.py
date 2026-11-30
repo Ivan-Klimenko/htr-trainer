@@ -390,8 +390,8 @@ def test_flag_vocabulary_is_data(sample_setup, home):
     from ghtr import catalogue
 
     table = catalogue.load_flags()
-    assert {value: row["state"] for value, row in table.items()} == {
-        "no text": "excluded", "old style": "old-style kept", "exclude": "excluded"}
+    assert {value: row.get("state") for value, row in table.items()} == {
+        "no text": "excluded", "old style": "old-style kept", "exclude": "excluded", "handwritten": None}
     _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", flag="exclude")
     t = _line(_build(sample_setup, home), "docT", "p1", "l01")
     assert (t["state"], t["reason"]) == ("excluded", table["exclude"]["reason"])

@@ -76,15 +76,35 @@ def owner_text_on(line, cut):
     return on_cut[-1]["text"] if on_cut else None
 
 
-def flag_exclusion(line, tags):
-    """The reason a line is left out whatever its label (a flag or the document's tag), or None."""
+def owner_typed(line):
+    return line["text"] is not None or line["starting_text"] is not None
+
+
+def flag_exclusion(line, tags, empty_on=False):
+    """The reason a line is left out whatever its label (a flag, the document's tag, an adopted empty-picture check
+    on a line the owner typed no text on), or None."""
     for value, row in FLAGS.items():
-        if value in flags(line) and row["state"] == "excluded":
+        if value in flags(line) and row.get("state") == "excluded":
             return f"flag '{value}'"
     tag = tags.get(line["doc"])
     if tag and tag["script"] != "Georgian":
         return f"document tagged {tag['script']} ({tag['source']})"
+    if tag and tag.get("kind") in ("typed", "printed") and "handwritten" not in flags(line):
+        return f"document tagged {tag['kind']} ({tag['source']})"
+    if empty_on and line.get("empty_candidate") and not owner_typed(line):
+        return "empty picture (adopted check)"
     return None
+
+
+def check_against_tags(rows, tags):
+    """The picture side: no row labelled Georgian on a document tagged another script."""
+    wrong = {}
+    for row in rows:
+        tag = tags.get(row["doc"])
+        if row["script"] == "Georgian" and tag and tag["script"] != "Georgian":
+            wrong.setdefault(tag["script"], []).append(row["label"])
+    for script_name, labels in sorted(wrong.items()):
+        raise TrainSetError(f"rows labelled Georgian on a document tagged {script_name}: {', '.join(sorted(labels))}")
 
 
 def exclusion(line, tags):

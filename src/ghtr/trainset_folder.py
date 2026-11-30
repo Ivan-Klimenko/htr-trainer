@@ -6,9 +6,10 @@ from pathlib import Path
 
 from .cuts import crop
 from .loader import read_manifest, read_pass
-from .real_rows import check_labels, check_language, check_near_copies, owner_text_on
+from .real_rows import check_against_tags, check_labels, check_language, check_near_copies, owner_text_on
 from .render import RENDERER, render
-from .roots import InputRefused, RunNameUsed, check_input, existing_run, run_folder
+from .roots import InputRefused, RunNameUsed, check_input, existing_run, records_home, run_folder
+from .split import load_tags
 from .trainset_base import TrainSetError
 from .trainset_plan import manifest_bytes
 
@@ -84,6 +85,9 @@ def check_folder(cfg, folder, catalogue):
     check_near_copies(catalogue, pages_dir)
     check_language(rows + synthetic)
     check_labels(rows + validation + synthetic)
+    count = catalogue.record["ledger_count"]
+    check_against_tags(rows + validation, load_tags(records_home(cfg, "document_tags.toml"),
+                                                    records_home(cfg, "decisions"), count))
     for row in (r for r in rows + validation if r["label_source"] == "owner"):
         line = catalogue.lines.get(row["id"])
         if line is None or owner_text_on(line, row["cut"]) != row["text"]:

@@ -7,15 +7,16 @@ read in one pass. Lines of documents kept out of training (test, test candidate,
 never train; validation lines are written as their own part. Every line left out is counted under its reason.
 """
 import hashlib
+import tomllib
 
-from . import synth
+from . import empty, synth
 from .loader import read_manifest
 from .machine_rows import (cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
                            machine_outcome, machine_plan, make_machine_row, readings)
 from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
-                        flag_exclusion, load_never_train, make_row)
+                        flag_exclusion, load_never_train, make_row, owner_typed)
 from .roots import check_input, existing_run, records_home
-from .split import load_tags
+from .split import check_source, load_tags
 from .trainset_base import TrainingSet, TrainSetError, check_params
 from .trainset_folder import check, check_folder, write, write_into
 from .trainset_plan import make_plan, manifest_bytes
@@ -24,11 +25,11 @@ __all__ = ["KEPT_OUT", "NO_TEXT", "TrainSetError", "TrainingSet", "build", "cap_
            "check_labels", "check_language", "doubt_masked", "machine_mask", "machine_outcome", "write", "write_into"]
 
 
-def rows_of(catalogue, params, tags, pages_dir):
+def rows_of(catalogue, params, tags, pages_dir, empty_on=False):
     """Each training or validation line to a real row, a machine row (by the order of truth) or a counted reason;
     machine_outcome and machine_mask are read from this module, where a test may plant a fault.
-    -> (rows, validation, pictures, reasons, machine_out, lines with readings)."""
-    rows, validation, pictures, reasons, machine_out = [], [], {}, {}, []
+    -> (rows, validation, pictures, reasons, machine_out, lines with readings, picture-check disagreements)."""
+    rows, validation, pictures, reasons, machine_out, disagree = [], [], {}, {}, [], []
     method, with_readings = params.get("label_method"), 0
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
         if line["role"] not in ("training", "validation"):
@@ -37,7 +38,7 @@ def rows_of(catalogue, params, tags, pages_dir):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
         has_readings = bool(readings(line, method))
         with_readings += has_readings
-        why = flag_exclusion(line, tags)
+        why = flag_exclusion(line, tags, empty_on)
         reading = None
         if not why and has_readings:
             reading, why = machine_outcome(line, method)
@@ -56,7 +57,39 @@ def rows_of(catalogue, params, tags, pages_dir):
             row, picture = make_row(line, params["weights"], pages_dir)
         (rows if line["role"] == "training" else validation).append(row)
         pictures[row["picture"]] = picture
-    return rows, validation, pictures, reasons, machine_out, with_readings
+        if empty_on and line.get("empty_candidate") and owner_typed(line):    # the owner's text beats the check
+            disagree.append({"label": line["label"], "state": "needs a check",
+                             "reason": "the owner typed text, the check calls the picture empty"})
+    return rows, validation, pictures, reasons, machine_out, with_readings, disagree
+
+
+def out_by_tag(catalogue, reasons, tags):
+    out = {}
+    for line_id, why in sorted(reasons.items()):
+        if why.startswith("document tagged"):
+            doc = catalogue.lines[line_id]["doc"]
+            entry = out.setdefault(doc, {"rows": 0, "script": tags[doc]["script"], "kind": tags[doc].get("kind"),
+                                         "source": tags[doc]["source"]})
+            entry["rows"] += 1
+    return out
+
+
+def load_returned(cfg, count):
+    """Lines that passed an adopted handwriting check and return as candidates (records file), each with its check
+    and source."""
+    path = records_home(cfg, "returned_lines.toml")
+    lines = tomllib.loads(path.read_text(encoding="utf-8")).get("lines", {}) if path.is_file() else {}
+    for key, row in lines.items():
+        check_source(key, row.get("source"), records_home(cfg, "decisions"), count)
+    return lines
+
+
+def returned_group(rows, returned):
+    mine = [r for r in rows if r["label"] in returned]
+    sources = {}
+    for r in mine:
+        sources[r["label_source"]] = sources.get(r["label_source"], 0) + 1
+    return {"rows": len(mine), "label_sources": sources, "check": sorted({returned[r["label"]]["check"] for r in mine})}
 
 
 def synthetic_part(cfg, params, count):
@@ -77,7 +110,13 @@ def build(cfg, catalogue, name, params, now, reference=None):
     count, decisions = catalogue.record["ledger_count"], records_home(cfg, "decisions")
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
     never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
-    rows, validation, pictures, reasons, machine_out, with_readings = rows_of(catalogue, params, tags, pages_dir)
+    try:
+        empty_on = empty.adopted(cfg, count)
+    except empty.EmptyError as e:
+        raise TrainSetError(str(e)) from None
+    returned = load_returned(cfg, count)
+    rows, validation, pictures, reasons, machine_out, with_readings, disagree = rows_of(catalogue, params, tags,
+                                                                                      pages_dir, empty_on)
     rows, never_out, capped, listed = filter_machine(rows, never, params["writer_cap"])
     machine_out += listed
     machine_in = [r for r in rows + validation if r["label_source"] != "owner"]
@@ -92,4 +131,7 @@ def build(cfg, catalogue, name, params, now, reference=None):
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
     plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
+    plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
+    plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
+    plan["returned"] = returned_group(rows, returned)
     return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)

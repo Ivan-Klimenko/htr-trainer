@@ -16,3 +16,6 @@ reason = "The owner marked this picture as having no text."
 meaning = "the line is written in the old style"
 state = "old-style kept"
 reason = "The owner marked this line as old style; it is kept apart and not scored."
+
+[handwritten]
+meaning = "a handwritten line on a typed or printed page: it stays in Georgian sets though its document is tagged typed or printed"

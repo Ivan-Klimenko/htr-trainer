@@ -73,6 +73,9 @@ def from_record(rows):
 SCRIPTS = tuple(SCOPE["groups"]) + ("mixed",)
 
 
+KINDS = ("handwritten", "typed", "printed")     # a document's kind; typed and printed documents leave Georgian sets
+
+
 def load_tags(path, decisions_dir, ledger_count):
     """Document tags (records file, changed only by decisions): document -> {"script", "source"}; no file, no tags."""
     if not Path(path).is_file():
@@ -83,6 +86,8 @@ def load_tags(path, decisions_dir, ledger_count):
     for doc, row in documents.items():
         if row.get("script") not in SCRIPTS:
             raise SplitError(f"{doc}: unknown script {row.get('script')!r}")
+        if row.get("kind") not in (None,) + KINDS:
+            raise SplitError(f"{doc}: unknown kind {row.get('kind')!r}")
         check_source(doc, row.get("source"), decisions_dir, ledger_count)
-        tags[doc] = {"script": row["script"], "source": row["source"]}
+        tags[doc] = {"script": row["script"], "kind": row.get("kind"), "source": row["source"]}
     return tags

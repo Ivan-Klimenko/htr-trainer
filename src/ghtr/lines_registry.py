@@ -7,6 +7,7 @@ import json
 import tomllib
 
 from .cuts import cut_id
+from .empty import is_empty
 from .pictures import PictureError, box_of, make, summary, turned
 from .roots import records_home, write_record
 from .split import check_source
@@ -150,7 +151,9 @@ def settle_cut(line, cutters, page_bytes):
     line["cutter"] = next((c["cutter"] for c in reversed(line["cuts"]) if c["cutter"]), None)
     line["turned"] = turned(current["outline"])
     try:
-        line["pictures"] = summary(make(page_bytes(line), current["outline"], line.get("band")))
+        made = make(page_bytes(line), current["outline"], line.get("band"))
+        line["pictures"] = summary(made)
+        line["empty_candidate"] = is_empty(made["T"]["bytes"])
     except PictureError as e:
         raise BuildStopped(f"{line['label']}: the picture of its cut cannot be made ({e})") from None
 

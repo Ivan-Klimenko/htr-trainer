@@ -16,6 +16,7 @@ from .pages_layout import page_reader, read_layout, read_pages
 from .roots import records_home
 from .split import check_change, from_record, load
 from .stops import BuildStopped
+from .script import SHARE, script_of
 from .split import TEST_ROLES
 from .texts import (attach, count_applied, load_flags, settle_texts, start_accounting, test_state, test_states,
                     utc_moment)
@@ -57,6 +58,24 @@ def check_stamp(stamp, records, now):
         if held.get(collection, "") < ledger.to_utc(newest, f"desk stamp: {collection}"):
             raise BuildStopped(f"the ledger does not hold {collection} up to {newest}; sync and stamp again")
 
+def propose_tags(lines):
+    """A machine check proposes, never sets, a document's script: a document whose owner texts are, by script_of, at
+    least the script share in one other script."""
+    by_doc = {}
+    for line in lines.values():
+        text = line["text"] if line["text"] is not None else (line["starting_text"] or {}).get("text")
+        found = script_of(text) if text else "none"
+        if found != "none":
+            by_doc.setdefault(line["doc"], []).append(found)
+    out = []
+    for doc, found in sorted(by_doc.items()):
+        top = max(set(found), key=found.count)
+        if top not in ("Georgian", "mixed") and found.count(top) / len(found) >= SHARE:
+            out.append({"doc": doc, "script": top, "lines": found.count(top), "of": len(found),
+                        "by": "script_of on the owner's texts"})
+    return out
+
+
 def settle_state(line):
     """A test line's state and reason; a test line without one stops the build (the build's own check)."""
     if line["role"] not in TEST_ROLES:
@@ -97,7 +116,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
               "cutter_changes": cutter_changes(changes, lines),
               "unmatched_owner_lines": sum(1 for x in lines.values() if x["unmatched"] and x["starting_text"]),
               "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"]),
-              "machine_labels": machine}
+              "machine_labels": machine, "tag_proposals": propose_tags(lines),
+              "empty_picture_candidates": sorted(x["label"] for x in lines.values() if x.get("empty_candidate"))}
     return Catalogue(pages, lines, conflicts, accounting, record)
 
 

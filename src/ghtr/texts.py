@@ -83,7 +83,7 @@ def test_state(line):
     if line.get("unmatched") and line["starting_text"] is not None:
         return "needs a check", "no line of the new layout matches it."
     for value, row in FLAGS.items():
-        if value in flags(line):
+        if value in flags(line) and row.get("state"):           # a flag without a state (handwritten) sets none
             return row["state"], row["reason"]
     if line["text"] is not None and set(line["text"]) <= UNREADABLE:
         return "unreadable", "The owner could read no letter of this line on its current cut."

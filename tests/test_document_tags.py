@@ -17,9 +17,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from PIL import Image
 
-from conftest import add_saves, layout_box, stamp_for, sync_exports
+from conftest import add_saves, stamp_for, sync_exports
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
@@ -58,7 +57,6 @@ def _labels(ts):
 
 # --- Tags take documents out of Georgian sets, kept and counted -------------------------------------------------------
 
-@NOT_BUILT
 def test_tagged_documents_leave_georgian_sets(sample_setup, home):
     """document-tags: Document tags are kept, never deleted"""
     _tags(sample_setup, ["[documents.docB]", 'script = "Cyrillic"', 'source = "decision:D0001"'])
@@ -68,7 +66,6 @@ def test_tagged_documents_leave_georgian_sets(sample_setup, home):
                                                        "source": "decision:D0001"}}
 
 
-@NOT_BUILT
 def test_handwritten_lines_on_a_typed_page(sample_setup, home):
     """document-tags: Document tags are kept, never deleted"""
     _tags(sample_setup, ["[documents.docA]", 'script = "Georgian"', 'kind = "typed"', 'source = "decision:D0001"'])
@@ -81,7 +78,6 @@ def test_handwritten_lines_on_a_typed_page(sample_setup, home):
 
 # --- The picture side -------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_label_against_document_script(sample_setup, home):
     """document-tags: Script is checked on the picture side too"""
     from ghtr import trainset
@@ -96,7 +92,6 @@ def test_label_against_document_script(sample_setup, home):
 
 # --- Who sets a tag ---------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_tag_needs_decision(sample_setup, home):
     """document-tags: Who sets a document tag"""
     from ghtr.split import SplitError
@@ -123,7 +118,6 @@ def _png(image):
     return out.getvalue()
 
 
-@NOT_BUILT
 def test_empty_picture_check(sample_setup, home):
     """document-tags: Empty pictures are found"""
     from ghtr import empty
@@ -140,7 +134,6 @@ def test_empty_picture_check(sample_setup, home):
     assert "docA/p1/l01" in _labels(_build(sample_setup, home))            # listed, not taken out: not adopted
 
 
-@NOT_BUILT
 def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home):
     """document-tags: Empty pictures are found"""
     from ghtr import trainset
@@ -152,9 +145,9 @@ def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home
         _build(sample_setup, home)
     path.write_text('adopted = true\nsource = "decision:D0001"\nevaluation = { found = 6, of = 6, file = "e.json" }\n',
                     encoding="utf-8")
-    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"       # a line with no owner text and no flag
-    data = json.loads(layout.read_text(encoding="utf-8"))
-    data["lines"]["l02"] = layout_box("l02")
+    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"       # a line with no owner text and no flag,
+    data = json.loads(layout.read_text(encoding="utf-8"))                     # on a blank part of the page
+    data["lines"]["l02"] = [305, 200, 395, 330]
     layout.write_text(json.dumps(data), encoding="utf-8")
     ts = _build(sample_setup, home)
     assert ts.plan["exclusions"]["empty picture (adopted check)"] == 1          # the unlabelled blank crop goes
@@ -163,7 +156,9 @@ def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home
     disagree = ts.plan["picture_check_disagreements"]
     assert {"label": "docA/p1/l01", "state": "needs a check",
             "reason": "the owner typed text, the check calls the picture empty"} in disagree["lines"]
-    assert disagree["count"] == len(disagree["lines"]) == len(ts.rows) + len(ts.validation)
+    blank = {x["label"] for x in _catalogue(sample_setup, home).lines.values() if x.get("empty_candidate")}
+    in_set = {r["label"] for r in ts.rows + ts.validation}
+    assert disagree["count"] == len(disagree["lines"]) == len(blank & in_set)   # every owner line the check calls empty
 
 
 # --- The handwriting check: bars, mixed lines, the log ----------------------------------------------------------------
@@ -196,7 +191,6 @@ def _evaluate(sample_setup, verdicts, mixed_rule="keep", name="cand", threshold=
                                 {"random": RANDOM, "chosen": CHOSEN})
 
 
-@NOT_BUILT
 def test_handwriting_check_bars(sample_setup):
     """document-tags: Handwriting versus print is checked, and adopted only with its bars"""
     low = _evaluate(sample_setup, _verdicts(23, 2))                        # 23 / 27 + 9 mixed kept = 32 / 36 = 89 %
@@ -212,7 +206,6 @@ def test_handwriting_check_bars(sample_setup):
     assert good["random"]["mixed"] == {"n": 9, "kept": 9, "not kept": 0}
 
 
-@NOT_BUILT
 def test_mixed_rule_must_be_decided(sample_setup):
     """document-tags: Handwriting versus print is checked, and adopted only with its bars"""
     from ghtr import handwriting
@@ -225,7 +218,6 @@ def test_mixed_rule_must_be_decided(sample_setup):
     assert out["meets_bars"] is False
 
 
-@NOT_BUILT
 def test_every_evaluation_is_logged(sample_setup):
     """document-tags: Handwriting versus print is checked, and adopted only with its bars"""
     first = _evaluate(sample_setup, _verdicts(25, 5), threshold=0.5)
@@ -239,7 +231,6 @@ def test_every_evaluation_is_logged(sample_setup):
 
 # --- Lines that pass return as candidates -----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_returned_lines_counted(sample_setup, home):
     """document-tags: Lines that pass return as candidates"""
     (sample_setup["records_root"] / "returned_lines.toml").write_text(
