@@ -6,6 +6,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .script import SCOPE
+
 ROLES = ("training", "test", "test candidate", "development", "validation", "teacher test", "teacher training",
          "excluded")
 TEST_ROLES = ("test", "test candidate", "teacher test")
@@ -68,7 +70,7 @@ def from_record(rows):
     return Split({doc: dict(row) for doc, row in json.loads(json.dumps(rows)).items()})
 
 
-SCRIPTS = ("Georgian", "Cyrillic", "Latin", "mixed")
+SCRIPTS = tuple(SCOPE["groups"]) + ("mixed",)
 
 
 def load_tags(path, decisions_dir, ledger_count):

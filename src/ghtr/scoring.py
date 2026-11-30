@@ -2,9 +2,9 @@
 version's headline, the paired interval over documents (and seeds), the read-out and the best-model record.
 
 The Georgian view: NFC; punctuation (Unicode P*) removed, ⁇ kept; digits and everything in S* (№, +, =, currency
-signs) scored as Georgian-document content; "№", "N", "No" before a number become one "№"; ჶ is ფ (ჷ, ჸ stay); Mtavruli
-folds to Mkhedruli (Q17); the five old letters ჱ ჲ ჳ ჴ ჵ are scored as themselves (owner 2026-11-30: no fold);
-whitespace trimmed and collapsed. Spaces next to a digit, № or ⁇ cost nothing
+signs) scored as Georgian-document content; "№", "N", "No" before a number become one "№"; Mtavruli folds to Mkhedruli
+(Q17); every out-of-scope character (the script module's scope table) is scored in its group's bucket, never folded
+(owner 2026-11-30); whitespace trimmed and collapsed. Spaces next to a digit, № or ⁇ cost nothing
 and are not counted; a space inside a foreign phrase belongs to that foreign bucket; a ⁇ in the reference matches any
 reading there at no cost.
 """
@@ -16,17 +16,14 @@ from importlib.resources import files
 from pathlib import Path
 
 from . import __version__, reading, testset
-from .script import is_mtavruli, letter_script, to_mkhedruli
+from .script import bucket_of, buckets, group_of, is_mtavruli, to_mkhedruli
 from .roots import records_home, run_folder, write_record
 
-BUCKETS = ("Georgian", "Latin", "Cyrillic")
-FOREIGN = ("Latin", "Cyrillic")
 DOUBT = "⁇"
 DRAWS = 4000          # bootstrap draws, a named value (spec scoring)
 SEED = 0              # bootstrap seed, a named value
 CARRY = 0.8           # "a few lines carry most of a difference": this share of it
 NUMBER_SIGN = re.compile(r"(?:№|\bNo\.?|\bN\.?)\s*(?=\d)")
-SAME_LETTER = {"ჶ": "ფ"}        # an owner decision; ჷ and ჸ stay themselves, and so do the five old letters
 
 
 class ScoreError(Exception):
@@ -36,20 +33,14 @@ class ScoreError(Exception):
 # --- The Georgian view ----------------------------------------------------------------------------------------------
 
 def fold(ch):
-    """Mtavruli to Mkhedruli, and ჶ to ფ."""
-    return SAME_LETTER.get(ch, to_mkhedruli(ch))
+    """Mtavruli to Mkhedruli; nothing else is folded (out-of-scope letters are scored as themselves)."""
+    return to_mkhedruli(ch)
 
 
 def view(text):
     text = NUMBER_SIGN.sub("№", unicodedata.normalize("NFC", text or ""))
     kept = "".join(fold(ch) for ch in text if ch == DOUBT or not unicodedata.category(ch).startswith("P"))
     return " ".join(kept.split())
-
-
-def script(ch):
-    """A character's bucket script, from the package's one script function (None for digits, symbols, spaces)."""
-    found = letter_script(ch)
-    return found if found in BUCKETS else None
 
 
 def neighbours(text, i):
@@ -64,14 +55,15 @@ def free_space(text, i):
 
 
 def bucket(text, i):
-    """The bucket of a character: its script, or for a space inside a foreign phrase that foreign script (rule e)."""
+    """The bucket of a character (from the scope table); a space between two letters of one out-of-scope group belongs
+    to that group (rule e)."""
     ch = text[i]
     if ch == " ":
         left, right = neighbours(text, i)
-        if left and right and script(left) == script(right) and script(left) in FOREIGN:
-            return script(left)
+        if left and right and bucket_of(group_of(left)) == bucket_of(group_of(right)) != "Georgian":
+            return bucket_of(group_of(left))
         return "Georgian"
-    return script(ch) if script(ch) in FOREIGN else "Georgian"
+    return bucket_of(group_of(ch))
 
 
 # --- Character edits by bucket --------------------------------------------------------------------------------------
@@ -116,7 +108,7 @@ def deletion_cost(ref, i):
 
 def charge(ref, hyp, steps):
     """Each error to its bucket (the reference character's, or an inserted character's script), and what ⁇ took."""
-    errors, absorbed = dict.fromkeys(BUCKETS, 0), []
+    errors, absorbed = dict.fromkeys(buckets(), 0), []
     for kind, i, j, k in steps:
         if kind == "doubt":
             absorbed.append(j - k)
@@ -131,7 +123,7 @@ def charge(ref, hyp, steps):
 
 def count_chars(ref):
     """The reference characters that count, by bucket (not ⁇, not a free space)."""
-    chars = dict.fromkeys(BUCKETS, 0)
+    chars = dict.fromkeys(buckets(), 0)
     for i in range(len(ref)):
         if deletion_cost(ref, i):
             chars[bucket(ref, i)] += 1
@@ -143,7 +135,7 @@ def line_errors(reference, reading_text):
     ref, hyp = view(reference), view(reading_text)
     steps, _ = align(ref, hyp)
     charged, chars = charge(ref, hyp, steps), count_chars(ref)
-    out = {b: (charged["errors"][b], chars[b]) for b in BUCKETS}
+    out = {b: (charged["errors"][b], chars[b]) for b in buckets()}
     out["absorbed"] = charged["absorbed"]
     return out
 
@@ -157,9 +149,10 @@ def check_known():
     table = known_table()
     for row in table:
         got = line_errors(row["reference"], row["reading"])
-        for name, key in (("Georgian", "georgian"), ("Latin", "latin"), ("Cyrillic", "cyrillic")):
-            if got[name] != tuple(row[key]):
-                raise ScoreError(f"check: {row['why']} gives {got[name]}, the known number is {tuple(row[key])}")
+        for name in buckets():
+            known = tuple(row["buckets"].get(name, (0, 0)))
+            if got[name] != known:
+                raise ScoreError(f"check: {row['why']} gives {got[name]}, the known number is {known}")
     return len(table)
 
 
@@ -178,7 +171,7 @@ def score(rows):
     for part in ("headline", "foreign"):
         lines = [line_errors(r["text"], r.get("read")) for r in rows if r["set"] == part]
         if lines or part == "headline":
-            out[part] = {b: pooled([line[b] for line in lines]) for b in BUCKETS}
+            out[part] = {b: pooled([line[b] for line in lines]) for b in buckets()}
             out[part]["lines"] = len(lines)
     return out
 
@@ -330,11 +323,9 @@ def readout(cfg, reads, name, test_version=None):
     rows = {m: [rows_of(cfg, f, version_rows) for f in folders] for m, folders in reads.items()}
     for m, seeds in rows.items():
         s = score([r for run in seeds for r in run])
-        latin, cyrillic = s["headline"]["Latin"], s["headline"]["Cyrillic"]
+        beside = "".join(f"; {b} {s['headline'][b]:.2f}" for b in buckets()[1:] if s["headline"][b] is not None)
         lines.append(f"official: {m} Georgian {s['headline']['Georgian']:.2f} on {version} "
-                     f"({s['headline']['lines'] // len(seeds)} headline lines, {len(seeds)} seed(s))"
-                     + (f"; Latin {latin:.2f}" if latin is not None else "")
-                     + (f"; Cyrillic {cyrillic:.2f}" if cyrillic is not None else ""))
+                     f"({s['headline']['lines'] // len(seeds)} headline lines, {len(seeds)} seed(s)){beside}")
     for m, seeds in rows.items():
         counts = [line_errors(r["text"], r.get("read"))["absorbed"] for run in seeds for r in run
                   if r["set"] == "headline"]

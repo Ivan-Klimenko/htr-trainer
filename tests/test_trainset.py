@@ -432,7 +432,6 @@ def test_known_bad_manifest_changed_since_the_build(sample_setup, ledger_home):
 
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
 def test_one_old_letter_in_a_training_line_stays(sample_setup, ledger_home):
     """training-set: Main model is Georgian only; languages are their own recipe"""
     _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "შჳლი და სახლი",
@@ -442,7 +441,6 @@ def test_one_old_letter_in_a_training_line_stays(sample_setup, ledger_home):
     assert not any("old letter" in reason for reason in ts.plan["exclusions"])
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
 def test_old_georgian_line_is_its_own_set(sample_setup, ledger_home):
     """training-set: Main model is Georgian only; languages are their own recipe"""
     _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "ჱჲჳ ჴჵ",

@@ -124,8 +124,6 @@ def exclusion(line, tags):
     if line["text"] is None and line["starting_text"] is None:
         return NO_TEXT
     text = line["text"] if line["text"] is not None else line["starting_text"]["text"]
-    if script.old_letters(text):
-        return f"old letter {script.old_letters(text)} in a modern-set line (for the owner's check)"
     if script.script_of(text) not in ("Georgian", "none"):
         return f"main model is Georgian only: {script.script_of(text)}"
     return None

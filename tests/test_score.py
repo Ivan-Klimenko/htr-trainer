@@ -22,9 +22,6 @@ import json
 import pytest
 
 
-NOT_BUILT_SCOPE = pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
-
-
 def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
     return {"id": line, "label": line, "doc": doc, "set": set_name, "text": text, "read": read}
 
@@ -90,7 +87,6 @@ TABLE = [
 ]
 
 
-@NOT_BUILT_SCOPE
 @pytest.mark.parametrize("reference, reading, expected, why", TABLE, ids=[r[3] for r in TABLE])
 def test_scoring_table(reference, reading, expected, why):
     """scoring: One scorer, the Georgian view"""
@@ -107,7 +103,6 @@ def test_fold_rule():
     assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ჳ ჲ ჱ ჵ ჴ"
 
 
-@NOT_BUILT_SCOPE
 def test_known_numbers_are_the_table(sample_setup):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -270,7 +265,7 @@ def test_known_bad_check_line_differs(two_reads, monkeypatch):
     from ghtr import scoring
 
     table = scoring.known_table()
-    table[0] = dict(table[0], georgian=[5, 18])
+    table[0] = dict(table[0], buckets={**table[0]["buckets"], "Georgian": [5, 18]})
     monkeypatch.setattr(scoring, "known_table", lambda: table)
     with pytest.raises(scoring.ScoreError, match=r"^check: .* gives \(0, 18\), the known number is \(5, 18\)"):
         scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")
@@ -358,17 +353,15 @@ def test_readout_shows_fold_and_absorption(two_reads):
 # --- Review notes of link 10 (htr-e8) -------------------------------------------------------------------------------
 
 
-@NOT_BUILT_SCOPE
 def test_known_table_has_every_group():
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
 
     table = scoring.known_table()
     for group in scoring.buckets():
-        assert any(row["buckets"].get(group, (0, 0)) != [0, 0] for row in table), group
+        assert any(row["buckets"].get(group, [0, 0]) != [0, 0] for row in table), group
 
 
-@NOT_BUILT_SCOPE
 def test_adding_a_group_to_scope_is_one_table_change(monkeypatch):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring, script
@@ -407,5 +400,6 @@ def test_alignment_charge_and_count_alone():
     ref, hyp = scoring.view("ორი სამი"), scoring.view("ორისამი")
     steps, cost = scoring.align(ref, hyp)
     assert cost == 1
-    assert scoring.charge(ref, hyp, steps)["errors"] == {"Georgian": 1, "Latin": 0, "Cyrillic": 0}
-    assert scoring.count_chars(ref) == {"Georgian": 8, "Latin": 0, "Cyrillic": 0}
+    none = dict.fromkeys(scoring.buckets(), 0)
+    assert scoring.charge(ref, hyp, steps)["errors"] == {**none, "Georgian": 1}
+    assert scoring.count_chars(ref) == {**none, "Georgian": 8}

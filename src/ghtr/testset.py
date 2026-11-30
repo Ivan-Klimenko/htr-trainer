@@ -20,7 +20,7 @@ from .script import script_of
 from .split import TEST_ROLES, load_tags
 
 TEACHER_DRAW = 10
-FOREIGN_SCRIPTS = ("Latin", "Cyrillic", "mixed")
+
 SETS = ("headline", "old-style", "foreign")
 OLD_STYLE_NOTE = "text and picture of the cut the owner checked"
 TEACHER_BLOCK = "This line belongs to the teacher's block outside the fixed 10-line draw."
@@ -249,7 +249,7 @@ def place(line, draw, tags, pages):
     if tag and tag["script"] != "Georgian":
         why = f"document tagged {tag['script']} ({tag['source']})"
         return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why))
-    set_name = "foreign" if script_of(line["text"]) in FOREIGN_SCRIPTS else "headline"
+    set_name = "headline" if script_of(line["text"]) in ("Georgian", "none") else "foreign"
     return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages))
 
 

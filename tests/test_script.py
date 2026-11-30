@@ -7,7 +7,6 @@ Latin; digits and punctuation alone are "none"; ⁇ is not a letter.
 """
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
 
 
 TABLE = [
@@ -23,8 +22,8 @@ TABLE = [
     ("⁇ ⁇", "none"),
     ("", "none"),
     ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "Georgian"),                       # Mtavruli capitals are Georgian
-    pytest.param("ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "old Georgian", marks=NOT_BUILT),   # Nuskhuri: out of scope (owner 2026-11-30)
-    pytest.param("ჱ ჲ ჳ ჴ ჵ ჶ ჷ ჸ", "old Georgian", marks=NOT_BUILT),
+    ("ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "old Georgian"),   # Nuskhuri: out of scope (owner 2026-11-30)
+    ("ჱ ჲ ჳ ჴ ჵ ჶ ჷ ჸ", "old Georgian"),
     ("გამარჯობა ჴ", "Georgian"),                    # one old letter in a modern line: still Georgian
 ]
 
@@ -60,7 +59,6 @@ def test_language_edges(text, script):
 
 
 
-@NOT_BUILT
 def test_every_georgian_code_point_has_a_group():
     """document-tags: One language function"""
     import unicodedata

@@ -405,7 +405,6 @@ def test_cli_testset_build_and_check(sample_setup, capsys):
 
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet (the scope table)")
 def test_old_georgian_line_goes_to_the_foreign_set(sample_setup, ledger_home, tests_home):
     """test-sets: Sets inside a version"""
     _plant(sample_setup, ledger_home, "answers", {"text": "ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "cut": cut_id(layout_box("l01"))}, "nusk")
