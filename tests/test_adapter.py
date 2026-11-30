@@ -1,0 +1,323 @@
+"""training: Every model provides one interface. soups: An average of models is the exact mean of their changes.
+
+The real model's adapter (level 2): a LoRA adapter on the base model, behind the same interface as the tiny model.
+Its logic that needs no model is tested here anywhere, against a made-up tokenizer and a tiny random layer:
+
+- the doubt rule "masked in the loss": masked character spans map to the target tokens that touch them (a token
+  straddling a mask edge is masked; a character split over several byte tokens masks all of them); prompt tokens never
+  count in the loss;
+- the start identity (base hash, seed, rank, alpha, target modules, init) and the base registration (path, size and
+  modification time of each file, sha256): a base whose size or time differs from its record is refused until re-hashed;
+- save and load with a hash over the tensors, the base and the tokenizer;
+- processor and reading settings as values with sources, never constants: each named, each with where it comes from;
+- the soup as a concatenated adapter: B = [B1/N ... BN/N], A = [A1; ...; AN] gives exactly the mean of the members'
+  changes; a soup can be a member (ranks add; the record states the parts); members must share base, unit rank,
+  alpha and target modules.
+
+What needs the real tokenizer, processor and weights is the named group `real_model`: it runs where the configuration
+names the registered base (GHTR_REAL_MODEL) and is otherwise reported by name and count as "not run here: needs the
+real model input", never skipped in silence.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+import torch
+
+building = pytest.mark.xfail(strict=True, reason="tests-first: (d) the real model's adapter")
+
+GEO = "ქართული"          # seven Mkhedruli letters, three UTF-8 bytes each
+
+
+class MadeUpTokenizer:
+    """Byte-level pieces like the real one: ASCII letters merge in pairs; a Georgian letter is two tokens that both point
+    at that one character (its bytes split 2 + 1); a space is its own token."""
+
+    def __call__(self, text, return_offsets_mapping=True, add_special_tokens=False):
+        ids, offsets, i = [], [], 0
+        while i < len(text):
+            ch = text[i]
+            if ch.isascii() and ch.isalpha() and i + 1 < len(text) and text[i + 1].isascii() and text[i + 1].isalpha():
+                ids.append(1000 + ord(ch)); offsets.append((i, i + 2)); i += 2
+            elif not ch.isascii():
+                ids += [2000 + ord(ch) % 500, 3000 + ord(ch) % 500]; offsets += [(i, i + 1), (i, i + 1)]; i += 1
+            else:
+                ids.append(ord(ch)); offsets.append((i, i + 1)); i += 1
+        return {"input_ids": ids, "offset_mapping": offsets}
+
+
+# --- the doubt rule: masked in the loss ------------------------------------------------------------------------------
+
+@building
+def test_masked_characters_mask_their_tokens():
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    tok = MadeUpTokenizer()
+    text = "ab" + GEO                                   # tokens: "ab" | 7 letters x 2 byte tokens
+    ids, labels = adapter.target_labels(tok, text, [])
+    assert labels == ids and len(ids) == 1 + 14
+    _, labels = adapter.target_labels(tok, text, [(2, 3)])        # the first Georgian letter
+    assert labels[1:3] == [adapter.IGNORE, adapter.IGNORE] and adapter.IGNORE not in labels[3:] + labels[:1]
+    _, labels = adapter.target_labels(tok, text, [(1, 2)])        # half of the merged "ab": the token straddles the edge
+    assert labels[0] == adapter.IGNORE and adapter.IGNORE not in labels[1:]
+    _, labels = adapter.target_labels(tok, text, [(3, 5)])        # letters 2-3: four byte tokens
+    assert labels.count(adapter.IGNORE) == 4 and labels[3:7] == [adapter.IGNORE] * 4
+
+
+@building
+def test_prompt_never_counts_and_the_end_token_does():
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    ids, labels = adapter.join_labels(prompt_ids=[7, 8, 9], target_ids=[21, 22], target_labels=[21, adapter.IGNORE],
+                                      end_id=2)
+    assert ids == [7, 8, 9, 21, 22, 2]
+    assert labels == [adapter.IGNORE] * 3 + [21, adapter.IGNORE, 2]
+
+
+@building
+def test_a_line_all_masked_is_refused():
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    with pytest.raises(adapter.AdapterError, match="nothing left to learn"):
+        adapter.target_labels(MadeUpTokenizer(), GEO, [(0, len(GEO))])
+
+
+# --- identity, base registration, save and load ----------------------------------------------------------------------
+
+@building
+def test_start_identity_names_everything_the_start_depends_on():
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    base = dict(base_sha256="b" * 64, seed=1, unit_rank=32, alpha=64, targets=("q_proj", "v_proj"), init="lora default")
+    first = adapter.start_identity(**base)
+    assert first == adapter.start_identity(**base)
+    for key, other in (("base_sha256", "c" * 64), ("seed", 2), ("unit_rank", 16), ("alpha", 32),
+                       ("targets", ("q_proj",)), ("init", "gaussian")):
+        assert adapter.start_identity(**{**base, key: other}) != first, key
+
+
+@building
+def test_base_is_refused_after_a_change_until_rehashed(tmp_path):
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / "model-00001.safetensors").write_bytes(b"x" * 100)
+    (base / "config.json").write_text("{}", encoding="utf-8")
+    record = adapter.register_base(base)
+    assert set(record["files"]) == {"model-00001.safetensors", "config.json"} and len(record["sha256"]) == 64
+    assert adapter.check_base(record) == record["sha256"]
+    os.utime(base / "model-00001.safetensors", ns=(1, 1))
+    with pytest.raises(adapter.AdapterError, match=r"model-00001\.safetensors.*changed since it was hashed"):
+        adapter.check_base(record)
+    again = adapter.register_base(base)
+    assert again["sha256"] == record["sha256"]                    # same bytes: the full re-hash confirms it
+    assert adapter.check_base(again) == record["sha256"]
+
+
+def _tiny_adapter(seed, unit_rank=2, parts=1, alpha=4, base="b" * 64, targets=("layer",)):
+    g = torch.Generator().manual_seed(seed)
+    rank = unit_rank * parts
+    tensors = {"layer.lora_A": torch.randn(rank, 5, generator=g, dtype=torch.float64),
+               "layer.lora_B": torch.randn(3, rank, generator=g, dtype=torch.float64)}
+    return {"base_sha256": base, "tokenizer_sha256": "t" * 64, "unit_rank": unit_rank, "parts": parts,
+            "alpha": alpha * parts, "targets": list(targets), "tensors": tensors}
+
+
+@building
+def test_adapter_saves_and_loads_by_hash(tmp_path):
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    made = _tiny_adapter(1)
+    digest = adapter.save(tmp_path / "adapter", made)
+    loaded = adapter.load(tmp_path / "adapter")
+    assert adapter.digest(loaded) == digest and torch.equal(loaded["tensors"]["layer.lora_A"],
+                                                            made["tensors"]["layer.lora_A"])
+    assert adapter.digest({**made, "base_sha256": "c" * 64}) != digest      # the base is part of the identity
+    meta = json.loads((tmp_path / "adapter" / "adapter.json").read_text(encoding="utf-8"))
+    meta["alpha"] = 8
+    (tmp_path / "adapter" / "adapter.json").write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(adapter.AdapterError, match="do not match the hash saved with them"):
+        adapter.load(tmp_path / "adapter")
+
+
+# --- settings are values with sources --------------------------------------------------------------------------------
+
+def _settings(**changes):
+    values = {"letter_height": {"value": 40, "source": "card C9: owner's letter-height rule"},
+              "min_pixels": {"value": 3136, "source": "processor docs, pinned version"},
+              "max_pixels": {"value": 1003520, "source": "processor docs, pinned version"},
+              "prompt": {"value": "Read the line.", "source": "card C9"},
+              "chat_template_sha256": {"value": "a" * 64, "source": "the base's tokenizer_config.json"},
+              "max_new_tokens": {"value": 128, "source": "card C9: longest test line in tokens x 1.5"},
+              "decoding": {"value": "greedy", "source": "generation docs, pinned version"}}
+    values.update(changes)
+    return values
+
+
+@building
+def test_settings_are_values_with_sources():
+    """training: Every model provides one interface"""
+    from ghtr import adapter
+
+    flat = adapter.settings(_settings(), view="T/1")
+    assert flat["letter_height"] == 40 and flat["decoding"] == "greedy"
+    assert adapter.settings_sources(_settings())["min_pixels"] == "processor docs, pinned version"
+    with pytest.raises(adapter.AdapterError, match="max_pixels has no source"):
+        adapter.settings(_settings(max_pixels={"value": 1003520, "source": ""}), view="T/1")
+    without = _settings()
+    del without["prompt"]
+    with pytest.raises(adapter.AdapterError, match="prompt is not set"):
+        adapter.settings(without, view="T/1")
+    with pytest.raises(adapter.AdapterError, match="stored_size is not set"):
+        adapter.settings(_settings(), view="V2/1")                 # V2/1 lines are read at their stored size
+
+
+# --- soups: the concatenated adapter ---------------------------------------------------------------------------------
+
+def _mean(changes):
+    return sum(changes) / len(changes)
+
+
+@building
+@pytest.mark.parametrize("n", [2, 3])
+def test_soup_is_mean_of_changes(n):
+    """soups: An average of models is the exact mean of their changes"""
+    from ghtr import adapter
+
+    members = [_tiny_adapter(seed) for seed in range(n)]
+    soup = adapter.soup(members)
+    assert (soup["unit_rank"], soup["parts"]) == (2, n)
+    assert soup["tensors"]["layer.lora_A"].shape == (2 * n, 5)
+    assert torch.allclose(adapter.change(soup, "layer"), _mean([adapter.change(m, "layer") for m in members]),
+                          atol=1e-12)
+
+
+@building
+def test_a_soup_can_be_a_member():
+    """soups: An average of models is the exact mean of their changes"""
+    from ghtr import adapter
+
+    a, b, c = (_tiny_adapter(seed) for seed in (1, 2, 3))
+    ab = adapter.soup([a, b])
+    abc = adapter.soup([ab, c])
+    assert abc["parts"] == 3 and abc["tensors"]["layer.lora_B"].shape == (3, 6)
+    want = _mean([adapter.change(ab, "layer"), adapter.change(c, "layer")])
+    assert torch.allclose(adapter.change(abc, "layer"), want, atol=1e-12)
+
+
+@building
+@pytest.mark.parametrize("field,other", [("unit_rank", 4), ("base_sha256", "c" * 64), ("targets", ("other",)),
+                                         ("alpha", 8)])
+def test_soup_refuses_mismatched_members(field, other):
+    """soups: An average of models is the exact mean of their changes
+
+    Known-bad: Two members with different ranks"""
+    from ghtr import adapter
+
+    a = _tiny_adapter(1)
+    b = _tiny_adapter(2, **{field: other})
+    with pytest.raises(adapter.AdapterError, match=rf"{field}: member 1 .* member 2"):
+        adapter.soup([a, b])
+
+
+@building
+def test_a_soup_loads_through_the_one_loader(tmp_path):
+    """soups: An average of models is the exact mean of their changes"""
+    from ghtr import adapter
+
+    soup = adapter.soup([_tiny_adapter(1), _tiny_adapter(2)])
+    digest = adapter.save(tmp_path / "soup", soup)
+    loaded = adapter.load(tmp_path / "soup")                      # the same loader as a single adapter
+    assert adapter.digest(loaded) == digest and loaded["parts"] == 2
+
+
+# --- the named group: needs the real model input ---------------------------------------------------------------------
+
+@building
+def test_real_model_group_is_reported_where_it_cannot_run(tmp_path):
+    """rehearsal: One rehearsal command, two levels"""
+    (tmp_path / "test_x.py").write_text(
+        "\n".join(["import pytest", "", "needs = pytest.mark.real_model", "", "", "@needs",
+                   "def test_needs_the_base():", "    assert True", "", "", "def test_plain():", "    assert True", ""]),
+        encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "GHTR_REAL_MODEL"}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-p", "ghtr.testing", "-p", "no:cacheprovider", "-q",
+                           str(tmp_path)], capture_output=True, text=True, cwd=tmp_path, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "not run here: needs the real model input: 1 test (test_x.py::test_needs_the_base)" in done.stdout
+    assert "1 passed" in done.stdout and "skipped" not in done.stdout
+
+
+# --- level 2 proofs (deterministic, no thresholds): the real model input is needed --------------------------------------
+
+def _real():
+    """The registered base named by GHTR_REAL_MODEL, checked against its record."""
+    from ghtr import adapter
+
+    record = json.loads(open(os.environ["GHTR_REAL_MODEL"], encoding="utf-8").read())
+    adapter.check_base(record)
+    return record
+
+
+@building
+@pytest.mark.real_model
+def test_real_tokenizer_masks_georgian():
+    """training: Every model provides one interface"""
+    from ghtr import adapter, models
+
+    model = models.get(models.REAL, None, 1, base=_real())
+    text = GEO + " ⁇" + GEO[1:]                        # a doubtful first letter of the second word
+    ids, labels = adapter.target_labels(model.tokenizer, text, [(8, 9)])
+    kept = model.tokenizer.decode([i for i, l in zip(ids, labels) if l != adapter.IGNORE])
+    assert "⁇" not in kept and GEO in kept
+
+
+@building
+@pytest.mark.real_model
+def test_real_model_input_is_the_same_in_trainer_and_reader():
+    """training: Every model provides one interface"""
+    from ghtr import models
+    from ghtr.loader import sample_pictures
+
+    model = models.get(models.REAL, None, 1, base=_real())
+    for picture in sample_pictures(2):
+        assert model.trainer_input(picture)["sha256"] == model.reader_input(picture)["sha256"]
+
+
+@building
+@pytest.mark.real_model
+def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
+    """training: Every model provides one interface"""
+    from ghtr import models
+    from ghtr.loader import sample_pictures
+
+    model = models.get(models.REAL, None, 1, base=_real())
+    pictures = sample_pictures(2)
+    first = model.read(pictures)
+    assert model.read(pictures) == first
+    digest = model.save(tmp_path / "m")
+    again = models.load(tmp_path / "m")
+    assert again.hash() == digest and again.read(pictures) == first
+
+
+@building
+@pytest.mark.real_model
+def test_real_soup_of_a_model_with_itself_reads_alike(tmp_path):
+    """soups: An average of models is the exact mean of their changes"""
+    from ghtr import adapter, models
+    from ghtr.loader import sample_pictures
+
+    model = models.get(models.REAL, None, 1, base=_real())
+    model.save(tmp_path / "m")
+    adapter.save(tmp_path / "soup", adapter.soup([adapter.load(tmp_path / "m"), adapter.load(tmp_path / "m")]))
+    pictures = sample_pictures(2)
+    assert models.load(tmp_path / "soup").read(pictures) == model.read(pictures)

@@ -569,3 +569,7 @@ why = "a planted string in a test"
 [[georgian]]
 sha256 = "9fb1100198c47f569e0a0d6a01a2c86ea357b820e97f4869667df58c8d34cea6"
 why = "a planted string in a test"
+
+[[georgian]]
+sha256 = "1913de9e5857a2bbd8080894798fe5693b21c531bfc4ed73dabb259ca51a8fec"
+why = "the dictionary word 'Georgian', planted in the adapter tests; not owner text"
