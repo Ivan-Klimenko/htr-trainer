@@ -317,8 +317,8 @@ def summary(acc):
     lines += [f"listed: {why}: {n}" for why, n in acc["listed"].items()]
     lines.append(f"to confirm (typed by a person, origin not shown as the owner's): {acc['to_confirm']}")
     for name, row in acc["store"].items():
-        lines.append(f"desk store {name}: {row['store']} lines, {row['carried']} carried, missing "
-                     f"{len(row['missing'])}" + (f": {', '.join(row['missing'])}" if row["missing"] else ""))
+        lines.append(f"desk store {name}: {row['store']} lines = {row['carried']} carried + {row.get('waiting', 0)} "
+                     f"waiting, missing {len(row['missing'])}" + (f": {', '.join(row['missing'])}" if row["missing"] else ""))
     lines.append(f"unexplained: {acc['unexplained']}")
     return "\n".join(lines) + "\n"
 

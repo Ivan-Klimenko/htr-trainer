@@ -77,6 +77,11 @@ def dry_run(cfg, name, now):
         decisions.setdefault("language_drop", decision("language_drop", found["language_drop"],
                                                        "documents taken out by language (owner 2026-11-30)"))
         tags[doc] = {"script": SCRIPTS.get(language, "other"), "source": "decision:IMP-language_drop"}
+    for doc, row in sorted(data.get("kind_tags", {}).items()):         # the owner's own page-level taps (e.g. printed)
+        decisions.setdefault("kind_tags", decision("kind_tags", found["kind_tags"],
+                                                   "document kinds the owner set by their own exclusion taps"))
+        tags.setdefault(doc, {"script": "Georgian", "source": "decision:IMP-kind_tags"})
+        tags[doc]["kind"] = row["kind"]
     seen_rows = data.get("documents_seen", {})
     seen = sorted(set(seen_rows) | set(tags))
     no_record = [doc for doc in seen if doc not in roles]
@@ -108,7 +113,8 @@ def dry_run(cfg, name, now):
                   for doc, r in sorted(roles.items())]
     (folder / "split.toml").write_text("# Imported from the old project's role records (c1).\n\n" + "\n".join(split_rows),
                                        encoding="utf-8")
-    tag_rows = [f'[documents."{doc}"]\nscript = "{t["script"]}"\nsource = "{t["source"]}"\n' for doc, t in tags.items()]
+    tag_rows = [f'[documents."{doc}"]\nscript = "{t["script"]}"\n' + (f'kind = "{t["kind"]}"\n' if t.get("kind") else "")
+                + f'source = "{t["source"]}"\n' for doc, t in sorted(tags.items())]
     (folder / "document_tags.toml").write_text("\n".join(tag_rows), encoding="utf-8")
     (folder / "teacher_draw.json").write_text(json.dumps({"decision": "IMP-test_version", "lines": draw}, indent=1)
                                               + "\n", encoding="utf-8")

@@ -41,6 +41,7 @@ RECORDS = {"test_version": ("test_v85.jsonl", "".join(json.dumps(r) + "\n" for r
            "teacher_training": ("teacher_training.json", json.dumps(["tch_articles"])),
            "tag_proposals": ("tag_proposals.json", json.dumps({"t2": {"script": "Latin", "evidence": "old tagger"}})),
            "owner_texts": ("owner_texts.json", json.dumps({"t2": ["XII თავი ქალაქი"]})),
+           "kind_tags": ("kind_tags.json", json.dumps({"t1": {"kind": "printed", "source": "old ledger seq 9"}})),
            "old_catalogue_roles": ("old_catalogue_roles.json", json.dumps({"t1": "training", "v1": "development"})),
            "documents_seen": ("documents_seen.json", json.dumps(
                {d: {"lines": 2, "owner_texts": 0} for d in ["d1", "d2", "d3", "d4", "d5", "s1", "v1", "e1", "t1",
@@ -114,7 +115,7 @@ def test_language_drop_tags(setup):
     """document-tags: Who sets a document tag"""
     _, folder = _run(setup)
     tags = tomllib.loads((folder / "document_tags.toml").read_text(encoding="utf-8"))["documents"]
-    assert {doc: row["script"] for doc, row in tags.items()} == {"g1": "Latin", "r1": "Cyrillic"}
+    assert {doc: row["script"] for doc, row in tags.items() if doc != "t1"} == {"g1": "Latin", "r1": "Cyrillic"}
     assert all(row["source"].startswith("decision:") for row in tags.values())
 
 
@@ -208,3 +209,12 @@ def test_two_tests_are_a_note_and_an_empty_record_is_said(setup):
     assert {"doc": "d4", "kept": "teacher test", "also": "test",
             "why": "in the teacher pages and in the sealed page test"} in out["notes"]
     assert not [c for c in out["conflicts"] if c["doc"] == "d4"]
+
+
+def test_owner_page_exclusion_becomes_a_kind_tag(setup):
+    """document-tags: Document tags are kept, never deleted"""
+    _, folder = _run(setup)
+    tags = tomllib.loads((folder / "document_tags.toml").read_text(encoding="utf-8"))["documents"]
+    assert (tags["t1"]["kind"], tags["t1"]["source"]) == ("printed", "decision:IMP-kind_tags")
+    roles = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
+    assert roles["t1"]["role"] == "training"                                # a kind tag never changes a role
