@@ -14,7 +14,6 @@ import pytest
 
 from test_train import _run, _variant, ready  # noqa: F401  (the trained sample, built and approved)
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def _state(path):
@@ -25,7 +24,6 @@ def _state(path):
 
 # --- The exact mean ---------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_soup_is_mean_of_changes(ready):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups
@@ -44,7 +42,6 @@ def test_soup_is_mean_of_changes(ready):
     assert saved["members"] == record["members"] and saved["view"] == "T/1"
 
 
-@NOT_BUILT
 def test_soup_refuses_mismatched_members(ready):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups
@@ -57,7 +54,6 @@ def test_soup_refuses_mismatched_members(ready):
         soups.make(ready["cfg"], "soup1", [ready["tmp"] / "run_a", ready["tmp"] / "run_b"])
 
 
-@NOT_BUILT
 def test_averaged_model_view_from_its_members():
     """reading: Read the way the model trained"""
     from ghtr import soups
@@ -71,7 +67,6 @@ def test_averaged_model_view_from_its_members():
 
 # --- A round is fixed before any read ---------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_soup_round_fixed_before_reads(ready):
     """soups: Candidates fixed before any read"""
     from ghtr import soups
@@ -109,7 +104,6 @@ def _model(right_share, docs=20, per_doc=10, seed=0):
     return _rows([(f"d{d}", rng.random() < right_share) for d in range(docs) for _ in range(per_doc)])
 
 
-@NOT_BUILT
 def test_soup_call_rule():
     """soups: Better only against each of the top three"""
     from ghtr import soups
@@ -123,7 +117,6 @@ def test_soup_call_rule():
     assert mixed["call"] == "level" and mixed["against"]["m3"]["verdict"] == "no difference shown"
 
 
-@NOT_BUILT
 def test_veto_set_never_chooses_when_wide():
     """soups: Better only against each of the top three"""
     from ghtr import soups
@@ -136,7 +129,6 @@ def test_veto_set_never_chooses_when_wide():
     assert "wider than the differences it would decide" in out["veto"]["why"]
 
 
-@NOT_BUILT
 def test_veto_set_vetoes():
     """soups: Better only against each of the top three"""
     from ghtr import soups

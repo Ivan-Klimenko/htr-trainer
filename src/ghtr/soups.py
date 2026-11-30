@@ -1,0 +1,155 @@
+"""Soups (spec soups): averaging trained models, fixing a round before any read, and the call against the top three.
+
+A soup is its members' shared start plus the mean of their changes from it, recorded with its members, their model
+hashes, the start and the picture view. Members must share the model, its character set and settings, and the start;
+for the tiny sample model the start is its random initialisation (the real model's adapter rank and target modules
+come with level 2). A soup whose members trained on different pictures has no view by rule: the round states it.
+
+A round's candidates and predictions are written once, before any read; a candidate read later is shown late and
+counted. The call is "better" only when the paired document interval against each of the top three excludes 0. The veto
+set (owner 2026-11-30, Q8) can only veto: its verdict and line count are shown, never its lines, and it never chooses.
+"""
+import json
+from pathlib import Path
+
+from . import models, scoring
+from .roots import RecordChanged, append_record, create_record, existing_run, records_home, run_folder
+
+METHOD = "the shared start plus the mean of the members' changes from it"
+HISTORY_NOT_IMPORTED = "earlier choices on these lines not yet imported"
+
+
+class SoupError(Exception):
+    pass
+
+
+# --- The average ------------------------------------------------------------------------------------------------------
+
+def view_of(views, stated=None):
+    """The picture view a soup is read in: its members' one view, or the view the round states with its reason."""
+    found = sorted(set(views))
+    if len(found) == 1:
+        return found[0]
+    if stated and stated.get("view") in found and stated.get("why"):
+        return stated["view"]
+    raise SoupError(f"members trained on different pictures: {', '.join(found)}; the round states the view")
+
+
+def member(cfg, folder):
+    folder = Path(folder)
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+    plan = json.loads((existing_run(cfg, "trainsets", receipt["trainset"]) / "plan.json").read_text(encoding="utf-8"))
+    return {"run": folder.name, "folder": folder, "model_sha256": result["model_sha256"],
+            "start": receipt["starting_model"]["sha256"], "model": receipt["recipe"]["model"],
+            "charset": receipt["charset"], "processor": receipt["processor"], "seed": receipt["recipe"]["seed"],
+            "view": plan["picture_kind"]}
+
+
+def check_members(found):
+    if len(found) < 2:
+        raise SoupError("a soup needs at least two members")
+    for key, what in (("start", "start from different models"), ("model", "are different models"),
+                      ("charset", "have different character sets"), ("processor", "see pictures differently")):
+        if len({json.dumps(m[key], sort_keys=True) for m in found}) > 1:
+            named = ", ".join(f"{m['run']} ({key} {str(m[key])[:12]})" for m in found)
+            raise SoupError(f"members {what}: {named}")
+
+
+def make(cfg, name, members, stated_view=None):
+    """Average trained runs into the soup run `name`; -> its record (with "folder")."""
+    import torch
+
+    found = [member(cfg, folder) for folder in members]
+    check_members(found)
+    view = view_of([m["view"] for m in found], stated_view)
+    first = found[0]
+    start = models.get(first["model"], first["charset"], first["seed"]).net.state_dict()
+    states = [torch.load(m["folder"] / "model.pt", weights_only=True)["state"] for m in found]
+    soup = {k: start[k] + sum(s[k] - start[k] for s in states) / len(states) for k in start}
+    model = models.get(first["model"], first["charset"], first["seed"])
+    model.net.load_state_dict(soup)
+    folder = run_folder(cfg, "soups", name)
+    record = {"name": name, "members": [{"run": m["run"], "model_sha256": m["model_sha256"]} for m in found],
+              "start": first["start"], "method": METHOD, "view": view, "stated_view": stated_view,
+              "model_sha256": model.save(folder / "model.pt")}
+    (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return {**record, "folder": folder}
+
+
+# --- A round, fixed before any read -----------------------------------------------------------------------------------
+
+def round_path(cfg, name):
+    return records_home(cfg, "soup_rounds") / f"{name}.json"
+
+
+def fix_round(cfg, name, test_version, candidates):
+    """Write the round's candidates and predictions once, before any of them is read."""
+    path = round_path(cfg, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"round": name, "test_version": test_version, "candidates": candidates}
+    try:
+        create_record(path, (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    except FileExistsError:
+        raise SoupError(f"round {name} is fixed; a round is written once") from None
+    return data
+
+
+def history_imported(cfg, test_version):
+    """Whether the registry of models tried on these lines holds the history from before this project."""
+    path = records_home(cfg, "scores_registry.json")
+    registry = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return test_version in registry.get("history_imported", [])
+
+
+def read_note(cfg, name, candidate):
+    """Before a candidate's read-out: N (the distinct candidates tried on the round's lines), late or not, the
+    warning, and what the count covers."""
+    fixed = json.loads(round_path(cfg, name).read_text(encoding="utf-8"))
+    planned = [c["name"] for c in fixed["candidates"]]
+    log = round_path(cfg, name).with_suffix(".reads.jsonl")
+    tried = [json.loads(x)["name"] for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    late = candidate not in planned
+    if candidate not in tried:
+        try:
+            append_record(log, (json.dumps({"name": candidate, "late": late}) + "\n").encode("utf-8"))
+        except RecordChanged as e:
+            raise SoupError(str(e)) from None
+        tried.append(candidate)
+    n = len(set(planned) | set(tried))
+    says = f"of {n} candidates in this project"
+    if not history_imported(cfg, fixed["test_version"]):
+        says += f"; {HISTORY_NOT_IMPORTED}"
+    return {"n": n, "late": late, "warning": f"the best of {n} candidates reads lower on fresh lines",
+            "count_says": says}
+
+
+# --- The call ---------------------------------------------------------------------------------------------------------
+
+def call(candidate, top, veto=None, draws=4000, seed=0):
+    """"better" only against each of the top three (paired document intervals excluding 0); the veto set may veto,
+    never choose. `candidate` and each top entry are lists of read rows (one list per seed)."""
+    against = {name: scoring.interval(runs, candidate, draws, seed) for name, runs in sorted(top.items())}
+    verdicts = {r["verdict"] for r in against.values()}
+    result = "better" if verdicts == {"better"} else "worse" if verdicts == {"worse"} else "level"
+    out = {"call": result, "best": result == "better",
+           "against": {name: {k: r[k] for k in ("difference", "low", "high", "verdict")} for name, r in against.items()}}
+    if veto:
+        out["veto"] = veto_view(veto, against, draws, seed)
+        if result == "better" and out["veto"]["verdict"] == "worse":
+            out["call"], out["best"] = "better, vetoed", False
+    return out
+
+
+def veto_view(veto, against, draws, seed):
+    r = scoring.interval(veto["best"], veto["candidate"], draws, seed)
+    width = r["high"] - r["low"]
+    deciding = max((abs(x["difference"]) for x in against.values() if x["difference"] is not None), default=0.0)
+    if width > deciding:
+        why = (f"its interval ({width:.1f} points) is wider than the differences it would decide ({deciding:.1f}); "
+               "a veto set may veto, never choose")
+    else:
+        why = "a veto set may veto, never choose"
+    lines = len(veto["candidate"][0])
+    return {"verdict": r["verdict"], "lines": lines, "used_to_choose": False, "why": why}
+
