@@ -11,6 +11,10 @@
 - **WHEN** the catalogue is built
 - **THEN** it holds one page with both names listed, and its lines once
 
+#### Scenario: Page hashes at the scale of the archive (widening, not the thin chain)
+- **WHEN** the catalogue runs on the real archive
+- **THEN** page hashes come from a records file keyed by path, size and time, re-verified on a schedule; known-bad: a changed file under an unchanged name is found by the re-verification
+
 #### Scenario: The page is cut again
 - **WHEN** a new cutter version or a re-run gives the page new boxes
 - **THEN** lines are matched by place (intersection over union at least 0.5); a matched line keeps its id and history, an unmatched new box is a new line, an old line without a match is listed, none is renamed (test `test_recut_page_keeps_line_ids`, a later link)
@@ -32,6 +36,10 @@ When the owner fixes a cut and a text was saved on the same card before the fix 
 - **Source:** owner 2026-11-29 (a cut fix is a look at the text, relayed by the research session); lessons R23.
 - **Mark:** **RIGHT**; the 2-minute window owner 2026-11-30, Q4.
 - **Test:** `test_own_cut_fix_confirms_text`.
+
+#### Scenario: Two cut fixes after one save (stated behaviour, the owner is asked)
+- **WHEN** a text is saved, the cut is fixed 60 seconds later and again 200 seconds later
+- **THEN** the window counts from the save, not from the previous fix: the text counts on the first new cut, not on the second
 
 #### Scenario: Text saved, then the cut fixed 90 seconds later on the same card
 - **WHEN** the catalogue is built

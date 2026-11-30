@@ -352,3 +352,69 @@ def test_cli_catalogue_build(sample_setup, capsys):
     folder = sample_setup["output_root"] / "catalogue" / run
     assert sorted(p.name for p in folder.iterdir()) == ["build.json", "catalogue.jsonl", "conflicts.json"]
     assert len((folder / "catalogue.jsonl").read_text(encoding="utf-8").splitlines()) == 7
+
+
+# --- Review notes of link 4 (htr-e8) ---------------------------------------------------------------------------------
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+
+@NOT_BUILT
+def test_known_bad_stamp_from_the_future(sample_setup, home):
+    """ledger: Builds start from a fresh desk"""
+    from ghtr import catalogue
+
+    with pytest.raises(catalogue.BuildStopped, match="desk stamp is from the future"):
+        _build(sample_setup, home, now=NOW - timedelta(minutes=31))
+
+
+@NOT_BUILT
+def test_known_bad_two_layouts_of_one_page_differ(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    layout = sample_setup["data_root"] / "layout" / "docA"
+    other = json.loads((layout / "p1.json").read_text(encoding="utf-8"))
+    other["lines"]["l01"] = [21, 20, 620, 70]
+    (layout / "p1_copy.json").write_text(json.dumps(other), encoding="utf-8")
+    with pytest.raises(catalogue.BuildStopped, match=r"docA/p1\.png and docA/p1_copy\.png have different layouts"):
+        _build(sample_setup, home)
+
+
+def test_same_layout_under_two_names_is_fine(sample_setup, home):
+    """catalogue: One record per physical line"""
+    layout = sample_setup["data_root"] / "layout" / "docA"
+    shutil.copy(layout / "p1.json", layout / "p1_copy.json")
+    assert len(_build(sample_setup, home).lines) == 7
+
+
+@NOT_BUILT
+def test_pages_without_a_layout_are_listed(sample_setup, home):
+    """catalogue: Every piece of owner work is accounted for"""
+    from ghtr.render import render
+
+    record = {"renderer": "ghtr.render/1", "kind": "page", "size": [640, 160], "paper": [250, 245, 230],
+              "ink": [70, 70, 70], "boxes": [[20, 20, 620, 70]]}
+    (sample_setup["data_root"] / "pages" / "docB" / "p2.png").write_bytes(render(record))
+    assert _build(sample_setup, home).record["pages_without_layout"] == ["docB/p2.png"]
+
+
+@NOT_BUILT
+def test_flag_vocabulary_is_data(sample_setup, home):
+    """catalogue: Every line has one role and every test line a state with a reason"""
+    from ghtr import catalogue
+
+    table = catalogue.load_flags()
+    assert {value: row["state"] for value, row in table.items()} == {
+        "no text": "excluded", "old style": "old-style kept", "exclude": "excluded"}
+    _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", flag="exclude")
+    t = _line(_build(sample_setup, home), "docT", "p1", "l01")
+    assert (t["state"], t["reason"]) == ("excluded", table["exclude"]["reason"])
+
+
+@NOT_BUILT
+def test_known_bad_unknown_flag_value_is_a_conflict(sample_setup, home):
+    """catalogue: Conflicts block work, not just reports"""
+    _add_save(sample_setup, home, "flags", "read/docA/p1/l01", "2026-01-07T09:20:00Z", flag="blurry")
+    cat = _build(sample_setup, home)
+    assert ("unknown flag value 'blurry'", "docA/p1/l01") in {(c["kind"], c["line"]) for c in cat.conflicts}

@@ -80,3 +80,35 @@ def layout_box(line):
 
 L02_FIX = [10, 40, 610, 92]           # export_1's cut fix of docA/p1/l02
 L05_FIX = [20, 262, 620, 316]         # export_3's cut fix of docA/p1/l05
+
+
+def sync_exports(data_root, home, names):
+    """Sync sample exports (by file name) into a ledger home."""
+    from ghtr import ledger
+
+    for name in names:
+        ledger.sync(home, data_root / "desk_export" / name)
+    return home
+
+
+def stamp_for(home, folder, taken_at):
+    """A desk stamp the ledger fully holds, taken at taken_at, written to <folder>/stamp.json."""
+    from ghtr import ledger
+
+    newest = {}
+    for r in ledger.read(home):
+        newest[r["collection"]] = max(newest.get(r["collection"], ""), r["utc"])
+    path = folder / "stamp.json"
+    path.write_text(json.dumps({"taken_at": taken_at.isoformat().replace("+00:00", "Z"), "newest": newest}),
+                    encoding="utf-8")
+    return path
+
+
+def add_saves(data_root, home, collection, saves, name):
+    """Sync a planted export of [(key, at, fields)] in one collection."""
+    from ghtr import ledger
+
+    path = data_root.parent / f"{name}.json"
+    path.write_text(json.dumps({"exported_at": saves[-1][1], "collections": {collection: [
+        {"key": key, "at": at, "fields": fields} for key, at, fields in saves]}}, ensure_ascii=False), encoding="utf-8")
+    ledger.sync(home, path)
