@@ -70,10 +70,11 @@ def _setup(sample_setup, tmp_path, mix=MIX, rules=RULES):
     return {**sample_setup, "config": config, "cfg": cfg, "cat": cat, "run": run, "home": home, "now": now}
 
 
-def _import(s, capsys=None):
+def _import(s, capsys=None, made_before="2026-01-08T00:00:00Z"):
     from ghtr.cli import main
 
-    code = main(["import", "machine-labels", "p2f1", "--catalogue", str(s["run"]), "--config", str(s["config"])])
+    code = main(["import", "machine-labels", "p2f1", "--catalogue", str(s["run"]), "--made-before", made_before,
+                 "--config", str(s["config"])])
     return code, (capsys.readouterr().out if capsys else "")
 
 
@@ -172,3 +173,18 @@ def test_a_changed_input_stops_the_import(sample_setup, tmp_path, capsys):
     code, out = _import(s, capsys)
     assert code == 1 and "p2f_mix.jsonl: sha256" in out
     assert not (s["data_root"] / "machine_labels" / "p2f_1.jsonl").exists()
+
+
+@machine_import
+def test_a_row_made_on_an_owner_fix_takes_the_fix_saved_before_the_set_was_made(sample_setup, tmp_path, capsys):
+    """labels: Order of truth for a training label
+
+    A text belongs to its cut: the builder's owner-fix row belongs to the owner's latest fix saved before the set was
+    made (--made-before); with none saved by then the row is listed, never moved onto a newer cut."""
+    s = _setup(sample_setup, tmp_path)
+    code, out = _import(s, capsys, made_before="2026-01-05T09:02:00Z")      # docA/p1/l02's fix is saved at 09:03
+    assert code == 0
+    listed = [json.loads(x) for x in (s["output_root"] / "import" / "p2f1" / "listed.jsonl").read_text(encoding="utf-8")
+              .splitlines()]
+    assert ("rp__docA__p1__l02", "no owner fix of the line saved before the set was made") in {
+        (x["stem"], x["why"]) for x in listed}
