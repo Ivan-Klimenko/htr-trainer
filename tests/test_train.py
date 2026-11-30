@@ -395,3 +395,141 @@ def test_determinism_is_an_explicit_level_one_setting(ready):
     assert torch.are_deterministic_algorithms_enabled() is False         # fetching a model changes nothing global
     assert train.receipt(ready["cfg"], ready["card"])["determinism"] == (
         "level 1: deterministic algorithms, one CPU thread")
+
+
+# --- The old approved recipe as card values (htr-e8, the night of 30 November) ----------------------------------------
+
+recipe_022 = pytest.mark.xfail(strict=True, reason="tests-first: the recipe as card values (first real training)")
+AUG = 'augmentation = "none"\n'
+AUG_SOURCE = 'augmentation = "the sample card trains on the pictures as they are"\n'
+
+
+def _recipe(ready, **values):
+    """The sample card with recipe values set (each with a made-up source), built, shown and approved."""
+    lines = "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items())
+    sources = "".join(f'{k} = "this test"\n' for k in values)
+    return _variant(ready, (AUG, AUG + lines), (AUG_SOURCE, AUG_SOURCE + sources))
+
+
+OLD = {"optimizer": "adamw", "weight_decay": 0.0, "schedule": "one cycle", "warmup_share": 0.25, "start_div": 25.0,
+       "end_div": 10000.0, "clip_norm": 1.0, "vision_rate": 0.2, "sampler": "passes, last partial batch dropped"}
+
+
+@recipe_022
+def test_the_old_recipe_runs_as_card_values(ready):
+    """training: Start receipt
+
+    The optimiser and its weight decay, the rate schedule with its warm-up and its start and end divisors, clipping by
+    norm, the vision parameters' rate and the sampler are card values; the receipt records them; the curve records the
+    rate of every step, and it is the scheduler's own sequence for those values (torch's OneCycleLR, built apart)."""
+    import torch
+
+    from ghtr import train
+
+    card = _recipe(ready, **OLD)
+    got = train.receipt(ready["cfg"], card)
+    assert {k: got["recipe"][k] for k in OLD} == OLD
+    _run(ready)
+    rates = [p["lr"] for p in map(json.loads, (ready["tmp"] / "run" / "curve.jsonl").read_text().splitlines())
+             if "lr" in p]
+    probe = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=card.value("lr"))
+    reference = torch.optim.lr_scheduler.OneCycleLR(probe, max_lr=card.value("lr"), total_steps=card.value("steps"),
+                                                    pct_start=0.25, div_factor=25.0, final_div_factor=10000.0)
+    want = []
+    for _ in range(card.value("steps")):
+        want.append(probe.param_groups[0]["lr"])
+        probe.step()
+        reference.step()
+    assert rates == pytest.approx(want, rel=1e-12)
+
+
+@recipe_022
+@pytest.mark.parametrize("name, value, message", [
+    ("optimizer", "sgd", "optimizer 'sgd' is not one of: adam; adamw"),
+    ("schedule", "linear", "schedule 'linear' is not one of: constant; one cycle"),
+    ("sampler", "random", "sampler 'random' is not one of: passes, continued; passes, last partial batch dropped")])
+def test_an_unknown_recipe_value_is_refused_at_the_receipt(ready, name, value, message):
+    """training: Start receipt"""
+    from ghtr import train
+
+    card = _recipe(ready, **{**OLD, name: value})
+    with pytest.raises(train.TrainingStopped, match=f"^card: {message}"):
+        train.check_receipt(ready["cfg"], card, train.receipt(ready["cfg"], card))
+
+
+@recipe_022
+def test_vision_parameters_get_their_own_rate():
+    """training: Start receipt"""
+    import torch
+
+    from ghtr import train
+
+    net = torch.nn.ModuleDict({"visual": torch.nn.Linear(2, 2), "language_model": torch.nn.Linear(2, 2)})
+    groups = train.parameter_groups(list(net.named_parameters()), lr=1e-3, vision_rate=0.2)
+    assert [(g["name"], g["lr"], len(g["params"])) for g in groups] == [("language", 1e-3, 2), ("vision", 2e-4, 2)]
+
+
+@recipe_022
+def test_the_last_partial_batch_of_a_pass_is_dropped(ready):
+    """training: Start receipt
+
+    The old trainer's sampler: each pass reshuffled, a pass's last partial batch dropped; the receipt says how many
+    samples each pass drops, so the old step count is reproduced exactly or the difference is named."""
+    from ghtr import train
+    from ghtr.loader import read_pass
+
+    card = _recipe(ready, **OLD)
+    folder = train.trainset_folder(ready["cfg"], card)
+    one_pass = len(list(read_pass(folder)))
+    size = card.value("batch")
+    drawn = train.batches(folder, size, card.value("seed"), card.value("steps"), card.value("sampler"))
+    assert all(len(b) == size for b in drawn)
+    per_pass = one_pass // size
+    first = [r["id"] for b in drawn[:per_pass] for r in b]
+    assert len(set(first)) <= one_pass and len(first) == per_pass * size
+    assert train.receipt(ready["cfg"], card)["rows"]["dropped_per_pass"] == one_pass % size
+
+
+@recipe_022
+def test_the_mean_of_named_checkpoints_is_a_choice_rule(ready):
+    """training: Saved model and evaluation
+
+    The old runs read the mean of the adapter at the last step and 1,000 and 2,000 steps before it: "mean of the
+    checkpoints at mean_steps" chooses that mean (exactly, by the model's own mean), the result lists the steps, and a
+    card naming a step that is not a saved checkpoint is refused at the receipt."""
+    import torch
+
+    from ghtr import models, train
+
+    _recipe(ready, **OLD, choose="mean of the checkpoints at mean_steps", mean_steps=[10, 20])
+    result = _run(ready)
+    assert result["chosen"] == "mean of steps 10, 20"
+    saved = models.load(ready["tmp"] / "run" / "model.pt").net.state_dict()
+    a, b = (torch.load(ready["tmp"] / "run" / f"checkpoint_{s}.pt", weights_only=True) for s in (10, 20))
+    for name, tensor in saved.items():
+        assert torch.allclose(tensor, (a[name] + b[name]) / 2, atol=1e-7), name
+    card = _recipe(ready, **OLD, choose="mean of the checkpoints at mean_steps", mean_steps=[10, 15])
+    with pytest.raises(train.TrainingStopped, match="^card: mean_steps 15 is not a saved checkpoint"):
+        train.check_receipt(ready["cfg"], card, train.receipt(ready["cfg"], card))
+
+
+@recipe_022
+def test_a_loss_that_is_not_finite_stops_the_run(ready, monkeypatch):
+    """training: Early band and stop-both
+
+    A deterministic stop that needs no calibration: a loss that is not a finite number stops the run at that step,
+    names it, and saves no model (the queue then stops the other seed of the package)."""
+    from ghtr import models, train
+
+    real = models.TinySample.loss
+    calls = {"n": 0}
+
+    def poisoned(self, *args):
+        calls["n"] += 1
+        loss = real(self, *args)
+        return loss * float("nan") if calls["n"] == 3 and self.net.training else loss
+
+    monkeypatch.setattr(models.TinySample, "loss", poisoned)
+    with pytest.raises(train.TrainingStopped, match="^loss: not a finite number at step 3"):
+        _run(ready)
+    assert not (ready["tmp"] / "run" / "model.pt").exists()
