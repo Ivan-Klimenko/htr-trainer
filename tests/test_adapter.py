@@ -255,11 +255,14 @@ def _real():
     return record
 
 
-def _model():
-    """The real model on the registered base with the level-2 sample card's settings."""
+def _model(seed=1, dtype=None):
+    """The real model on the registered base with the level-2 sample card's settings (a test may set the dtype)."""
     from ghtr import models, real
 
-    return models.get(models.REAL, None, 1, base=_real(), settings=real.settings_from_card(real.sample_card()))
+    settings = real.settings_from_card(real.sample_card())
+    if dtype:
+        settings["dtype"] = {"value": dtype, "source": "this test: the check runs in float32"}
+    return models.get(models.REAL, None, seed, base=_real(), settings=settings)
 
 
 def _moved(model, steps=2):
@@ -302,6 +305,7 @@ def test_real_model_input_is_the_same_in_trainer_and_reader():
 
 
 NOISE_MULTIPLE = 10     # the self-soup's largest logit difference may be at most this many noise floors (htr-e8)
+SEPARATION = 100       # a planted wrong soup must exceed the bound at least this many times (htr-e8)
 
 
 @pytest.mark.real_model
@@ -323,52 +327,86 @@ def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
     assert again.hash() == digest and again.read(pictures, batch_size=2) == first
 
 
-@pytest.mark.real_model
-def test_real_self_soup_change_equals_the_members_in_stored_dtype(tmp_path):
-    """soups: An average of models is the exact mean of their changes
+def _soup_folder(folder, states, model_folder):
+    """Save a soup state with the members' model record (a planted wrong soup is saved the same way)."""
+    from ghtr import adapter, real
 
-    Exactly true on the tensors: the soup of a model with itself, in the adapter's stored dtype, has the member's change
-    within 4 units of that dtype's precision times the change's largest value (halving and concatenating are exact in
-    binary floating point; the tolerance covers the product's rounding)."""
-    from ghtr import adapter
-
-    model = _moved(_model())
-    model.save(tmp_path / "m")
-    member = adapter.load(tmp_path / "m")
-    soup = adapter.soup([member, member])
-    dtype = next(iter(member["tensors"].values())).dtype
-    for module in member["targets"]:
-        want, got = adapter.change(member, module), adapter.change(soup, module)
-        assert want.abs().max() > 0 or "visual" in module, module
-        assert (got - want).abs().max() <= 4 * torch.finfo(dtype).eps * want.abs().max(), module
+    adapter.save(folder, states)
+    (folder / real.MODEL_FILE).write_bytes((model_folder / real.MODEL_FILE).read_bytes())
+    return folder
 
 
 @pytest.mark.real_model
-def test_real_self_soup_logits_within_the_measured_noise_floor(tmp_path, record_property):
+def test_real_soup_deltas_by_the_library(tmp_path):
     """soups: An average of models is the exact mean of their changes
 
-    Measured first, then asserted. The noise floor: the same adapter's logits on the sample lines (the target texts
-    teacher-forced) read in batches of 1 and in one batch of 2; the largest absolute difference. Then the self-soup's
-    logits in a batch of 2 against the model's in a batch of 2: the largest difference must be within NOISE_MULTIPLE
-    floors. A measured floor of 0 counts as one step of the model's working dtype at the size of the largest logit (the
-    logits are compared in float32, but the model computes in its card dtype, bfloat16). Whether the greedy texts are
-    identical is recorded as a fact, not asserted."""
-    from ghtr import models, real
+    Asserted with the library's own arithmetic, not the package's formula: in the loaded soup of two different members,
+    every LoRA module carries the members' scale (alpha / rank, the trained one), and on sampled modules the delta
+    weight the pinned peft computes equals the mean of the two members' deltas within a float32 tolerance; the planted
+    control (the first member alone) is far from that mean."""
+    from ghtr import adapter, models, real
+
+    for seed, name in ((1, "m1"), (2, "m2")):
+        model = _moved(_model(seed=seed))
+        model.save(tmp_path / name)
+        del model
+    states = [adapter.load(tmp_path / n) for n in ("m1", "m2")]
+    scale = states[0]["alpha"] / adapter.rank(states[0])
+    real.save_soup(tmp_path / "soup", [tmp_path / "m1", tmp_path / "m2"])
+    soup = models.load(tmp_path / "soup")
+    layers = {name: module for name, module in soup.net.named_modules() if hasattr(module, "get_delta_weight")}
+    assert len(layers) == len(states[0]["targets"])
+    for name, module in layers.items():
+        assert module.scaling["default"] == pytest.approx(scale, rel=1e-12), name
+    picked = [n for n in states[0]["targets"] if n.endswith(("layers.0.self_attn.q_proj", "mlp.down_proj"))][:2]
+    picked += [n for n in states[0]["targets"] if "visual" in n][:2]
+    for target in picked:
+        layer = next(m for n, m in layers.items() if n.endswith(target))
+        got = layer.get_delta_weight("default").to(torch.float32).cpu()
+        want = ((adapter.change(states[0], target) + adapter.change(states[1], target)) / 2).to(torch.float32)
+        tolerance = 1e-5 * float(want.abs().max()) + 1e-8
+        assert float((got - want).abs().max()) <= tolerance, target
+        alone = adapter.change(states[0], target).to(torch.float32)
+        assert float((alone - want).abs().max()) > 100 * tolerance, target       # the control separates
+
+
+@pytest.mark.real_model
+def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
+    """soups: An average of models is the exact mean of their changes
+
+    The read path, in float32 (rounding is not the story): the bound is NOISE_MULTIPLE times the measured noise floor
+    (the same adapter's teacher-forced logits on the sample lines in batches of 1 and of 2; a floor of 0 counts as one
+    float32 step at the largest logit). The self-soup's logits against the model's must be within the bound; two planted
+    wrong soups must exceed it by at least SEPARATION times: alpha not adjusted for the concatenated rank (half
+    strength) and B not divided by the number of members (double strength). If they do not separate, the check fails
+    as a check. Whether the greedy texts are identical is recorded as a fact."""
+    from ghtr import adapter, models
     from ghtr.real import sample_lines
 
-    model = _moved(_model())
+    model = _moved(_model(dtype="float32"))
     pictures, texts = sample_lines(2)
     one = model.logits(pictures, texts, batch_size=1)
     two = model.logits(pictures, texts, batch_size=2)
     floor = max(float((a - b).abs().max()) for a, b in zip(one, two))
+    step = torch.finfo(torch.float32).eps * max(float(x.abs().max()) for x in two)
+    bound = NOISE_MULTIPLE * max(floor, step)
     model.save(tmp_path / "m")
-    real.save_soup(tmp_path / "soup", [tmp_path / "m", tmp_path / "m"])
-    soup = models.load(tmp_path / "soup")
-    diff = max(float((a - b).abs().max()) for a, b in zip(soup.logits(pictures, texts, batch_size=2), two))
+    member = adapter.load(tmp_path / "m")
+    right = adapter.soup([member, member])
+    half = {**right, "alpha": member["alpha"]}                                    # alpha not adjusted
+    double = {**right, "tensors": {k: (v * 2 if k.endswith("lora_B") else v) for k, v in right["tensors"].items()}}
+
+    def difference(state, name):
+        soup = models.load(_soup_folder(tmp_path / name, state, tmp_path / "m"))
+        return max(float((a - b).abs().max()) for a, b in zip(soup.logits(pictures, texts, batch_size=2), two)), soup
+
+    got, soup = difference(right, "right")
+    wrong = {name: difference(state, name)[0] for name, state in (("half", half), ("double", double))}
     same_text = soup.read(pictures, batch_size=2) == model.read(pictures, batch_size=2)
-    for name, value in (("noise_floor", floor), ("self_soup_difference", diff), ("same_text", same_text)):
+    for name, value in (("noise_floor", floor), ("bound", bound), ("right_soup", got), ("half_strength", wrong["half"]),
+                        ("double_strength", wrong["double"]), ("same_text", same_text)):
         record_property(name, value)
-    print(f"noise floor {floor:.3e}; self-soup difference {diff:.3e}; texts identical: {same_text}")
-    step = torch.finfo(getattr(torch, model.settings["dtype"])).eps * max(float(x.abs().max()) for x in two)
-    record_property("dtype_step", step)
-    assert diff <= NOISE_MULTIPLE * max(floor, step)
+    print(f"floor {floor:.3e}; bound {bound:.3e}; right {got:.3e}; half {wrong['half']:.3e}; "
+          f"double {wrong['double']:.3e}; texts identical: {same_text}")
+    assert got <= bound
+    assert min(wrong.values()) >= SEPARATION * bound
