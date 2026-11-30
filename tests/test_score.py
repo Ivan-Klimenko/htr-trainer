@@ -1,0 +1,309 @@
+"""scoring: One scorer, the Georgian view; The tag decides what is in the headline; The official score comes first; the
+best is announced at once; Judge by the wider interval only; Every read-out says what it rests on; Per-line breakdown
+with every verdict; The number itself; Mtavruli and the old letters fold; The bootstrap's settings are printed.
+
+`scoring.line_errors(reference, reading)` -> {bucket: (errors, characters)} for the buckets Georgian, Latin, Cyrillic,
+after the Georgian view of both texts: NFC; punctuation removed (⁇ is kept: it is doubt, not punctuation); "№", "N",
+"No" before a number are one sign "№"; ჶ is ფ, ჷ and ჸ stay; Mtavruli and the five old letters fold (ჳ→ვ, ჲ→ი, ჱ→ე,
+ჵ→ო, ჴ→ხ); spaces by rules a–e (a: trimmed and collapsed; b: a missing or extra word break is one error; c: a space
+next to a digit or № costs nothing and is not counted; d: a space next to ⁇ likewise; e: a space between two letters of
+one foreign phrase belongs to that foreign bucket). A ⁇ in the reference matches any reading there at no cost and is
+not counted. Errors are character edits (substitution, deletion, insertion); a deleted or substituted reference
+character's error goes to its bucket, an inserted character's to the bucket of its script (Georgian for digits,
+symbols and spaces). `scoring.score(rows)` pools over the headline rows only (by the version's sets, never by the
+letters): 100 × (1 − Σ errors ÷ Σ characters).
+"""
+import json
+
+import pytest
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+
+def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
+    return {"id": line, "label": line, "doc": doc, "set": set_name, "text": text, "read": read}
+
+
+# --- The Georgian view, one planted row per rule (and where it must not apply) --------------------------------------
+
+TABLE = [
+    # reference, reading, Georgian (errors, chars), Latin (errors, chars), why
+    ("გამარჯობა, მეგობარო!", "გამარჯობა მეგობარო", (0, 18), (0, 0), "punctuation is not scored"),
+    ("1892 წელი", "1893 წელი", (1, 8), (0, 0), "digits count; the space beside 1892 is not counted (c)"),
+    ("N 5 სახლი", "№5 სახლი", (0, 7), (0, 0), "N before a number is №, no Latin error"),
+    ("No 7 წერილი", "№ 7 წერილი", (0, 8), (0, 0), "No before a number is №"),
+    ("№ 5 სახლი", "N 5 სახლი", (0, 7), (0, 0), "a Latin N read for № costs nothing"),
+    ("ჶერი", "ფერი", (0, 4), (0, 0), "ჶ is ფ"),
+    ("ჷ", "ე", (1, 1), (0, 0), "ჷ stays itself"),
+    ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", (0, 9), (0, 0), "Mtavruli folds (Q17)"),
+    ("ჴელი", "ხელი", (0, 4), (0, 0), "an old letter folds (Q17)"),
+    ("  ორი   სამი ", "ორი სამი", (0, 8), (0, 0), "a: trimmed and collapsed"),
+    ("ორისამი", "ორი სამი", (1, 7), (0, 0), "a does not apply: an extra break inside a word"),
+    ("ორი სამი", "ორისამი", (1, 8), (0, 0), "b: a missing word break is one error"),
+    ("1892 წ", "1892წ", (0, 5), (0, 0), "b does not apply beside a digit (c does)"),
+    ("20 ივლისი", "20ივლისი", (0, 8), (0, 0), "c: a space beside a digit costs nothing"),
+    ("ა ბ", "აბ", (1, 3), (0, 0), "c does not apply between letters"),
+    ("სახლი ⁇ კარი", "სახლი კარი", (0, 9), (0, 0), "d: spaces beside ⁇ cost nothing"),
+    ("სახლი ⁇ კარი", "სახლი xyz კარი", (0, 9), (0, 0), "⁇ matches any reading there, foreign letters too"),
+    ("სახლი კარი ⁇", "სახლიკარი", (1, 10), (0, 0), "d does not apply to a space not beside ⁇"),
+    ("ქუჩა Golovin street", "ქუჩა Golovinstreet", (0, 5), (1, 14), "e: a space inside a foreign phrase is foreign"),
+    ("ქუჩა Golovin", "ქუჩაGolovin", (1, 5), (0, 7), "e does not apply between Georgian and Latin"),
+    ("ქუჩა Golovin", "ქუჩა Golovan", (0, 5), (1, 7), "a foreign word is scored in its own bucket"),
+    ("ა⁇ბ", "აXYZბ", (0, 2), (0, 0), "⁇ in the reference costs nothing"),
+    ("აბგ", "", (3, 3), (0, 0), "an empty reading costs every character"),
+]
+
+
+@NOT_BUILT
+@pytest.mark.parametrize("reference, reading, georgian, latin, why", TABLE, ids=[r[4] for r in TABLE])
+def test_scoring_table(reference, reading, georgian, latin, why):
+    """scoring: One scorer, the Georgian view"""
+    from ghtr import scoring
+
+    got = scoring.line_errors(reference, reading)
+    assert (got["Georgian"], got["Latin"]) == (georgian, latin), why
+
+
+@NOT_BUILT
+def test_fold_rule():
+    """scoring: Mtavruli and the old letters fold"""
+    from ghtr import scoring
+
+    assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ვ ი ე ო ხ"
+
+
+@NOT_BUILT
+def test_known_numbers_are_the_table(sample_setup):
+    """scoring: Every read-out says what it rests on"""
+    from ghtr import scoring
+
+    assert scoring.check_known() == len(TABLE)                       # the package ships this table as its check
+
+
+# --- The number itself ----------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_score_is_pooled_characters():
+    """scoring: The number itself
+
+    Line 1: 10 characters, 1 error (one letter misread). Line 2: 90 characters, none. Pooled: 1 − 1/100 = 99.00;
+    the mean of the lines would be (90.0 + 100.0) / 2 = 95.00, which is not the score.
+    """
+    from ghtr import scoring
+
+    ten, ninety = "აბგდევზთიკ", "ლ" * 90
+    rows = [_row(ten, "აბგდევზთიშ", "docA/p1/l01"), _row(ninety, ninety, "docA/p1/l02")]
+    assert scoring.score(rows)["headline"]["Georgian"] == pytest.approx(99.0)
+
+
+@NOT_BUILT
+def test_empty_and_missing_readings():
+    """scoring: The number itself
+
+    An empty reading of a 20-character line adds 20 errors: with a perfect 80-character line, 1 − 20/100 = 80.00.
+    A line with no reading at all is scored as an empty reading.
+    """
+    from ghtr import scoring
+
+    twenty, eighty = "მ" * 20, "ნ" * 80
+    rows = [_row(twenty, "", "docA/p1/l01"), _row(eighty, eighty, "docA/p1/l02")]
+    assert scoring.score(rows)["headline"]["Georgian"] == pytest.approx(80.0)
+    missing = [_row(twenty, None, "docA/p1/l01"), _row(eighty, eighty, "docA/p1/l02")]
+    assert scoring.score(missing)["headline"]["Georgian"] == pytest.approx(80.0)
+
+
+# --- The headline is the version's sets -----------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_headline_by_tag():
+    """scoring: The tag decides what is in the headline"""
+    from ghtr import scoring
+
+    rows = [_row("1892", "1892", "docA/p1/l01"),                                   # digits only: counts
+            _row("Привет", "", "docR/p1/l01", "docR", "foreign"),                 # foreign set: apart
+            _row("ძველი", "", "docO/p1/l01", "docO", "old-style")]                # old-style: never
+    result = scoring.score(rows)
+    assert result["headline"]["Georgian"] == pytest.approx(100.0) and result["headline"]["lines"] == 1
+    assert result["foreign"]["Cyrillic"] == pytest.approx(0.0) and result["foreign"]["lines"] == 1
+    assert "old-style" not in result
+
+
+# --- The interval ---------------------------------------------------------------------------------------------------
+
+def _paired(diffs_by_doc, chars=20):
+    """Rows of model A (all correct) and model B (d extra errors per line; negative d: A has them)."""
+    a, b = [], []
+    for doc, diffs in diffs_by_doc.items():
+        for i, d in enumerate(diffs):
+            text = "ა" * chars
+            line = f"{doc}/p1/l{i:03d}"
+            a.append(_row(text, text[: chars - max(0, -d)] if d < 0 else text, line, doc))
+            b.append(_row(text, text[: chars - d] if d > 0 else text, line, doc))
+    return a, b
+
+
+@NOT_BUILT
+def test_interval_resamples_documents_and_seeds():
+    """scoring: Judge by the wider interval only"""
+    from ghtr import scoring
+
+    # Two documents of 50 lines: A better by 2 errors a line on docX, B better by 1 on docY. Lines alone would call A
+    # better (100 lines, a steady sign); documents (only two) cannot.
+    a, b = _paired({"docX": [2] * 50, "docY": [-1] * 50})
+    by_lines = scoring.interval([a], [b], draws=4000, seed=0, unit="line")
+    by_docs = scoring.interval([a], [b], draws=4000, seed=0)
+    assert by_lines["low"] > 0 or by_lines["high"] < 0                 # a line-level bootstrap would call it
+    assert by_docs["low"] <= 0 <= by_docs["high"] and by_docs["verdict"] == "no difference shown"
+    assert by_docs["units"] == "documents"
+    two = scoring.interval([a, a], [b, b], draws=4000, seed=0)
+    assert two["units"] == "documents and seeds"
+
+
+@NOT_BUILT
+def test_better_only_when_the_interval_excludes_zero():
+    """scoring: Judge by the wider interval only"""
+    from ghtr import scoring
+
+    a, b = _paired({f"doc{k}": [1] * 10 for k in range(12)})          # A better on every line of 12 documents
+    result = scoring.interval([b], [a], draws=4000, seed=0)            # second minus first: A − B
+    assert result["low"] > 0 and result["verdict"] == "better"
+
+
+@NOT_BUILT
+def test_bootstrap_settings_printed():
+    """scoring: The bootstrap's settings are printed"""
+    from ghtr import scoring
+
+    assert (scoring.DRAWS, scoring.SEED) == (4000, 0)
+    a, b = _paired({"docX": [1] * 5, "docY": [1] * 5})
+    assert scoring.interval([a], [b], draws=scoring.DRAWS, seed=scoring.SEED)["printed"] == "4,000 draws, seed 0"
+
+
+# --- Breakdown ------------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_verdict_breakdown():
+    """scoring: Per-line breakdown with every verdict"""
+    from ghtr import scoring
+
+    diffs = {"docR": [3] * 10, **{f"doc{k}": [0] * 10 for k in range(9)}}   # ten lines of docR carry the whole gap
+    a, b = _paired(diffs)
+    result = scoring.breakdown(a, b)
+    assert result["first"] == "10 lines of docR carry 100% of the difference."
+    assert len(result["lines"]) == 100 and set(result["parts"]) == {"headline"}
+
+
+# --- Read-out: header, refusals, best model -------------------------------------------------------------------------
+
+@pytest.fixture
+def two_reads(sample_setup, tmp_path):
+    """The sample card trained and read twice on the current version (the same model: a zero difference)."""
+    from datetime import datetime, timedelta, timezone
+
+    from conftest import stamp_for, sync_exports
+    from ghtr import cards, catalogue, reading, testset, train, trainset
+    from ghtr.config import load
+
+    now = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+    cfg = load(sample_setup["config"])
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger",
+                        ("export_1.json", "export_2.json", "export_3.json", "export_4.json"))
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, now, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), now))
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words", via="the test")
+    run = sample_setup["output_root"] / "train" / "m1"
+    train.run(cfg, "C0001", run)
+    reads = []
+    for name in ("r1", "r2"):
+        reading.read(cfg, run, "current", sample_setup["output_root"] / "reads" / name)
+        reads.append(sample_setup["output_root"] / "reads" / name)
+    return {"cfg": cfg, "reads": reads, "tests_home": tests_home}
+
+
+@NOT_BUILT
+def test_readout_header(two_reads):
+    """scoring: Every read-out says what it rests on"""
+    from ghtr import scoring
+
+    out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]], "B": [two_reads["reads"][1]]}, "s1")
+    lines = out["text"].splitlines()
+    assert lines[0].startswith("check: ") and "known numbers reproduced" in lines[0]
+    assert lines[1] == "test_v1: 1 headline lines; held out: none"
+    assert any(x.startswith("A trained on C0001-train (5 rows, 30 samples per pass)") for x in lines[2:6])
+    assert any(x.startswith("choices made on these lines: ") for x in lines[2:8])
+    assert "4,000 draws, seed 0" in out["text"]
+
+
+@NOT_BUILT
+def test_known_bad_check_line_differs(two_reads, monkeypatch):
+    """scoring: Every read-out says what it rests on"""
+    from ghtr import scoring
+
+    table = scoring.known_table()
+    table[0] = dict(table[0], georgian=[5, 18])
+    monkeypatch.setattr(scoring, "known_table", lambda: table)
+    with pytest.raises(scoring.ScoreError, match=r"^check: .* gives \(0, 18\), the known number is \(5, 18\)"):
+        scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")
+    assert not (two_reads["cfg"].output_root / "scores" / "s1").exists()
+
+
+@NOT_BUILT
+def test_known_bad_reads_refused(two_reads):
+    """scoring: One scorer, the Georgian view"""
+    from ghtr import scoring
+
+    r1 = two_reads["reads"][0]
+    record = json.loads((r1 / "read.json").read_text())
+    record["test_version"] = "test_v9"
+    (r1 / "read.json").write_text(json.dumps(record))
+    with pytest.raises(scoring.ScoreError, match="r1 read test_v9, not test_v1"):
+        scoring.readout(two_reads["cfg"], {"A": [r1]}, "s1", test_version="test_v1")
+    del record["view"]
+    (r1 / "read.json").write_text(json.dumps(record))
+    with pytest.raises(Exception, match="r1: no view recorded"):
+        scoring.readout(two_reads["cfg"], {"A": [r1]}, "s1")
+
+
+@NOT_BUILT
+def test_different_views_are_said(two_reads):
+    """scoring: The official score comes first; the best is announced at once"""
+    from ghtr import scoring
+
+    r2 = two_reads["reads"][1]
+    record = json.loads((r2 / "read.json").read_text())
+    record["view"] = "v2/1"
+    (r2 / "read.json").write_text(json.dumps(record))
+    out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]], "B": [r2]}, "s1")
+    assert "views differ: A crop/1, B v2/1" in out["text"]
+
+
+@NOT_BUILT
+def test_report_order(two_reads):
+    """scoring: The official score comes first; the best is announced at once"""
+    from ghtr import scoring
+
+    out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")
+    first_score = [x for x in out["text"].splitlines() if "Georgian" in x][0]
+    assert first_score.startswith("official: A Georgian ") and "test_v1" in first_score
+
+
+@NOT_BUILT
+def test_best_model_record(sample_setup):
+    """scoring: The official score comes first; the best is announced at once"""
+    from ghtr import scoring
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    good, bad = _paired({f"doc{k}": [2] * 10 for k in range(12)})
+    first = scoring.update_best(cfg, "test_v1", {"name": "A", "model_sha256": "a" * 64, "rows": [bad]})
+    assert first == "new best: A"
+    same = scoring.update_best(cfg, "test_v1", {"name": "A2", "model_sha256": "c" * 64, "rows": [bad]})
+    assert same.startswith("tie: A2 and A")
+    better = scoring.update_best(cfg, "test_v1", {"name": "B", "model_sha256": "b" * 64, "rows": [good]})
+    assert better == "new best: B"
+    record = json.loads((sample_setup["records_root"] / "best_model.json").read_text())
+    assert (record["name"], record["test_version"]) == ("B", "test_v1")

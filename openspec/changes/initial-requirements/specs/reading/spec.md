@@ -7,6 +7,10 @@ The reader SHALL give each model its pictures as its training did (same picture 
 - **Mark:** **FIXED**.
 - **Test:** `test_reader_uses_training_loader`, `test_own_view_from_training`.
 
+#### Scenario: Reading in batches
+- **WHEN** a real model reads a test version
+- **THEN** it reads in batches of a size its card names, with the same readings as one picture at a time (a later-link test)
+
 #### Scenario: An averaged model
 - **WHEN** its own view is asked
 - **THEN** it comes from its members: any V2-trained member means V2

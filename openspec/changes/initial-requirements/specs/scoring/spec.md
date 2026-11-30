@@ -89,6 +89,10 @@ The Georgian score SHALL be 1 âˆ’ (edit errors summed over all headline lines) Ã
 - **WHEN** they are scored
 - **THEN** the score is 99.0, not 95.0
 
+#### Scenario: A line with no reading
+- **WHEN** a read file has no row for a line of the version
+- **THEN** it is scored as an empty reading; a read row for a line the version does not have is refused
+
 #### Scenario: An empty reading of a 20-character line
 - **WHEN** it is scored
 - **THEN** it adds 20 errors
