@@ -17,6 +17,7 @@ from . import __version__
 from .cuts import PICTURE_KIND, crop
 from .roots import check_input, records_home, write_record
 from .script import script_of
+from .sealed import open_sealed, sealed_status
 from .split import TEST_ROLES, load_tags
 
 TEACHER_DRAW = 10
@@ -306,3 +307,7 @@ def build(cfg, catalogue, now, home):
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
                                        for i in draw if i not in catalogue.lines]}
     return Version(record["name"], rows, record, pictures)
+
+
+# The sealed page test is reached from here too (spec test-sets).
+SEALED = (open_sealed, sealed_status)

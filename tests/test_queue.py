@@ -346,8 +346,9 @@ def test_stop_ends_the_steps_children_too(sample_setup, tmp_path):
     queue.add(cfg, _job("family", [_step("parent", code)]))
     worker = threading.Thread(target=queue.work_once, args=(cfg, "cpu"))
     worker.start()
-    for _ in range(200):
-        if child_pid.exists() and child_pid.read_text():
+    for _ in range(400):                       # the child's pid file and the queue's record of the step, both
+        state, record = queue.find(cfg, "family")
+        if child_pid.exists() and child_pid.read_text() and state == "running" and record.get("pid"):
             break
         time.sleep(0.05)
     queue.stop(cfg, "family")

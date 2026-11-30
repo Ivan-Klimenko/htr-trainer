@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, testset
+from . import __version__, cards, sealed, testset
 from .roots import queue_home, records_home
 
 STATES = ("pending", "running", "done", "failed", "held")
@@ -137,6 +137,9 @@ def preflight(cfg, record):
     """-> None, or the reason the job may not start."""
     if record["version"] != __version__:
         return f"the job names version {record['version']}, the installed version is {__version__}"
+    version = record.get("test_version")
+    if version and version in sealed.sealed(cfg) and sealed.opening_for(cfg, version, record["name"]) is None:
+        return f"the job reaches the sealed test {version}, and no opening record names it"
     changes = frozen_changes(record)
     if changes:
         return f"frozen file changed: {changes[0]['file']}"

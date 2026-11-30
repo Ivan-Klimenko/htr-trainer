@@ -12,7 +12,6 @@ import pytest
 
 from test_read import _read, trained  # noqa: F401  (the sample trained, the current test version registered)
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 8, 12, 0, tzinfo=timezone.utc)
 
 
@@ -25,7 +24,6 @@ def _seal(trained):
     return name
 
 
-@NOT_BUILT
 def test_sealed_test_needs_opening_record(trained):
     """test-sets: The sealed page test"""
     from ghtr import reading, testset
@@ -42,7 +40,6 @@ def test_sealed_test_needs_opening_record(trained):
         _read(trained, "r2")                                              # one opening, one read
 
 
-@NOT_BUILT
 def test_known_bad_job_reaching_the_sealed_test(trained):
     """test-sets: The sealed page test"""
     from ghtr import __version__, queue
@@ -54,7 +51,6 @@ def test_known_bad_job_reaching_the_sealed_test(trained):
     assert reason == f"the job reaches the sealed test {name}, and no opening record names it"
 
 
-@NOT_BUILT
 def test_status_shows_the_last_opening(trained):
     """test-sets: The sealed page test"""
     from ghtr import testset

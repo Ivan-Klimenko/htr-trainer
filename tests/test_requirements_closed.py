@@ -31,7 +31,7 @@ def requirements():
     return out
 
 
-def tests_by_requirement():
+def named_tests():
     out = {}
     for path in sorted((ROOT / "tests").glob("test_*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -45,21 +45,21 @@ def tests_by_requirement():
 def test_every_test_names_a_requirement():
     """release: Every requirement has a passing test"""
     known = requirements()
-    wrong = sorted(name for key, names in tests_by_requirement().items() if key not in known for name in names)
+    wrong = sorted(name for key, names in named_tests().items() if key not in known for name in names)
     assert wrong == []
 
 
 @NOT_BUILT
 def test_every_requirement_has_a_test():
     """release: Every requirement has a passing test"""
-    found = tests_by_requirement()
+    found = named_tests()
     without = sorted(f"{spec}: {title}" for spec, title in requirements() - set(LATER) if (spec, title) not in found)
     assert without == []
 
 
 def test_later_list_only_shrinks():
     """release: Every requirement has a passing test"""
-    found = tests_by_requirement()
+    found = named_tests()
     assert [key for key in LATER if key in found] == []                  # its test arrived: the entry leaves LATER
     assert set(LATER) <= requirements()
 

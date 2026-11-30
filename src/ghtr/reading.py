@@ -7,7 +7,7 @@ without that record.
 import json
 from pathlib import Path
 
-from . import __version__, loader, models, testset
+from . import __version__, loader, models, sealed, testset
 from .roots import existing_run, records_home
 
 RECORD_FIELDS = ("model_sha256", "card", "view", "picture_kind", "read_height", "model_input_height", "test_version",
@@ -67,6 +67,12 @@ def read(cfg, train_run, test_version, folder):
     home = records_home(cfg, "tests")
     name = testset.current(home) if test_version == "current" else test_version
     rows, version = testset.read_version(home, name)
+    opening = None
+    if name in sealed.sealed(cfg):
+        opening = sealed.opening_for(cfg, name, folder.name)
+        if opening is None:
+            raise ReadError(f"{name} is sealed: reading it needs an opening record naming this read (the owner's word); "
+                            "no opening record naming this read")
     if version.get("picture_kind") != view:
         raise ReadError(f"{name} has pictures of kind {version.get('picture_kind')}; {says} {view}")
     pictures = [loader.open_picture(home / name, row) for row in rows]      # the trainer's own loading code
@@ -77,7 +83,8 @@ def read(cfg, train_run, test_version, folder):
     record = {"model_sha256": model.hash(), "model": model.name, **extra, "view": view,
               "picture_kind": version["picture_kind"], "read_height": models.SETTINGS[model.name]["height"],
               "model_input_height": heights[0] if len(heights) == 1 else heights, "test_version": name,
-              "version": __version__, "lines": len(rows), "train_run": str(train_run)}
+              "version": __version__, "lines": len(rows), "train_run": str(train_run),
+              "opening": opening["id"] if opening else None}
     (folder / "reads.jsonl").write_text("".join(
         json.dumps({"id": r["id"], "label": r["label"], "set": r["set"], "text": r["text"], "read": got,
                     "model_input_sha256": given["sha256"]}, ensure_ascii=False) + "\n"
