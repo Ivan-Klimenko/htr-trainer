@@ -16,6 +16,8 @@ from . import models, release, scoring
 from .roots import RecordChanged, append_record, create_record, existing_run, records_home, run_folder
 
 METHOD = "the shared start plus the mean of the members' changes from it"
+REAL_METHOD = ("the concatenated LoRA adapter: B = [B1/N ... BN/N], A = [A1; ...; AN], alpha scaled with the "
+               "rank: exactly the mean of the members' changes")
 HISTORY_NOT_IMPORTED = "earlier choices on these lines not yet imported"
 
 
@@ -64,15 +66,25 @@ def make(cfg, name, members, stated_view=None):
     check_members(found)
     view = view_of([m["view"] for m in found], stated_view)
     first = found[0]
-    start = models.get(first["model"], first["charset"], first["seed"]).net.state_dict()
-    states = [torch.load(m["folder"] / "model.pt", weights_only=True)["state"] for m in found]
-    soup = {k: start[k] + sum(s[k] - start[k] for s in states) / len(states) for k in start}
-    model = models.get(first["model"], first["charset"], first["seed"])
-    model.net.load_state_dict(soup)
     folder = run_folder(cfg, "soups", name)
+    if first["model"] == models.REAL:          # the concatenated adapter: exactly the mean of the members' changes
+        from . import adapter, real
+
+        try:
+            digest = real.save_soup(folder / "model.pt", [m["folder"] / "model.pt" for m in found])
+        except adapter.AdapterError as e:
+            raise SoupError(str(e)) from None
+        method = REAL_METHOD
+    else:
+        start = models.get(first["model"], first["charset"], first["seed"]).net.state_dict()
+        states = [torch.load(m["folder"] / "model.pt", weights_only=True)["state"] for m in found]
+        soup = {k: start[k] + sum(s[k] - start[k] for s in states) / len(states) for k in start}
+        model = models.get(first["model"], first["charset"], first["seed"])
+        model.net.load_state_dict(soup)
+        digest, method = model.save(folder / "model.pt"), METHOD
     record = {"name": name, "members": [{"run": m["run"], "model_sha256": m["model_sha256"]} for m in found],
-              "start": first["start"], "method": METHOD, "view": view, "stated_view": stated_view,
-              "model_sha256": model.save(folder / "model.pt"), "package": release.stamp()}
+              "start": first["start"], "method": method, "view": view, "stated_view": stated_view,
+              "model_sha256": digest, "package": release.stamp()}
     (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return {**record, "folder": folder}
 

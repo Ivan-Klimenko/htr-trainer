@@ -5,6 +5,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .models import ModelError
+
 from . import cards, catalogue, ledger, queue, reading, rehearse, release, scoring, testset, train, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
@@ -13,7 +15,7 @@ from .split import SplitError
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError)
+            release.ReleaseError, ModelError)
 
 
 def file_in(cfg, folder, name):
@@ -139,18 +141,36 @@ def cmd_release_build(args):
 
 
 def cmd_rehearse(args):
-    """Level 1 on the package's own sample in a machine of its own, unless a configuration is given (level 2)."""
+    """The package's own sample in a machine of its own (or a given configuration's roots): level 1 with the tiny
+    model; level 2 (--gpu) with the real model on a registered base, its jobs on one device."""
     import os
     import tempfile
 
+    from . import models
     from .config import sample_config
 
+    level, device = (2, args.device) if args.gpu else (1, "cpu")
     if args.config or os.environ.get("GHTR_CONFIG"):
-        return rehearse.run(from_args(args.config))
-    cfg = sample_config(tempfile.mkdtemp(prefix="ghtr-rehearse-"))
-    code = rehearse.run(cfg)
+        return rehearse.run(from_args(args.config), level, device)
+    cfg = sample_config(tempfile.mkdtemp(prefix="ghtr-rehearse-", dir=args.work))
+    if level == 2:
+        if not args.base:
+            raise models.ModelError("level 2 on the package's sample needs --base: a registered base's record")
+        record = json.loads(Path(args.base).read_text(encoding="utf-8"))
+        target = cfg.model_root / models.BASES / f"{rehearse.LEVEL2_BASE}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    code = rehearse.run(cfg, level, device)
     print(f"report: {latest_run(cfg, 'rehearse') / 'report.txt'}")
     return code
+
+
+def cmd_base_register(args):
+    from . import models
+
+    record = models.register_base(from_args(args.config), args.name, Path(args.folder))
+    print(f"base {args.name}: {len(record['files'])} files, sha256 {record['sha256']}")
+    return 0
 
 
 def cmd_ledger_sync(args):
@@ -381,8 +401,18 @@ def parser():
     rm.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rm.set_defaults(run=cmd_removal)
     r = sub.add_parser("rehearse", help="run the whole chain on the sample, link by link")
-    r.add_argument("--config", help="a configuration file (level 2); without one: the package's own sample")
+    r.add_argument("--config", help="a configuration file; without one: the package's own sample in temporary roots")
+    r.add_argument("--gpu", action="store_true", help="level 2: the real model (cards C0003 / C0004) on one device")
+    r.add_argument("--device", default="0", help="level 2: the GPU index the jobs run on (default 0; cpu for a check)")
+    r.add_argument("--base", help="level 2 on the sample: the registered base's record (from ghtr base register)")
+    r.add_argument("--work", help="where the temporary machine is made (default: the system's temporary folder)")
     r.set_defaults(run=cmd_rehearse)
+    bs = sub.add_parser("base", help="the real model's base").add_subparsers(dest="base_command", required=True)
+    br = bs.add_parser("register", help="hash a base once and register it by name under the model root")
+    br.add_argument("name")
+    br.add_argument("folder")
+    br.add_argument("--config")
+    br.set_defaults(run=cmd_base_register)
     lg = sub.add_parser("ledger", help="the owner ledger").add_subparsers(dest="ledger_command", required=True)
     s = lg.add_parser("sync", help="add a desk export's new saves to the ledger")
     s.add_argument("export", help="a file name in the registered desk_export folder")

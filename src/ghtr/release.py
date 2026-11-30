@@ -194,7 +194,7 @@ def build(repo, out, now):
     try:
         subprocess.run([uv, "build", "--quiet", "--wheel", "--out-dir", str(work), str(repo)], check=True,
                        capture_output=True, text=True)
-        subprocess.run([uv, "export", "--quiet", "--frozen", "--no-dev", "--no-emit-project", "--no-header", "--no-annotate",
+        subprocess.run([uv, "export", "--quiet", "--frozen", "--no-dev", "--no-emit-project", "--no-header", "--no-annotate", "--all-extras",
                         "--format", "requirements-txt", "--project", str(repo), "-o",
                         str(work / "requirements.txt")], check=True, capture_output=True, text=True)
         [wheel] = list(work.glob(f"ghtr-{number}-*.whl"))

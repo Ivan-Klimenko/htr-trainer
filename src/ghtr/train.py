@@ -86,9 +86,10 @@ def charset_of(cfg, card):
     return "".join(sorted(chars))
 
 
-def starting_model_hash(card):
-    """The identity of the model the card starts from (for a random start: the model and its seed)."""
-    return models.start_identity(card.value("model"), card.value("seed"))
+def starting_model_hash(cfg, card):
+    """The identity of the model the card starts from (a random start: the model and its seed; the real model: the
+    registered base's hash and the adapter's seed, shape and init)."""
+    return models.start_for_card(cfg, card)
 
 
 NO_BAND = "none - first seed of this family"
@@ -144,10 +145,10 @@ def receipt(cfg, card):
             "validation": {"read": ["real"] + (["synthetic"] if "synthetic validation" in curves(card) else []),
                            "chooses": "real"}, "masked_rows": sum(1 for r in rows if r["mask"]),
             "label_sources": sources, "recipe": {k: card.value(k) for k in card.fields["recipe"]},
-            "doubt_rule": card.value("doubt"), "processor": dict(models.SETTINGS[card.value("model")]),
+            "doubt_rule": card.value("doubt"), "processor": models.processor_record(card),
             "charset": charset_of(cfg, card), "band": {str(k): list(v) for k, v in band.items()} if band else NO_BAND,
-            "starting_model": {"kind": card.value("start"), "sha256": starting_model_hash(card)},
-            "determinism": models.LEVEL1_DETERMINISM, "environment": installed_versions(), "package": release.stamp(),
+            "starting_model": {"kind": card.value("start"), "sha256": starting_model_hash(cfg, card)},
+            "determinism": models.determinism(card.value("model")), "environment": installed_versions(), "package": release.stamp(),
             "model_loaded": False}
 
 
@@ -227,7 +228,7 @@ def start(cfg, card, folder):
     got = receipt(cfg, card)
     write_json(folder / "receipt.json", got)
     check_receipt(cfg, card, got)
-    model = models.get(card.value("model"), got["charset"], card.value("seed"))
+    model = models.for_card(cfg, card, got["charset"])
     if model.init_identity() != got["starting_model"]["sha256"]:
         raise TrainingStopped(f"init: the model starts as {model.init_identity()}, the receipt names "
                               f"{got['starting_model']['sha256']}")
@@ -238,8 +239,9 @@ def loop(cfg, card, model, folder):
     """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out."""
     data, validation, band = trainset_folder(cfg, card), validation_rows(cfg, card), band_of(card)
     synthetic = synthetic_validation_rows(cfg, card) if "synthetic validation" in curves(card) else []
-    optimiser = torch.optim.Adam(model.net.parameters(), lr=card.value("lr"))
+    optimiser = torch.optim.Adam(model.trainable(), lr=card.value("lr"))
     checkpoints, curve = {}, []
+    model.net.train()
     with (folder / "curve.jsonl").open("w", encoding="utf-8") as log:
         for step, batch in enumerate(batches(data, card.value("batch"), card.value("seed"), card.value("steps")), 1):
             loss = model.loss([open_picture(data, r) for r in batch], [r["text"] for r in batch],
@@ -263,7 +265,7 @@ def loop(cfg, card, model, folder):
             if stop:
                 raise TrainingStopped(f"band: {stop}")
             if step in card.value("checkpoints"):
-                checkpoints[step] = {k: v.detach().clone() for k, v in model.net.state_dict().items()}
+                checkpoints[step] = model.checkpoint()            # the real model: the adapter only
                 torch.save(checkpoints[step], folder / f"checkpoint_{step}.pt")
     return curve, checkpoints
 
@@ -272,7 +274,7 @@ def save(card, model, folder, curve, checkpoints):
     """The checkpoint the card's rule chooses from the validation scores, saved as the model; -> the result."""
     scores = {p["step"]: p["validation_loss"] for p in curve if "validation_loss" in p}
     chosen = choose(card.value("choose"), scores, sorted(checkpoints))
-    model.net.load_state_dict(checkpoints[chosen])
+    model.restore(checkpoints[chosen])
     result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": model.save(
         folder / "model.pt"), "validation_loss": scores[chosen], "inputs": {"trainset": card.trainset,
                                                                             "card": card.id},
@@ -288,7 +290,7 @@ def run(cfg, card_id, folder):
     folder.mkdir(parents=True, exist_ok=True)
     if any(folder.iterdir()):
         raise TrainingStopped(f"run: {folder} is not empty; a run never writes over another")
-    models.set_level1_determinism()
+    models.set_determinism(card.value("model"))
     _, model = start(cfg, card, folder)
     curve, checkpoints = loop(cfg, card, model, folder)
     return save(card, model, folder, curve, checkpoints)

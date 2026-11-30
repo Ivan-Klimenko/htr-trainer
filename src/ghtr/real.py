@@ -50,6 +50,59 @@ def sample_lines(n):
     return pictures, texts
 
 
+class Inputs:
+    """What the real model is given for a picture: the card's picture rule and the base's processor, without the
+    weights (the trainer, the reader, the sheet and the checks all use this one class)."""
+
+    def __init__(self, base, settings):
+        from transformers import AutoProcessor
+
+        self.base, self.values = base, settings
+        self.settings = adapter.settings(settings, settings["view"]["value"])
+        self.base_sha256 = adapter.check_base(base)
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        self.processor = AutoProcessor.from_pretrained(base["path"], local_files_only=True)
+        template = hashlib.sha256((self.processor.chat_template or "").encode("utf-8")).hexdigest()
+        if template != self.settings["chat_template_sha256"]:
+            raise adapter.AdapterError(f"the base's chat template has sha256 {template}, the card names "
+                                       f"{self.settings['chat_template_sha256']}")
+        self.processor.image_processor.size = {"shortest_edge": self.settings["min_pixels"],
+                                               "longest_edge": self.settings["max_pixels"]}
+        self.tokenizer = self.processor.tokenizer
+
+    def picture(self, image):
+        """The one picture the model sees, for the trainer and the reader alike."""
+        image = image.convert("RGB")
+        if self.settings["view"] == "T/1":
+            height = self.settings["line_height"]
+            width = round(image.width * height / image.height)
+            width = max(self.settings["min_width"], min(self.settings["max_width"], width))
+            return image.resize((width, height), Image.BICUBIC)
+        return image
+
+    def prompt_text(self):
+        conversation = [{"role": "user", "content": [{"type": "image"},
+                                                     {"type": "text", "text": self.settings["prompt"]}]}]
+        return self.processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
+
+    def encode(self, images):
+        """The prompt with each picture: input ids, attention, token kinds, pixel values, the image grid (left padding)."""
+        self.tokenizer.padding_side = "left"
+        return self.processor(text=[self.prompt_text()] * len(images), images=[self.picture(i) for i in images],
+                              return_tensors="pt", padding=True)
+
+    def record(self, image):
+        """The model input of one picture: its grid, the picture's height and a sha256 over what the model is given."""
+        enc = self.encode([image])
+        h = hashlib.sha256()
+        for key in ("pixel_values", "image_grid_thw", "input_ids"):
+            t = enc[key].contiguous()
+            h.update(f"{key}\t{t.dtype}\t{list(t.shape)}\n".encode("utf-8"))
+            h.update(adapter._raw_bytes(t))
+        return {"height": int(self.picture(image).height), "width": int(self.picture(image).width),
+                "grid": enc["image_grid_thw"].tolist(), "sha256": h.hexdigest()}
+
+
 class RealModel:
     """The base with a LoRA adapter (a trained adapter, or a soup's concatenated one)."""
 
@@ -58,22 +111,14 @@ class RealModel:
 
     def __init__(self, seed, base, settings, state=None):
         from peft import LoraConfig, get_peft_model
-        from transformers import AutoModelForImageTextToText, AutoProcessor
+        from transformers import AutoModelForImageTextToText
 
         self.seed, self.base, self.values = seed, base, settings
-        self.settings = adapter.settings(settings, settings["view"]["value"])
-        self.base_sha256 = adapter.check_base(base)
+        self.inputs = Inputs(base, settings)
+        self.settings, self.base_sha256 = self.inputs.settings, self.inputs.base_sha256
         self.tokenizer_sha256 = base["files"]["tokenizer.json"]["sha256"]
         path = base["path"]
-        os.environ.setdefault("HF_HUB_OFFLINE", "1")
-        self.processor = AutoProcessor.from_pretrained(path, local_files_only=True)
-        template = hashlib.sha256((self.processor.chat_template or "").encode("utf-8")).hexdigest()
-        if template != self.settings["chat_template_sha256"]:
-            raise adapter.AdapterError(f"the base's chat template has sha256 {template}, the card names "
-                                       f"{self.settings['chat_template_sha256']}")
-        self.processor.image_processor.size = {"shortest_edge": self.settings["min_pixels"],
-                                               "longest_edge": self.settings["max_pixels"]}
-        self.tokenizer = self.processor.tokenizer
+        self.processor, self.tokenizer = self.inputs.processor, self.inputs.tokenizer
         dtype = getattr(torch, self.settings["dtype"])
         device = "cuda" if torch.cuda.is_available() else "cpu"
         base_model = AutoModelForImageTextToText.from_pretrained(path, local_files_only=True, dtype=dtype,
@@ -96,40 +141,19 @@ class RealModel:
 
     # --- the picture and the processor ---
     def picture(self, image):
-        """The one picture the model sees, for the trainer and the reader alike."""
-        image = image.convert("RGB")
-        if self.settings["view"] == "T/1":
-            height = self.settings["line_height"]
-            width = round(image.width * height / image.height)
-            width = max(self.settings["min_width"], min(self.settings["max_width"], width))
-            return image.resize((width, height), Image.BICUBIC)
-        return image
-
-    def _prompt_text(self):
-        conversation = [{"role": "user", "content": [{"type": "image"},
-                                                     {"type": "text", "text": self.settings["prompt"]}]}]
-        return self.processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
+        return self.inputs.picture(image)
 
     def _encode(self, images):
-        """The prompt with each picture: input ids, attention, pixel values and the image grid (left padding)."""
-        self.tokenizer.padding_side = "left"
-        return self.processor(text=[self._prompt_text()] * len(images), images=[self.picture(i) for i in images],
-                              return_tensors="pt", padding=True)
-
-    def _input_record(self, image):
-        enc = self._encode([image])
-        h = hashlib.sha256()
-        for key in ("pixel_values", "image_grid_thw", "input_ids"):
-            t = enc[key].contiguous()
-            h.update(f"{key}\t{t.dtype}\t{list(t.shape)}\n".encode("utf-8"))
-            h.update(adapter._raw_bytes(t))
-        return {"grid": enc["image_grid_thw"].tolist(), "sha256": h.hexdigest()}
+        return self.inputs.encode(images)
 
     def trainer_input(self, image):
-        return self._input_record(image)
+        return self.inputs.record(image)
 
     def reader_input(self, image):
-        return self._input_record(image)
+        return self.inputs.record(image)
+
+    def read_height(self):
+        return self.settings.get("line_height")
 
     def processor_settings(self):
         return dict(self.settings)
@@ -162,8 +186,18 @@ class RealModel:
                 "image_grid_thw": enc["image_grid_thw"].to(self.device)}
 
     def loss(self, images, texts, masks):
-        self.net.train()
+        """The mean token loss of the batch (the caller sets train or eval mode)."""
         return self.net(**self._batch(images, texts, masks)).loss
+
+    def trainable(self):
+        return [p for p in self.net.parameters() if p.requires_grad]
+
+    def checkpoint(self):
+        """The adapter's tensors (a checkpoint holds the adapter, never the base)."""
+        return {k: v.clone() for k, v in self.adapter_state()["tensors"].items()}
+
+    def restore(self, tensors):
+        self._load_tensors(tensors)
 
     def logits(self, images, texts, batch_size):
         """Teacher-forced logits over each line's target tokens (no mask), read in batches of batch_size."""

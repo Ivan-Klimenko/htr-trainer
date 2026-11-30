@@ -299,6 +299,20 @@ def test_render_every_card(made):
     assert result["problems"] == []
 
 
+def test_a_hint_is_shown_exactly_as_read(made):
+    """desk: Hints shown openly, by the best model, on the current picture"""
+    from ghtr import desk
+
+    line_id = next(i for i, x in made["catalogue"].lines.items() if x["label"] == "docA/p1/l01")
+    made["hints"][line_id] = dict(made["hints"][line_id], text="ab\tcd  ef")     # a tab and two spaces, as read
+    folder = made["tmp"] / "page"
+    desk.write(folder, _build(made))
+    result = desk.render(folder)
+    assert result["problems"] == []
+    assert "ab\tcd  ef" in next(text for cid, text in result["shown"].items() if cid.endswith("docA/p1/l01")
+                                 and cid.startswith("read/"))
+
+
 def test_known_bad_card_the_page_cannot_render(made):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk

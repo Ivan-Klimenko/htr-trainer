@@ -410,3 +410,20 @@ def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
           f"double {wrong['double']:.3e}; texts identical: {same_text}")
     assert got <= bound
     assert min(wrong.values()) >= SEPARATION * bound
+
+
+@pytest.mark.real_model
+def test_real_rehearsal_level2_passes_on_the_registered_base(tmp_path):
+    """rehearsal: One rehearsal command, two levels
+
+    Level 2: the twelve links on the package's sample with the real model (cards C0003 / C0004) on the base named by
+    GHTR_REAL_MODEL, through the queue on one device (the server's GPU 0; on a machine without one, the CPU)."""
+    import torch
+
+    from ghtr.cli import main
+
+    _real()
+    device = "0" if torch.cuda.is_available() else "cpu"
+    code = main(["rehearse", "--gpu", "--device", device, "--base", os.environ["GHTR_REAL_MODEL"],
+                 "--work", str(tmp_path)])
+    assert code == 0

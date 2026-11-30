@@ -95,7 +95,7 @@ def test_known_bad_wrong_starting_model(ready, monkeypatch):
     Known-bad: the right training set with the wrong starting model"""
     from ghtr import train
 
-    monkeypatch.setattr(train, "starting_model_hash", lambda card: "0" * 64)
+    monkeypatch.setattr(train, "starting_model_hash", lambda cfg, card: "0" * 64)
     with pytest.raises(train.TrainingStopped, match=r"^init: "):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
     assert not (ready["tmp"] / "run" / "model.pt").exists()

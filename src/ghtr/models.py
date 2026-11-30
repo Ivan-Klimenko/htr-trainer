@@ -108,6 +108,25 @@ class TinySample:
             out.append("".join(chars))
         return out
 
+    # --- what the model is given, checkpoints ---
+    def trainer_input(self, image):
+        return model_input(self.name, image)
+
+    def reader_input(self, image):
+        return model_input(self.name, image)
+
+    def read_height(self):
+        return TINY_SETTINGS["height"]
+
+    def trainable(self):
+        return list(self.net.parameters())
+
+    def checkpoint(self):
+        return {k: v.detach().clone() for k, v in self.net.state_dict().items()}
+
+    def restore(self, state):
+        self.net.load_state_dict(state)
+
     # --- identity, save and load ---
     def init_identity(self):
         return start_identity(self.name, self.seed)
@@ -193,3 +212,109 @@ def load(path):
     if model.hash() != meta["sha256"]:
         raise ModelError(f"{path}: the parameters do not match the hash saved with them")
     return model
+
+
+# --- one entry for a card: which model, its base, its settings, its start, its inputs ------------------------------------
+
+BASES = "bases"           # <model root>/bases/<name>.json: a registered base (adapter.register_base)
+LEVEL2_DETERMINISM = ("level 2: deterministic checks of the inputs and of the same saved model read twice, never "
+                      "curves (spec training)")
+
+
+def is_real(card):
+    return card.value("model") == REAL
+
+
+def base_record(cfg, name):
+    """A registered base by name, checked against its files (size and time; a change needs a re-hash)."""
+    from . import adapter
+
+    path = cfg.model_root / BASES / f"{name}.json"
+    if not path.is_file():
+        raise ModelError(f"base {name!r} is not registered under the model root ({BASES}/{name}.json)")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        adapter.check_base(record)
+    except adapter.AdapterError as e:
+        raise ModelError(str(e)) from None
+    return record
+
+
+def register_base(cfg, name, folder):
+    """Hash a base once and register it by name under the model root (written once)."""
+    from . import adapter
+    from .roots import create_record
+
+    path = cfg.model_root / BASES / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = adapter.register_base(folder)
+    try:
+        create_record(path, (json.dumps(record, indent=1) + "\n").encode("utf-8"))
+    except FileExistsError:
+        raise ModelError(f"base {name!r} is already registered") from None
+    return record
+
+
+def card_settings(card):
+    from . import real
+
+    return real.settings_from_card(card.fields)
+
+
+def for_card(cfg, card, charset):
+    """The model a card trains: the tiny model from its seed, or the real one on the card's registered base."""
+    if is_real(card):
+        return get(REAL, charset, card.value("seed"), base=base_record(cfg, card.value("base")),
+                   settings=card_settings(card))
+    return get(card.value("model"), charset, card.value("seed"))
+
+
+def processor_record(card):
+    """The receipt's processor: the tiny model's fixed settings, or the real model's card values with sources."""
+    if is_real(card):
+        return card_settings(card)
+    return dict(SETTINGS[card.value("model")])
+
+
+def start_for_card(cfg, card):
+    """The identity of the model the card starts from."""
+    if is_real(card):
+        from . import adapter
+
+        base = base_record(cfg, card.value("base"))
+        return adapter.start_identity(base["sha256"], card.value("seed"), card.value("lora_rank"),
+                                      card.value("lora_alpha"), [card.value("lora_targets")], "LoRA default")
+    return start_identity(card.value("model"), card.value("seed"))
+
+
+def determinism(name):
+    return LEVEL2_DETERMINISM if name == REAL else LEVEL1_DETERMINISM
+
+
+def set_determinism(name):
+    """Level 1: deterministic algorithms on one CPU thread. Level 2: seeds only (the checks are deterministic)."""
+    if name == REAL:
+        return LEVEL2_DETERMINISM
+    return set_level1_determinism()
+
+
+def input_maker(cfg, card):
+    """image -> its model input record, as the card's model is given it (the sheet and its check use this)."""
+    if is_real(card):
+        from . import real
+
+        inputs = real.Inputs(base_record(cfg, card.value("base")), card_settings(card))
+        return inputs.record
+    name = card.value("model")
+    return lambda image: model_input(name, image)
+
+
+def inputs_of_saved(path):
+    """image -> model input record for a saved model (a read's check), without loading a real model's weights."""
+    if Path(path).is_dir():
+        from . import real
+
+        meta = json.loads((Path(path) / real.MODEL_FILE).read_text(encoding="utf-8"))
+        return real.Inputs(meta["base"], meta["settings"]).record
+    meta = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8"))
+    return lambda image: model_input(meta["model"], image)

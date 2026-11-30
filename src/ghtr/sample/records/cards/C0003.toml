@@ -19,6 +19,7 @@ weights = { confirmed = 6, unconfirmed = 2 }
 
 [recipe]
 model = "qwen3vl-8b-lora"
+base = "qwen3vl-8b-instruct"
 seed = 1
 steps = 10
 batch = 2
@@ -55,6 +56,7 @@ test = "current"
 trainset = "the card's own name"
 writer_cap = "owner 2026-11-30, Q14"
 weights = "the cards so far (6 confirmed, 2 not yet re-confirmed)"
+base = "the registered base Qwen3-VL-8B-Instruct (<model root>/bases/qwen3vl-8b-instruct.json, hashed once)"
 model = "spec training: the real model is Qwen3-VL-8B-Instruct with a LoRA adapter (the old project's line)"
 seed = "one seed first (spec training)"
 steps = "a rehearsal: a few steps prove the chain"

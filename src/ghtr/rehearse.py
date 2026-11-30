@@ -21,6 +21,9 @@ from .split import SplitError
 
 SAMPLE_CARD = "C0001"         # the sample's card
 SECOND_CARD = "C0002"         # a shorter run of the same card from the same start, for the soup link
+LEVEL_CARDS = {1: (SAMPLE_CARD, SECOND_CARD),      # level 1: the tiny model, anywhere
+               2: ("C0003", "C0004")}             # level 2: the real model on its registered base, on one GPU
+LEVEL2_BASE = "qwen3vl-8b-instruct"               # the base C0003 / C0004 name
 STAND_IN_WORDS = "the rehearsal approves the sample card in its own sandbox (a stand-in for the owner's words)"
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "soup", "desk")
@@ -37,6 +40,16 @@ class Context:
     folder: Path          # this run's output folder
     now: datetime         # when the run started (UTC)
     made: dict            # what a link made for the links after it
+    level: int = 1        # 1: the tiny model; 2: the real model
+    device: str = "cpu"   # the queue worker's device ("cpu", or a GPU index)
+
+    @property
+    def first(self):
+        return LEVEL_CARDS[self.level][0]
+
+    @property
+    def second(self):
+        return LEVEL_CARDS[self.level][1]
 
 
 def check_config(ctx):
@@ -113,7 +126,7 @@ def check_test_set(ctx):
 def check_training_set(ctx):
     """Build the sample card's training set from the run's catalogue and check it through the trainer's loader."""
     try:
-        card = cards.load(ctx.sandbox, SAMPLE_CARD)
+        card = cards.load(ctx.sandbox, ctx.first)
         ts = trainset.build(ctx.sandbox, ctx.made["catalogue"], card.trainset, card.trainset_params(), ctx.now)
         trainset.write(ctx.sandbox, ts)
         trainset.check(ctx.sandbox, ts.name, ctx.made["catalogue"])
@@ -126,10 +139,10 @@ def check_training_set(ctx):
 def check_card(ctx):
     """Make the sample card's sheet, approve it in the sandbox with stand-in words, and pass preflight."""
     try:
-        card = cards.load(ctx.sandbox, SAMPLE_CARD)
+        card = cards.load(ctx.sandbox, ctx.first)
         cards.make_sheet(ctx.sandbox, card, records_home(ctx.sandbox, "tests"))
-        cards.approve(ctx.sandbox, SAMPLE_CARD, STAND_IN_WORDS, via="the rehearsal")
-        cards.preflight(ctx.sandbox, SAMPLE_CARD)
+        cards.approve(ctx.sandbox, ctx.first, STAND_IN_WORDS, via="the rehearsal")
+        cards.preflight(ctx.sandbox, ctx.first)
     except (cards.CardError, testset.TestSetError, InputRefused) as e:
         raise LinkFailed(str(e)) from None
 
@@ -139,20 +152,20 @@ def check_training(ctx):
     the proof finds no difference between the card and the run."""
     config = write(ctx.sandbox, ctx.folder / "sandbox.toml")
     run = planned_run(ctx.sandbox, "train", "rehearsal")
-    job = {"name": "rehearsal-train", "kind": "training", "card": SAMPLE_CARD, "version": release.stamp(),
+    job = {"name": "rehearsal-train", "kind": "training", "card": ctx.first, "version": release.stamp(),
            "steps": [{"name": "train", "writes": [str(run / "model.pt"), str(run / "result.json")],
-                      "command": [sys.executable, "-m", "ghtr", "train", "--card", SAMPLE_CARD, "--name", "rehearsal",
+                      "command": [sys.executable, "-m", "ghtr", "train", "--card", ctx.first, "--name", "rehearsal",
                                   "--config", str(config)]}],
-           "freeze": [str(records_home(ctx.sandbox, "cards") / f"{SAMPLE_CARD}.toml")], "wait_for": []}
+           "freeze": [str(records_home(ctx.sandbox, "cards") / f"{ctx.first}.toml")], "wait_for": []}
     try:
         queue.add(ctx.sandbox, job)
-        queue.work_once(ctx.sandbox, "cpu")
+        queue.work_once(ctx.sandbox, ctx.device)
     except queue.QueueError as e:
         raise LinkFailed(str(e)) from None
     state, record = queue.find(ctx.sandbox, "rehearsal-train")
     if state != "done":
         raise LinkFailed(f"the training job ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
-    differences = cards.proof(ctx.sandbox, SAMPLE_CARD, run)["differences"]
+    differences = cards.proof(ctx.sandbox, ctx.first, run)["differences"]
     if differences:
         raise LinkFailed(f"the run differs from its card: {differences[0]}")
     ctx.made["model"] = run / "model.pt"
@@ -165,14 +178,14 @@ def check_reading(ctx):
 
     config = ctx.folder / "sandbox.toml"
     reads = planned_run(ctx.sandbox, "reads", "rehearsal")
-    job = {"name": "rehearsal-read", "kind": "reading", "card": SAMPLE_CARD, "version": release.stamp(),
+    job = {"name": "rehearsal-read", "kind": "reading", "card": ctx.first, "version": release.stamp(),
            "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
                       "command": [sys.executable, "-m", "ghtr", "read", "--train", "rehearsal", "--test", "current",
                                   "--name", "rehearsal", "--config", str(config)]}],
            "freeze": [], "wait_for": ["rehearsal-train"]}
     try:
         queue.add(ctx.sandbox, job)
-        queue.work_once(ctx.sandbox, "cpu")
+        queue.work_once(ctx.sandbox, ctx.device)
         state, record = queue.find(ctx.sandbox, "rehearsal-read")
         if state != "done":
             raise LinkFailed(f"the reading job ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
@@ -201,7 +214,7 @@ def check_scoring(ctx):
 def queued(ctx, job):
     """Add a job to the sandbox's queue, run it, and require it done."""
     queue.add(ctx.sandbox, job)
-    queue.work_once(ctx.sandbox, "cpu")
+    queue.work_once(ctx.sandbox, ctx.device)
     state, record = queue.find(ctx.sandbox, job["name"])
     if state != "done":
         raise LinkFailed(f"{job['name']} ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
@@ -214,28 +227,28 @@ def check_soup(ctx):
 
     config = ctx.folder / "sandbox.toml"
     try:
-        card = cards.load(ctx.sandbox, SECOND_CARD)
-        first = cards.load(ctx.sandbox, SAMPLE_CARD)
+        card = cards.load(ctx.sandbox, ctx.second)
+        first = cards.load(ctx.sandbox, ctx.first)
         ts = trainset.build(ctx.sandbox, ctx.made["catalogue"], card.trainset, card.trainset_params(), ctx.now,
                             reference=first.trainset)
         trainset.write(ctx.sandbox, ts)
         cards.make_sheet(ctx.sandbox, card, records_home(ctx.sandbox, "tests"))
-        cards.approve(ctx.sandbox, SECOND_CARD, STAND_IN_WORDS, via="the rehearsal")
+        cards.approve(ctx.sandbox, ctx.second, STAND_IN_WORDS, via="the rehearsal")
         run_b = planned_run(ctx.sandbox, "train", "rehearsal-b")
-        queued(ctx, {"name": "rehearsal-train-b", "kind": "training", "card": SECOND_CARD, "version": release.stamp(),
+        queued(ctx, {"name": "rehearsal-train-b", "kind": "training", "card": ctx.second, "version": release.stamp(),
                      "steps": [{"name": "train", "writes": [str(run_b / "model.pt"), str(run_b / "result.json")],
-                                "command": [sys.executable, "-m", "ghtr", "train", "--card", SECOND_CARD, "--name",
+                                "command": [sys.executable, "-m", "ghtr", "train", "--card", ctx.second, "--name",
                                             "rehearsal-b", "--config", str(config)]}],
-                     "freeze": [str(records_home(ctx.sandbox, "cards") / f"{SECOND_CARD}.toml")], "wait_for": []})
+                     "freeze": [str(records_home(ctx.sandbox, "cards") / f"{ctx.second}.toml")], "wait_for": []})
         run_a = planned_run(ctx.sandbox, "train", "rehearsal")
         soup = soups.make(ctx.sandbox, "rehearsal", [run_a, run_b])
         current = testset.current(records_home(ctx.sandbox, "tests"))
         soups.fix_round(ctx.sandbox, "rehearsal", current, [
             {"name": "rehearsal", "members": ["rehearsal", "rehearsal-b"],
-             "prediction": "the tiny model reads no line correctly; this checks the chain"}])
+             "prediction": "a few steps read no line correctly; this checks the chain"}])
         note = soups.read_note(ctx.sandbox, "rehearsal", "rehearsal")
         reads = planned_run(ctx.sandbox, "reads", "rehearsal-soup")
-        queued(ctx, {"name": "rehearsal-read-soup", "kind": "reading", "card": SECOND_CARD, "version": release.stamp(),
+        queued(ctx, {"name": "rehearsal-read-soup", "kind": "reading", "card": ctx.second, "version": release.stamp(),
                      "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
                                 "command": [sys.executable, "-m", "ghtr", "read", "--soup", "rehearsal", "--test",
                                             "current", "--name", "rehearsal-soup", "--config", str(config)]}],
@@ -307,14 +320,16 @@ def run_links(ctx):
     return lines, failed_at
 
 
-def run(cfg):
-    """Run level 1; print and write the report; -> exit code (0 all links pass, 1 otherwise)."""
+def run(cfg, level=1, device="cpu"):
+    """Run a level (1: the tiny model; 2: the real model); print and write the report; -> exit code (0 all links
+    pass, 1 otherwise)."""
     now = datetime.now(timezone.utc)
     folder = run_folder(cfg, "rehearse", run_name(now))
-    ctx = Context(cfg=cfg, sandbox=sandbox(cfg, folder), folder=folder, now=now, made={})
+    ctx = Context(cfg=cfg, sandbox=sandbox(cfg, folder), folder=folder, now=now, made={}, level=level, device=device)
     lines, failed_at = run_links(ctx)
-    verdict = f"rehearse level 1: FAIL at {failed_at}" if failed_at else "rehearse level 1: PASS"
-    text = "\n".join([f"rehearse level 1 run {run_name(now)} version {release.stamp()}", *lines, verdict]) + "\n"
+    verdict = f"rehearse level {level}: FAIL at {failed_at}" if failed_at else f"rehearse level {level}: PASS"
+    text = "\n".join([f"rehearse level {level} run {run_name(now)} version {release.stamp()}"
+                      + (f" device {device}" if level == 2 else ""), *lines, verdict]) + "\n"
     (ctx.folder / "report.txt").write_text(text, encoding="utf-8")
     print(text, end="")
     return 1 if failed_at else 0

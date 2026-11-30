@@ -124,11 +124,12 @@ def greyed(row):
     return "".join(row["text"][a:b] for a, b in row.get("mask", []))
 
 
-def entry(folder, row, model):
+def entry(folder, row, make_input):
+    """A sheet row: what the trainer's loader opens and what the card's model is given (make_input: image -> record)."""
     picture = open_picture(folder, row)
     out = {"id": row["id"], "label": row["label"], "text": row["text"], "mask": row.get("mask", []),
            "greyed": greyed(row), "weight": row.get("weight"), "picture_sha256": row["picture_sha256"],
-           "size": list(picture.size), "model_input": models.model_input(model, picture),
+           "size": list(picture.size), "model_input": make_input(picture),
            "label_source": row.get("label_source"), "target": target_text(row)}
     if row.get("label_source") == "synthetic":
         out["font_id"], out["group"] = row["font_id"], row["group"]
@@ -141,15 +142,15 @@ def target_text(row):
     return "".join(ch for i, ch in enumerate(row["text"]) if i not in masked)
 
 
-def machine_entries(folder, card):
+def machine_entries(folder, card, make_input):
     """Machine-labelled training rows picked by the same sampling as the real ones, through the trainer's loader."""
     rows = [r for r in read_manifest(folder, "train") if r["label_source"] not in ("owner", "synthetic")]
-    return [entry(folder, r, card.value("model")) for r in pick(rows, card.id)]
+    return [entry(folder, r, make_input) for r in pick(rows, card.id)]
 
 
-def synthetic_entries(folder, card):
+def synthetic_entries(folder, card, make_input):
     """Synthetic rows picked by the same sampling as the real ones, read through the trainer's loader."""
-    return [entry(folder, r, card.value("model")) for r in pick(read_manifest(folder, "synthetic"), card.id)]
+    return [entry(folder, r, make_input) for r in pick(read_manifest(folder, "synthetic"), card.id)]
 
 
 def check_sheet_shows(card, sheet):
@@ -210,11 +211,13 @@ def make_sheet(cfg, card, tests_home):
     extra = pick([r for r in rows if r["weight"] > lowest and r not in training], card.id)
     current = testset.current(tests_home)
     test_rows = pick(testset.read_version(tests_home, current)[0], card.id) if current else []
+    make_input = models.input_maker(cfg, card)
     sheet = {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "test_version": current,
-             "training": [entry(ts_folder, r, card.value("model")) for r in training],
-             "extra_weight": [entry(ts_folder, r, card.value("model")) for r in extra],
-             "test": [entry(Path(tests_home) / current, r, card.value("model")) for r in test_rows],
-             "synthetic": synthetic_entries(ts_folder, card), "machine": machine_entries(ts_folder, card)}
+             "training": [entry(ts_folder, r, make_input) for r in training],
+             "extra_weight": [entry(ts_folder, r, make_input) for r in extra],
+             "test": [entry(Path(tests_home) / current, r, make_input) for r in test_rows],
+             "synthetic": synthetic_entries(ts_folder, card, make_input),
+             "machine": machine_entries(ts_folder, card, make_input)}
     check_sheet_shows(card, sheet)
     synthetic = {r["id"]: r for r in read_manifest(ts_folder, "synthetic")}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
@@ -328,8 +331,9 @@ def check_sheet_input(cfg, card, sheet):
     folder = existing_run(cfg, "trainsets", card.trainset)
     rows = {r["id"]: r for r in read_manifest(folder, "train") + read_manifest(folder, "synthetic")}
     check_sheet_shows(card, sheet)
+    make_input = models.input_maker(cfg, card)
     for item in sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []) + sheet.get("machine", []):
-        made = models.model_input(card.value("model"), open_picture(folder, rows[item["id"]]))
+        made = make_input(open_picture(folder, rows[item["id"]]))
         if item["model_input"] != made:
             raise CardError(f"{item['label']}: the sheet picture is not the processor's output")
 

@@ -77,11 +77,11 @@ def read(cfg, train_run, test_version, folder):
         raise ReadError(f"{name} has pictures of kind {version.get('picture_kind')}; {says} {view}")
     pictures = [loader.open_picture(home / name, row) for row in rows]      # the trainer's own loading code
     readings = model.read(pictures) if rows else []
-    inputs = [models.model_input(model.name, picture) for picture in pictures]
+    inputs = [model.reader_input(picture) for picture in pictures]
     folder.mkdir(parents=True, exist_ok=True)
     heights = sorted({i["height"] for i in inputs})
     record = {"model_sha256": model.hash(), "model": model.name, **extra, "view": view,
-              "picture_kind": version["picture_kind"], "read_height": models.SETTINGS[model.name]["height"],
+              "picture_kind": version["picture_kind"], "read_height": model.read_height(),
               "model_input_height": heights[0] if len(heights) == 1 else heights, "test_version": name,
               "package": release.stamp(), "lines": len(rows), "train_run": str(train_run),
               "opening": opening["id"] if opening else None}
@@ -123,9 +123,11 @@ def check_model_inputs(cfg, folder):
     record = check_read_file(folder)
     home = records_home(cfg, "tests")
     rows = {r["id"]: r for r in testset.read_version(home, record["test_version"])[0]}
+    run = Path(record["train_run"])
+    make_input = models.inputs_of_saved(run / "model.pt")
     for line in (Path(folder) / "reads.jsonl").read_text(encoding="utf-8").splitlines():
         got = json.loads(line)
-        made = models.model_input(record["model"], loader.open_picture(home / record["test_version"], rows[got["id"]]))
+        made = make_input(loader.open_picture(home / record["test_version"], rows[got["id"]]))
         if made["sha256"] != got["model_input_sha256"]:
             raise ReadError(f"{got['label']}: the model input differs from the trainer's")
 
