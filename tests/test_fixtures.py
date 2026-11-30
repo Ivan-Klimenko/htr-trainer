@@ -1,6 +1,6 @@
 """rehearsal: Sample data is synthetic or hand-written.
 
-Every picture under tests/fixtures needs a render record beside it (<picture>.render.json: renderer version, font file
+Every picture of the package's sample (src/ghtr/sample) needs a render record beside it (<picture>.render.json: renderer version, font file
 and its sha256, text, seed) from which the package's renderer makes the same bytes again. A picture with no record, or whose
 record renders to different bytes, is refused; so is a font whose sha256 differs from its record.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ROOT / "tests" / "fixtures"
+FIXTURES = ROOT / "src" / "ghtr" / "sample"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 
 
@@ -43,7 +43,7 @@ def test_fixtures_are_synthetic():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
 
-    assert pictures(FIXTURES / "sample"), "the sample has no pictures"
+    assert pictures(FIXTURES / "data"), "the sample has no pictures"
     assert fixture_problems(FIXTURES, render) == []
 
 
@@ -57,7 +57,7 @@ def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
 
-    real = pictures(FIXTURES / "sample")[0]
+    real = pictures(FIXTURES / "data")[0]
     record = json.loads(record_of(real).read_text(encoding="utf-8"))
     planted = tmp_path / real.name
     planted.write_bytes(real.read_bytes())
@@ -73,7 +73,7 @@ def test_known_bad_font_with_other_sha256_is_refused():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import FontMismatch, render
 
-    real = pictures(FIXTURES / "sample" / "lines")[0]
+    real = pictures(FIXTURES / "data" / "lines")[0]
     record = json.loads(record_of(real).read_text(encoding="utf-8"))
     record["font_sha256"] = "0" * 64
     with pytest.raises(FontMismatch, match=re.escape(record["font"])):
@@ -88,5 +88,5 @@ def test_known_bad_record_without_picture_is_refused(tmp_path):
 
 def test_one_page_under_two_names_is_the_same_bytes():
     """catalogue: One record per physical line"""
-    pages = FIXTURES / "sample" / "pages" / "docA"
+    pages = FIXTURES / "data" / "pages" / "docA"
     assert (pages / "p1.png").read_bytes() == (pages / "p1_copy.png").read_bytes()

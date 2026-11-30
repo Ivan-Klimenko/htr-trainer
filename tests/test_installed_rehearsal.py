@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +38,6 @@ def _rehearse(installed, extra_env=None):
                           cwd=installed, env=env, timeout=900)
 
 
-@NOT_BUILT
 def test_installed_package_rehearses_with_one_command(installed):
     """rehearsal: One rehearsal command, two levels"""
     done = _rehearse(installed)
@@ -50,7 +48,6 @@ def test_installed_package_rehearses_with_one_command(installed):
     assert any(x.startswith("report: ") for x in lines)
 
 
-@NOT_BUILT
 def test_installed_rehearsal_without_the_browser_fails_at_desk(installed, tmp_path):
     """rehearsal: One rehearsal command, two levels"""
     done = _rehearse(installed, {"PLAYWRIGHT_BROWSERS_PATH": str(tmp_path / "no-browsers")})

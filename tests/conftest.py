@@ -1,6 +1,6 @@
 """Shared test helpers: the synthetic sample and a configuration file that points at a copy of it.
 
-The sample lives in tests/fixtures/sample (synthetic pictures with their render records, hand-written desk
+The sample lives in the package (src/ghtr/sample/data) (synthetic pictures with their render records, hand-written desk
 exports). Tests never use it in place: `sample_setup` copies it into a temporary data root and writes a configuration file
 naming that data root, an output root and a model root, all under the test's temporary folder.
 """
@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLE = ROOT / "tests" / "fixtures" / "sample"
-SAMPLE_RECORDS = ROOT / "tests" / "fixtures" / "sample_records"
+SAMPLE = ROOT / "src" / "ghtr" / "sample" / "data"               # the sample ships inside the package
+SAMPLE_RECORDS = ROOT / "src" / "ghtr" / "sample" / "records"
 
 # The input registry the sample is used with: folder (relative to the data root) -> allowed uses.
 SAMPLE_INPUTS = {

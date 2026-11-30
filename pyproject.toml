@@ -4,6 +4,7 @@ version = "0.0.0"
 description = "Georgian handwriting recognition: desk records, catalogue, tests, training sets, cards, training, reading, scoring"
 requires-python = ">=3.11"
 dependencies = [
+    "playwright==1.65.2",
     "pillow==13.0.0",
     "torch==2.14.1",
 ]
@@ -13,7 +14,6 @@ ghtr = "ghtr.cli:main"
 
 [dependency-groups]
 dev = [
-    "playwright==1.65.2",
     "pytest>=8",
 ]
 

@@ -21,7 +21,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import L02_FIX, L05_FIX, add_saves, cut_id, layout_box, stamp_for, sync_exports
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -446,7 +445,6 @@ def test_saved_answer_survives_a_rebuild(made):
 
 
 
-@NOT_BUILT
 def test_render_shows_what_the_owner_relies_on(made):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk

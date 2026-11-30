@@ -352,7 +352,8 @@ def browser(playwright):
     try:
         return playwright.chromium.launch(channel=BROWSER_CHANNEL)
     except Exception as e:                      # the browser's own error says what is missing
-        raise DeskError(f"the headless browser is missing ({str(e).splitlines()[0]}); see README") from None
+        raise DeskError(f"the headless browser is missing ({str(e).splitlines()[0]}); install it with: "
+                        f"playwright install chromium") from None
 
 
 def render(folder):
@@ -366,7 +367,7 @@ def render(folder):
         page = b.new_page()
         page.goto((folder / "index.html").resolve().as_uri())
         page.wait_for_function("window.__deskReady === true")
-        found = page.eval_on_selector_all(".card", "els => els.map(e => ({id: e.dataset.card, "
+        found = page.eval_on_selector_all(".card", "els => els.map(e => ({id: e.dataset.card, text: e.innerText, "
                                           "note: !!e.querySelector('textarea.note'), "
                                           "pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length}))")
         b.close()
@@ -374,9 +375,38 @@ def render(folder):
     problems = [f"{i}: not rendered" for i in sorted(set(data["cards"]) - set(rendered))]
     problems += [f"{f['id']}: no free note" for f in found if not f["note"]]
     problems += [f"{f['id']}: a button looks pre-chosen" for f in found if f["pressed"]]
-    result = {"rendered": rendered, "problems": problems}
+    cards = {c["id"]: c for c in json.loads(_page_data_text(folder))["cards"]}
+    for f in found:
+        problems += [f"{f['id']}: {why}" for why in unseen(cards.get(f["id"], {}), f["text"])]
+    result = {"rendered": rendered, "problems": problems, "shown": {f["id"]: f["text"] for f in found}}
     (folder / "render.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return result
+
+
+def _page_data_text(folder):
+    html = (Path(folder) / "index.html").read_text(encoding="utf-8")
+    start = html.index('<script id="desk-data" type="application/json">') + len(
+        '<script id="desk-data" type="application/json">')
+    return html[start:html.index("</script>", start)].replace("<\\/", "</")
+
+
+def unseen(card, text):
+    """What the owner relies on that the rendered card does not show."""
+    out = []
+    if card.get("saved") and card.get("answer") and f"✓ {card['answer']['text']}" not in text:
+        out.append("does not show ✓ and the saved text")
+    if card.get("held_out") and card["held_out"] not in text:
+        out.append("does not show its held-out reason")
+    if card.get("mark") and f"{card['mark']} {card['action']}" not in text:
+        out.append("does not show its mark and action")
+    hint = card.get("hint") or {}
+    if hint.get("status") and hint["status"] not in text:
+        out.append("does not show that its hint is being refreshed")
+    elif hint.get("text") and hint["text"] not in text:
+        out.append("does not show its hint")
+    if card.get("desk_state") == "not yet read" and "not yet read" not in text:
+        out.append("does not show that it is not yet read")
+    return out
 
 
 RECORDER = """window.__events = [];

@@ -120,26 +120,24 @@ version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "pillow" },
+    { name = "playwright" },
     { name = "torch" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "playwright" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pillow", specifier = "==13.0.0" },
+    { name = "playwright", specifier = "==1.65.2" },
     { name = "torch", specifier = "==2.14.1" },
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "playwright", specifier = "==1.65.2" },
-    { name = "pytest", specifier = ">=8" },
-]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "greenlet"

@@ -81,3 +81,30 @@ def write(cfg, path):
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
     return Path(path)
 
+
+SAMPLE_INPUTS = {"desk_export": ["read", "list"], "desk_stamp": ["read", "list"], "pages": ["read", "list"],
+                 "layout": ["read", "list"], "lines": ["train", "test", "read", "list"]}
+
+
+def sample_config(folder):
+    """A machine of its own for the level-1 rehearsal: the package's sample copied into new data and records roots under
+    `folder`, empty output and model roots, and the configuration file naming them; -> the configuration."""
+    import json
+    import shutil
+    from importlib.resources import as_file, files
+
+    folder = Path(folder)
+    with as_file(files("ghtr").joinpath("sample")) as sample:
+        shutil.copytree(Path(sample) / "data", folder / "data")
+        shutil.copytree(Path(sample) / "records", folder / "records")
+    (folder / "output").mkdir()
+    (folder / "models").mkdir()
+    q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731
+    roots = {"data_root": folder / "data", "output_root": folder / "output", "model_root": folder / "models",
+             "records_root": folder / "records"}
+    rows = [f"{name} = {q(path)}" for name, path in roots.items()] + ["", "[inputs]"]
+    rows += [f"{q(name)} = {json.dumps(uses)}" for name, uses in SAMPLE_INPUTS.items()]
+    path = folder / "ghtr.toml"
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return load(path)
+

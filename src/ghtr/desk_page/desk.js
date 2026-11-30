@@ -36,6 +36,10 @@
     box.appendChild(el("p", { "class": "place" }, card.place));
     if (card.mark) box.appendChild(el("p", { "class": "mark" }, card.mark + " " + card.action));
     if (card.state_text) box.appendChild(el("p", { "class": "state" }, card.state_text));
+    if (card.held_out) box.appendChild(el("p", { "class": "held" }, "held out of the test: " + card.held_out));
+    if (card.desk_state === "not yet read") box.appendChild(el("p", { "class": "unread" }, "not yet read"));
+    if (card.saved && card.answer) box.appendChild(el("p", { "class": "answer" }, "✓ " + card.answer.text));
+    else if (card.saved) box.appendChild(el("p", { "class": "answer" }, "✓ saved"));
     if (card.picture) box.appendChild(el("img", { src: card.picture, alt: card.title }));
     if (card.hint) box.appendChild(el("p", { "class": "hint" },
       card.hint.status ? "hint: " + card.hint.status : "hint: " + card.hint.text));

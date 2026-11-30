@@ -28,7 +28,18 @@ def cmd_version(args):
 
 
 def cmd_rehearse(args):
-    return rehearse.run(from_args(args.config))
+    """Level 1 on the package's own sample in a machine of its own, unless a configuration is given (level 2)."""
+    import os
+    import tempfile
+
+    from .config import sample_config
+
+    if args.config or os.environ.get("GHTR_CONFIG"):
+        return rehearse.run(from_args(args.config))
+    cfg = sample_config(tempfile.mkdtemp(prefix="ghtr-rehearse-"))
+    code = rehearse.run(cfg)
+    print(f"report: {latest_run(cfg, 'rehearse') / 'report.txt'}")
+    return code
 
 
 def cmd_ledger_sync(args):
@@ -218,7 +229,7 @@ def parser():
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("version", help="print the installed package version").set_defaults(run=cmd_version)
     r = sub.add_parser("rehearse", help="run the whole chain on the sample, link by link")
-    r.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    r.add_argument("--config", help="a configuration file (level 2); without one: the package's own sample")
     r.set_defaults(run=cmd_rehearse)
     lg = sub.add_parser("ledger", help="the owner ledger").add_subparsers(dest="ledger_command", required=True)
     s = lg.add_parser("sync", help="add a desk export's new saves to the ledger")
