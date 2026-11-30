@@ -20,9 +20,13 @@ SAMPLE_INPUTS = {
 }
 
 
-def write_config(path, data_root, output_root, model_root, inputs):
+ROOT_NAMES = ("data_root", "output_root", "model_root", "records_root")
+
+
+def write_config(path, roots, inputs):
+    """roots: {root name: folder} (any subset, so a test can leave one out); inputs: {folder: [uses]}."""
     q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
-    rows = [f"data_root = {q(data_root)}", f"output_root = {q(output_root)}", f"model_root = {q(model_root)}", "", "[inputs]"]
+    rows = [f"{name} = {q(folder)}" for name, folder in roots.items()] + ["", "[inputs]"]
     rows += [f"{q(folder)} = {json.dumps(uses)}" for folder, uses in inputs.items()]
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return path
@@ -30,12 +34,14 @@ def write_config(path, data_root, output_root, model_root, inputs):
 
 @pytest.fixture
 def sample_setup(tmp_path):
-    """-> dict(config=, data_root=, output_root=, model_root=) with the sample copied into the data root."""
+    """-> dict(config=, roots=, and each root by name) with the sample copied into the data root."""
     data_root = tmp_path / "data"
     shutil.copytree(SAMPLE, data_root)
     output_root = tmp_path / "out"
     model_root = tmp_path / "models"
-    output_root.mkdir()
-    model_root.mkdir()
-    config = write_config(tmp_path / "ghtr.toml", data_root, output_root, model_root, SAMPLE_INPUTS)
-    return {"config": config, "data_root": data_root, "output_root": output_root, "model_root": model_root}
+    records_root = tmp_path / "records"
+    for folder in (output_root, model_root, records_root):
+        folder.mkdir()
+    roots = {"data_root": data_root, "output_root": output_root, "model_root": model_root, "records_root": records_root}
+    config = write_config(tmp_path / "ghtr.toml", roots, SAMPLE_INPUTS)
+    return {"config": config, "roots": roots, **roots}

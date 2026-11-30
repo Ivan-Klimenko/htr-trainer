@@ -86,5 +86,5 @@ def test_rehearsal_ledger_stays_in_its_run_folder(sample_setup, capsys):
 
     main(["rehearse", "--config", str(sample_setup["config"])])
     run = HEADER.match(capsys.readouterr().out.split("\n")[0])["run"]
-    assert not (sample_setup["output_root"] / "ledger").exists()
+    assert not (sample_setup["records_root"] / "ledger").exists()
     assert (sample_setup["output_root"] / "rehearse" / run / "ledger" / "000001" / "records.jsonl").exists()

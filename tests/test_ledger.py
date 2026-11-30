@@ -2,9 +2,13 @@
 
 The ledger is a folder of segments, one per sync that added something: <home>/<NNNNNN>/records.jsonl (one record per line)
 and segment.json (export, sync time, first record number, count, head before and after, package version). Segments are
-written once and never rewritten. The command's home is <output root>/ledger; the rehearsal uses a home inside its own
-run folder. A record: n, kind, collection, key, at, fields, source, id (the save's identity: collection, key, at and fields,
-so a save seen first as current and later in the write log is one save), prev (the previous record's hash), hash.
+written once and never rewritten. The command's home is <records root>/ledger (the records root holds what only grows
+and is backed up; the output root holds what can be made again); the rehearsal uses a home inside its own run folder. A
+sync holds a lock file in the home; a second sync that finds it is refused and writes nothing.
+A record: n, kind, collection, key, at (as the export gave it), utc (the same moment in UTC, "YYYY-MM-DDTHH:MM:SS.ffffffZ",
+used for ordering), fields, source, id (the save's identity: collection, key, utc and fields, so a save seen first as
+current and later in the write log is one save), prev (the previous record's hash), hash. A time must be a full date and
+time with seconds and a zone (Z or an offset, which is converted); anything else is refused.
 The two later ledger requirements (a fresh desk stamp, saves after a build) come with the first build, the catalogue.
 """
 import json
@@ -180,12 +184,12 @@ def test_known_bad_command_on_a_tampered_ledger_stops(sample_setup, capsys):
 
     cfg = str(sample_setup["config"])
     assert main(["ledger", "sync", "export_1.json", "--config", cfg]) == 0
-    records = sample_setup["output_root"] / "ledger" / "000001" / "records.jsonl"
+    records = sample_setup["records_root"] / "ledger" / "000001" / "records.jsonl"
     _rewrite(records, lambda lines: [lines[0].replace("გამარჯობა", "გამარჯობათ")] + lines[1:])
     capsys.readouterr()
     assert main(["ledger", "sync", "export_2.json", "--config", cfg]) == 2
     assert "ledger chain broken at record 1" in capsys.readouterr().err
-    assert not (sample_setup["output_root"] / "ledger" / "000002").exists()
+    assert not (sample_setup["records_root"] / "ledger" / "000002").exists()
 
 
 @NOT_BUILT
@@ -209,7 +213,47 @@ def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
     from conftest import write_config
     from ghtr.cli import main
 
-    cfg = write_config(tmp_path / "list_only.toml", sample_setup["data_root"], sample_setup["output_root"],
-                       sample_setup["model_root"], {"desk_export": ["list"]})
+    cfg = write_config(tmp_path / "list_only.toml", sample_setup["roots"], {"desk_export": ["list"]})
     assert main(["ledger", "sync", "export_1.json", "--config", str(cfg)]) == 2
     assert "desk_export: not listed for read" in capsys.readouterr().err
+
+
+@NOT_BUILT
+def test_offset_times_are_ordered_in_utc(tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    # As text "11:30+03:00" sorts after "09:00Z"; in UTC it is 08:30, the earlier save.
+    e = export_file(tmp_path, "e.json", {"answers": [save("k1", "2026-01-07T09:00:00Z", text="ა"),
+                                                      save("k2", "2026-01-07T11:30:00+03:00", text="ბ")]})
+    added = ledger.sync(tmp_path / "ledger", e)
+    assert [(r["key"], r["at"], r["utc"]) for r in added] == [
+        ("k2", "2026-01-07T11:30:00+03:00", "2026-01-07T08:30:00.000000Z"),
+        ("k1", "2026-01-07T09:00:00Z", "2026-01-07T09:00:00.000000Z")]
+
+
+@NOT_BUILT
+def test_known_bad_incomplete_times_are_refused(tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    for at in ["2026-01-07T09:00Z", "2026-01-07", "2026-01-07T09:00:00", "07.01.2026 09:00:00"]:
+        e = export_file(tmp_path, "e.json", {"answers": [save("k1", at, text="ა")]})
+        with pytest.raises(ledger.ExportError, match=f"e\\.json: answers: k1: time {at!r} is not a full time with a zone"):
+            ledger.sync(tmp_path / "ledger", e)
+        assert not (tmp_path / "ledger").exists()
+
+
+@NOT_BUILT
+def test_known_bad_second_sync_finds_the_lock(exports, tmp_path):
+    """ledger: Every owner save is kept once, in order"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    before = segment_files(home)
+    with ledger.lock(home):
+        with pytest.raises(ledger.LedgerLocked, match="ledger is locked"):
+            ledger.sync(home, exports / "export_2.json")
+    assert segment_files(home) == before
+    assert len(ledger.sync(home, exports / "export_2.json")) == 4      # the lock is gone once its holder ends

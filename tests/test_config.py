@@ -119,8 +119,7 @@ def test_run_folder_inside_data_root_is_refused(sample_setup, tmp_path):
     """config: The data root is read-only"""
     from ghtr.config import ConfigError, load
 
-    bad = write_config(tmp_path / "bad.toml", sample_setup["data_root"], sample_setup["data_root"] / "out",
-                       sample_setup["model_root"], {})
+    bad = write_config(tmp_path / "bad.toml", {**sample_setup["roots"], "output_root": sample_setup["data_root"] / "out"}, {})
     with pytest.raises(ConfigError, match="output root is inside the data root"):
         load(bad)
 
@@ -130,8 +129,7 @@ def test_unregistered_input_refused(sample_setup, tmp_path):
     from ghtr.config import load
     from ghtr.roots import InputRefused, check_input
 
-    cfg = load(write_config(tmp_path / "c.toml", sample_setup["data_root"], sample_setup["output_root"],
-                            sample_setup["model_root"], {"lines": ["read", "list"]}))
+    cfg = load(write_config(tmp_path / "c.toml", sample_setup["roots"], {"lines": ["read", "list"]}))
     assert check_input(cfg, "lines", "read") == sample_setup["data_root"] / "lines"
     with pytest.raises(InputRefused, match=r"lines.*not listed for train"):
         check_input(cfg, "lines", "train")
@@ -151,7 +149,7 @@ def test_unknown_use_refused(sample_setup):
 
 # The single doors: only config (which defines the roots) and roots (which hands out folders) may name a root.
 DOORS = {"config.py", "roots.py"}
-ROOT_NAME = re.compile(r"\b(data_root|output_root)\b")
+ROOT_NAME = re.compile(r"\b(data_root|output_root|records_root)\b")
 
 
 def root_users(folder):
@@ -183,6 +181,8 @@ def test_known_bad_module_joining_a_root_is_found(tmp_path):
         encoding="utf-8")
     (tmp_path / "roots.py").write_text("def check_input(cfg, f, u):\n    return cfg.data_root / f\n", encoding="utf-8")
     assert root_users(tmp_path) == ["builder.py:2: data_root", "builder.py:6: output_root"]
+    (tmp_path / "ledger.py").write_text("def home(cfg):\n    return cfg.records_root / 'ledger'\n", encoding="utf-8")
+    assert root_users(tmp_path)[-1] == "ledger.py:2: records_root"
 
 
 def test_input_outside_data_root_refused(sample_setup, tmp_path):
@@ -190,8 +190,7 @@ def test_input_outside_data_root_refused(sample_setup, tmp_path):
     from ghtr.config import ConfigError, load
 
     for folder in ["../elsewhere", str(tmp_path)]:
-        bad = write_config(tmp_path / "bad.toml", sample_setup["data_root"], sample_setup["output_root"],
-                           sample_setup["model_root"], {folder: ["read"]})
+        bad = write_config(tmp_path / "bad.toml", sample_setup["roots"], {folder: ["read"]})
         with pytest.raises(ConfigError, match="is not a folder under the data root"):
             load(bad)
 
@@ -216,3 +215,37 @@ def test_run_name_used_twice_is_refused(sample_setup):
     run_folder(cfg, "rehearse", "20260101T000000Z")
     with pytest.raises(RunNameUsed, match="run name already used: rehearse/20260101T000000Z"):
         run_folder(cfg, "rehearse", "20260101T000000Z")
+
+
+@NOT_BUILT
+def test_records_root_is_read(sample_setup):
+    """config: One configuration file names every root"""
+    from ghtr.config import load
+
+    assert load(sample_setup["config"]).records_root == sample_setup["records_root"]
+
+
+@NOT_BUILT
+def test_missing_root_is_named(sample_setup, tmp_path):
+    """config: One configuration file names every root"""
+    from ghtr.config import ConfigError, load
+
+    roots = {k: v for k, v in sample_setup["roots"].items() if k != "records_root"}
+    with pytest.raises(ConfigError, match="missing records_root"):
+        load(write_config(tmp_path / "c.toml", roots, {}))
+
+
+@NOT_BUILT
+def test_records_root_outside_data_and_output_roots(sample_setup, tmp_path):
+    """config: The data root is read-only"""
+    from ghtr.config import ConfigError, load
+
+    for root in ("data_root", "output_root"):
+        bad = write_config(tmp_path / "c.toml", {**sample_setup["roots"], "records_root": sample_setup[root] / "rec"}, {})
+        with pytest.raises(ConfigError, match=f"records root is inside the {root.replace('_root', '')} root"):
+            load(bad)
+
+
+def test_every_record_goes_through_records_home():
+    """config: The data root is read-only"""
+    assert [u for u in root_users(SRC) if u.endswith("records_root")] == []

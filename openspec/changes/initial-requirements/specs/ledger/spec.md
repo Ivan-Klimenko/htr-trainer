@@ -47,3 +47,40 @@ A save made after a build's stamp SHALL never change that build; the next build'
 #### Scenario: A save arrives while a training set trains
 - **WHEN** the next training set is built
 - **THEN** it contains the save, and its plan lists it under "saved after the previous cut-off"
+
+### Requirement: Save times are full moments, ordered in UTC
+A save's time SHALL be a full date and time with seconds and a zone; an offset SHALL be converted to UTC for ordering and the time as given SHALL be kept beside it; any other time SHALL refuse the export.
+
+- **Source:** research session review 2026-11-30 (text order of mixed offsets is wrong order); added after approval.
+- **Mark:** **FIXED** (old: times compared as text).
+- **Test:** `test_offset_times_are_ordered_in_utc`, `test_known_bad_incomplete_times_are_refused`.
+
+#### Scenario: Known-bad: a +03:00 time that sorts wrongly as text
+- **WHEN** it is synced with a Z time that is later in fact
+- **THEN** it comes first
+
+### Requirement: One sync at a time
+A sync SHALL hold a lock on the ledger; a second sync that finds it SHALL be refused with a clear line and SHALL write nothing.
+
+- **Source:** research session review 2026-11-30 (the Mac's check-in and a hand run at once); added after approval.
+- **Mark:** **FIXED** (old: no lock).
+- **Test:** `test_known_bad_second_sync_finds_the_lock`.
+
+#### Scenario: Known-bad: a sync while another holds the lock
+- **WHEN** it starts
+- **THEN** it stops with "ledger is locked" and no segment is written
+
+### Requirement: The existing owner ledger is imported once, completely
+`ghtr ledger import` SHALL read the old owner ledger and its desk exports as data (through the data root), build the new chain, and prove completeness: every old record once (counts by kind and key, both ways), times and texts byte-identical; what cannot be imported SHALL be listed for the owner.
+
+- **Source:** research session review 2026-11-30 (2,058 records); added after approval.
+- **Mark:** **FIXED** (old: none).
+- **Test:** `test_import_is_complete`.
+
+#### Scenario: The old format
+- **WHEN** the import is specified
+- **THEN** the old record format is described in this spec from the data, never from old code
+
+#### Scenario: Known-bad: one old record missing from the new chain
+- **WHEN** the completeness proof runs
+- **THEN** it fails and names the record

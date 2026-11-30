@@ -29,3 +29,11 @@
 | Q16 | A fixed, named synthetic validation draw of 300, recorded with each training set. |
 | Q17 | Mtavruli and the five old letters fold to their ordinary forms in scoring. |
 | Q18 | The 26 Nov decision kept: line pictures on the private Drive as dated archives, never public. |
+
+## Changes after approval (for the owner's next look)
+Each is a change the research session asked for while reviewing the code; none changes a decision above.
+
+| date | change | why |
+|---|---|---|
+| 2026-11-30 | config: a fourth root, the records root, for what only grows and is backed up (the ledger, later registries); the output root keeps what can be made again | the ledger is the owner's source of truth, not a disposable output |
+| 2026-11-30 | ledger: save times are full moments ordered in UTC; one sync at a time (a lock); the one-time import of the existing owner ledger, proved complete | text order of mixed offsets is wrong; two syncs at once; the 2,058 existing records must arrive whole |

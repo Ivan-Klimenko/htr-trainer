@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: One configuration file names every root
-The package SHALL read its data root, output root and model root from one configuration file per machine, kept outside the repository, and SHALL hold no machine path in its code.
+The package SHALL read its data, output, model and records roots from one configuration file per machine, kept outside the repository, and SHALL hold no machine path in its code.
 
 - **Source:** GOAL.md "What is carried over" ("one configuration file that names …" [S4]); owner 2026-11-30 "yes, new project may have …" [S5].
 - **Mark:** **FIXED** (old: paths written into each program and job).
@@ -16,9 +16,9 @@ The package SHALL read its data root, output root and model root from one config
 - **THEN** it stops and says which file it looked for, before reading anything
 
 ### Requirement: The data root is read-only
-The package SHALL never write, move or delete anything under the data root; every file it makes SHALL go under the output root, in a folder named by the command and its run.
+The package SHALL never write, move or delete anything under the data root; every file it makes SHALL go under the output root (in a folder named by the command and its run) or under the records root.
 
-- **Source:** owner 2026-11-30 (data stays in the old data root, read-only except the new project's own outputs, relayed by the research session); register `removals_on_the_owners_word`.
+- **Source:** owner 2026-11-30 (data stays in the old data root, read-only, relayed by the research session); register `removals_on_the_owners_word`.
 - **Mark:** **FIXED** (old: builders wrote beside the data they read).
 - **Test:** `test_no_write_under_data_root`.
 
@@ -36,3 +36,14 @@ Every data folder a command reads SHALL be listed in a registry of data roots wi
 #### Scenario: Known-bad: a training set reaching a folder listed "read, list" only
 - **WHEN** the training-set check runs
 - **THEN** it fails and names the folder
+
+### Requirement: Records that only grow have their own root
+The ledger and later registries SHALL live under the records root, which SHALL be neither inside the data root nor inside the output root; only one function SHALL hand out folders under it.
+
+- **Source:** research session review 2026-11-30 (the ledger is the owner's source of truth, not a disposable output); added after approval.
+- **Mark:** **FIXED** (old: records beside outputs).
+- **Test:** `test_records_root_outside_data_and_output_roots`, `test_every_record_goes_through_records_home`.
+
+#### Scenario: Known-bad: a records root inside the output root
+- **WHEN** the configuration is loaded
+- **THEN** it is refused and says so
