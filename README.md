@@ -41,6 +41,20 @@ proves the chain, not quality.
     uv run ghtr setup                    # enables the hooks (guard + tests before a commit, guard before a push)
                                          # and says what is still missing; an installed package has no hooks
 
+## Releases (what runs on the machines)
+
+A machine runs only a numbered release: a tag `v<number>` on a clean commit, built with
+
+    uv run ghtr release build --out <releases folder>    # refuses uncommitted changes or a missing tag
+
+into `<releases folder>/<number>/` (the wheel with its build record, `requirements.txt` with hashes, `release.json`,
+`INSTALL.txt`). Both machines install it the same way, as `INSTALL.txt` says (a fresh environment, the requirements with
+`--require-hashes`, the wheel without dependencies), and check it with `ghtr version --check`. `ghtr version` prints
+the release and its commit, or the stamp `<number>+unreleased.<commit>[.dirty][.modified]` and why the code is not a
+release. Every record carries that stamp under `package`. Unreleased code runs only in a sandbox (a configuration with
+`unreleased_code = "<why>"` whose roots this package marked); it never registers a test version, approves a card,
+applies an import, writes an official read-out or the best model.
+
 ## The one rehearsal command
 
     uv run ghtr rehearse                 # level 1: the package's own sample, on a machine of its own, twelve links

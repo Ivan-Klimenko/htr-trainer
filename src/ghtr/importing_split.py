@@ -14,6 +14,7 @@ import json
 
 from .importing import inputs
 from .script import script_of
+from . import release
 from .roots import existing_run, records_home, run_folder, write_record
 
 ORDER = (("test_version", "test"), ("teacher_pages", "teacher test"), ("sealed_pages", "test"),
@@ -198,6 +199,7 @@ def owner_text(summary):
 def apply_split(cfg, name, words, via):
     """Write the dry run's split, tags, draw and decisions into the records root, once, with the owner's words
     approving the imported lists (the held-out documents' decision stays pending: only the owner places them)."""
+    release.require("applying the imported split", cfg=cfg)
     folder = existing_run(cfg, "import-split", name)
     if not words or not words.strip():
         raise SplitImportError("applying the imported split needs the owner's words approving the lists")

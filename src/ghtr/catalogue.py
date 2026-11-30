@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
-from . import __version__, labels, ledger, routing
+from . import labels, ledger, release, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
                              settle_cut, stop_if_owner_lines_vanished)
 from .pages_layout import page_reader, read_layout, read_pages
@@ -108,7 +108,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
         settle_cut(line, cutters, page_bytes)
         settle_state(line)
     count_applied(lines, accounting)
-    record = {"version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
+    record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
               "ledger_head": ledger.head(records), "ledger_count": len(records),
               "added_since_previous": len(records) - (previous["ledger_count"] if previous else 0),
               "split": split.rows, "pages": len(pages), "pages_without_layout": without_layout, "lines": len(lines),

@@ -22,7 +22,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from . import ledger, routing
+from . import ledger, release, routing
 from .roots import check_input, existing_run, records_home, run_folder
 
 OLD_CUT_FIELDS = ("for_cut_at", "box", "corners", "corners_before", "a_rect", "page", "frame", "status", "note")
@@ -325,5 +325,6 @@ def summary(acc):
 
 def apply(cfg, name):
     """Make a dry run current: sync its export into the records ledger (content identity: a repeat adds nothing)."""
+    release.require("applying an import", cfg=cfg)
     folder = existing_run(cfg, "import", name)
     return ledger.sync(records_home(cfg, "ledger"), folder / "export.json")

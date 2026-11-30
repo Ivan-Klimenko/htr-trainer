@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import models, testset
+from . import models, release, testset
 from .labels import read_methods
 from .loader import open_picture, read_manifest
 from .roots import InputRefused, existing_run, records_home, write_record
@@ -248,6 +248,7 @@ def approvals_path(cfg, card_id):
 
 def approve(cfg, card_id, words, via):
     """Record the owner's approval of this version of the card and of the sheet they were shown."""
+    release.require("a card approval", cfg=cfg)
     card = load(cfg, card_id)
     folder = sheet_folder(cfg, card_id, card.sha256)
     if not (folder / "sheet.png").is_file():

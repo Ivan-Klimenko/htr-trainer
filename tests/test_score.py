@@ -250,14 +250,15 @@ def two_reads(sample_setup, tmp_path):
 
 def test_readout_header(two_reads):
     """scoring: Every read-out says what it rests on"""
-    from ghtr import scoring
+    from ghtr import release, scoring
 
     out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]], "B": [two_reads["reads"][1]]}, "s1")
     lines = out["text"].splitlines()
-    assert lines[0].startswith("check: ") and "known numbers reproduced" in lines[0]
-    assert lines[1] == "test_v1: 1 headline lines; held out: none"
-    assert any(x.startswith("A trained on C0001-train (5 rows, 30 samples per pass)") for x in lines[2:6])
-    assert any(x.startswith("choices made on these lines: ") for x in lines[2:8])
+    assert lines[0] == f"read-out s1 on test_v1 package {release.stamp()}"
+    assert lines[1].startswith("check: ") and "known numbers reproduced" in lines[1]
+    assert lines[2] == "test_v1: 1 headline lines; held out: none"
+    assert any(x.startswith("A trained on C0001-train (5 rows, 30 samples per pass)") for x in lines[3:7])
+    assert any(x.startswith("choices made on these lines: ") for x in lines[3:9])
     assert "4,000 draws, seed 0" in out["text"]
 
 

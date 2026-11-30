@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import release
 from .roots import create_record, write_record
 
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
@@ -220,7 +220,7 @@ def write_segment(home, records, saves, export_name):
     existing = segments(home)
     final = home / f"{int(existing[-1].name) + 1 if existing else 1:06d}"
     meta = {"export": export_name, "synced_at": datetime.now(timezone.utc).isoformat(), "first": added[0]["n"],
-            "count": len(added), "head_before": head(records), "head_after": prev, "version": __version__}
+            "count": len(added), "head_before": head(records), "head_after": prev, "package": release.stamp()}
     put_in_place(final, {"records.jsonl": "".join(canonical(r) + "\n" for r in added).encode("utf-8"),
                          "segment.json": (json.dumps(meta, indent=1) + "\n").encode("utf-8")})
     return added

@@ -181,12 +181,12 @@ def test_pair_stops_both(sample_setup):
     """training: Early band and stop-both"""
     import sys
 
-    from ghtr import __version__, queue
+    from ghtr import queue, release
 
     cfg = _cfg(sample_setup)
     step = lambda code: [{"name": "train", "command": [sys.executable, "-c", code], "writes": []}]   # noqa: E731
     for name, code in (("P-s1", "raise SystemExit(4)"), ("P-s2", "pass")):
-        queue.add(cfg, {"name": name, "kind": "other", "version": __version__, "steps": step(code), "freeze": [],
+        queue.add(cfg, {"name": name, "kind": "other", "version": release.stamp(), "steps": step(code), "freeze": [],
                         "wait_for": [], "package": "P"})
     queue.work_once(cfg, "cpu")
     assert queue.status(cfg)["failed"] == ["P-s1", "P-s2"]
@@ -198,11 +198,11 @@ def test_further_seeds_wait(sample_setup, tmp_path):
     """training: One seed first"""
     import sys
 
-    from ghtr import __version__, queue
+    from ghtr import queue, release
 
     cfg = _cfg(sample_setup)
     first_eval = tmp_path / "s1" / "first_evaluation.json"
-    queue.add(cfg, {"name": "s2", "kind": "other", "version": __version__, "freeze": [], "wait_for": [],
+    queue.add(cfg, {"name": "s2", "kind": "other", "version": release.stamp(), "freeze": [], "wait_for": [],
                     "wait_for_files": [str(first_eval)],
                     "steps": [{"name": "train", "command": [sys.executable, "-c", "pass"], "writes": []}]})
     assert queue.work_once(cfg, "cpu") is None

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 
-from . import __version__, ledger, routing, testset
+from . import ledger, release, routing, testset
 from .cuts import crop
 from .roots import check_input
 from .script import script_of
@@ -291,7 +291,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     held = check_held_out(cards, current, version_left)
     counts = {"needs your action": sum(1 for c in cards.values() if c.get("mark") == "!"),
               "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read")}
-    record = {"version": version, "package": __version__, "test_version": current,
+    record = {"version": version, "package": release.stamp(), "test_version": current,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
               "sections": sections_against(previous, cards, removals), "removals": list(removals),
               "cards": {i: {k: c.get(k) for k in ("section", "line", "line_id", "place", "state", "desk_state")}

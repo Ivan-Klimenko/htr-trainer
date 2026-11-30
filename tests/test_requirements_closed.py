@@ -16,9 +16,7 @@ import stray
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 BUILDING = {}    # tests-first files of the step in progress
-LATER = {("release", "One numbered release on both machines"): "(d) the release",
-         ("release", "Every record names the version"): "(d) the release",
-         ("release", "No uncommitted code runs"): "(d) the release"}
+LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
 def requirements():

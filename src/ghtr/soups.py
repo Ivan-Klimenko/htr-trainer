@@ -12,7 +12,7 @@ set (owner 2026-11-30, Q8) can only veto: its verdict and line count are shown, 
 import json
 from pathlib import Path
 
-from . import models, scoring
+from . import models, release, scoring
 from .roots import RecordChanged, append_record, create_record, existing_run, records_home, run_folder
 
 METHOD = "the shared start plus the mean of the members' changes from it"
@@ -72,7 +72,7 @@ def make(cfg, name, members, stated_view=None):
     folder = run_folder(cfg, "soups", name)
     record = {"name": name, "members": [{"run": m["run"], "model_sha256": m["model_sha256"]} for m in found],
               "start": first["start"], "method": METHOD, "view": view, "stated_view": stated_view,
-              "model_sha256": model.save(folder / "model.pt")}
+              "model_sha256": model.save(folder / "model.pt"), "package": release.stamp()}
     (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return {**record, "folder": folder}
 

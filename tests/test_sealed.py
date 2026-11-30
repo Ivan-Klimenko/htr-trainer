@@ -43,10 +43,10 @@ def test_sealed_test_needs_opening_record(trained):
 def test_known_bad_job_reaching_the_sealed_test(trained):
     """test-sets: The sealed page test
     Known-bad: a job whose inputs reach the sealed test without an opening record"""
-    from ghtr import __version__, queue
+    from ghtr import queue, release
 
     name = _seal(trained)
-    job = {"name": "peek", "kind": "reading", "version": __version__, "test_version": name, "steps": [],
+    job = {"name": "peek", "kind": "reading", "version": release.stamp(), "test_version": name, "steps": [],
            "freeze": [], "wait_for": []}
     reason = queue.preflight(trained["cfg"], job)
     assert reason == f"the job reaches the sealed test {name}, and no opening record names it"

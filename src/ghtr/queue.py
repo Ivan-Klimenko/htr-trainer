@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, sealed, testset
+from . import cards, release, sealed, testset
 from .roots import queue_home, records_home
 
 STATES = ("pending", "running", "done", "failed", "held")
@@ -135,8 +135,11 @@ def frozen_changes(record):
 
 def preflight(cfg, record):
     """-> None, or the reason the job may not start."""
-    if record["version"] != __version__:
-        return f"the job names version {record['version']}, the installed version is {__version__}"
+    if record["version"] != release.stamp():
+        return f"the job names version {record['version']}, the installed code is {release.stamp()}"
+    why = release.refusal(cfg)
+    if why:
+        return why
     version = record.get("test_version")
     if version and version in sealed.sealed(cfg) and sealed.opening_for(cfg, version, record["name"]) is None:
         return f"the job reaches the sealed test {version}, and no opening record names it"
@@ -226,7 +229,7 @@ def finish(cfg, record, gpu, code, reason=None):
     if reason:
         record["reason"] = reason
     with log_path(cfg, record["name"]).open("a", encoding="utf-8") as log:
-        log.write(f"job {record['name']} gpu {gpu} version {__version__} exit {code}\n")
+        log.write(f"job {record['name']} gpu {gpu} version {release.stamp()} exit {code}\n")
     failed = code != 0 or bool(reason)
     move(cfg, record, "running", "failed" if failed else "done")
     if failed and record.get("package"):
@@ -255,7 +258,7 @@ def work_once(cfg, gpu):
         return None
     device = "" if gpu == "cpu" else str(gpu)
     log = log_path(cfg, record["name"])
-    log.write_text(f"job {record['name']} gpu {gpu} version {__version__} start\n", encoding="utf-8")
+    log.write_text(f"job {record['name']} gpu {gpu} version {release.stamp()} start\n", encoding="utf-8")
     record.update({"gpu": gpu, "device": device, "started_at": now(), "worker_pid": os.getpid(),
                    "worker_started": process_started(os.getpid())})
     save(cfg, "running", record)

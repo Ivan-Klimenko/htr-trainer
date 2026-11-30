@@ -126,7 +126,7 @@ def test_read_record_required(trained):
     folder = trained["tmp"] / "reads"
     assert reading.check_read_file(folder)["view"] == "T/1"
     record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
-    for field in ("model_sha256", "view", "read_height", "test_version", "version"):
+    for field in ("model_sha256", "view", "read_height", "test_version", "package"):
         assert field in record
     del record["view"]
     (folder / "read.json").chmod(0o644)

@@ -21,7 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 UV = shutil.which("uv")
-building = pytest.mark.xfail(strict=True, reason="tests-first: (d) the release")
+
 
 
 def _git(repo, *args):
@@ -69,7 +69,7 @@ def repo(tmp_path_factory):
 
 # --- One numbered release on both machines ---------------------------------------------------------------------------
 
-@building
+
 def test_version_matches_tag(repo, tmp_path):
     """release: One numbered release on both machines
 
@@ -115,7 +115,7 @@ def test_version_matches_tag(repo, tmp_path):
                            "differ from the release)\n"
 
 
-@building
+
 def test_release_needs_its_tag_on_a_clean_commit(tmp_path):
     """release: One numbered release on both machines"""
     from datetime import datetime, timezone
@@ -133,7 +133,7 @@ def test_release_needs_its_tag_on_a_clean_commit(tmp_path):
     assert not out.exists()                     # nothing written by a refused build
 
 
-@building
+
 def test_editable_checkout_is_not_a_release(tmp_path):
     """release: One numbered release on both machines"""
     from ghtr import release
@@ -149,7 +149,7 @@ def test_editable_checkout_is_not_a_release(tmp_path):
     assert found.why == "an install from a checkout, not a release"
 
 
-@building
+
 def test_job_refuses_other_version(sample_setup):
     """release: One numbered release on both machines"""
     from ghtr import queue, release
@@ -168,7 +168,7 @@ RECORDS = ("build.json", "version.json", "plan.json", "receipt.json", "read.json
            "desk.json")
 
 
-@building
+
 def test_records_carry_version(sample_setup, capsys):
     """release: Every record names the version"""
     from ghtr import release
@@ -191,7 +191,7 @@ def test_records_carry_version(sample_setup, capsys):
             assert values and all(v == stamp for v in values), (name, values)
 
 
-@building
+
 def test_score_table_without_a_version_is_refused(tmp_path):
     """release: Every record names the version
 
@@ -216,7 +216,7 @@ def _dirty(tmp_path):
     return release.identity(repo / "src" / "ghtr", number="1.2.3"), _git(repo, "rev-parse", "HEAD")
 
 
-@building
+
 def test_dirty_tree_refused(sample_setup, tmp_path, monkeypatch):
     """release: No uncommitted code runs
 
@@ -243,7 +243,7 @@ def test_dirty_tree_refused(sample_setup, tmp_path, monkeypatch):
     assert not touched.exists()                         # it stopped before reading data
 
 
-@building
+
 def test_unreleased_code_runs_only_where_the_configuration_says_why(sample_setup, tmp_path, monkeypatch):
     """release: No uncommitted code runs"""
     from ghtr import queue, release
@@ -260,3 +260,63 @@ def test_unreleased_code_runs_only_where_the_configuration_says_why(sample_setup
     assert queue.work_once(cfg, "cpu") == "dev" and made.exists()
     log = (sample_setup["output_root"] / "queue" / "logs" / "dev.log").read_text(encoding="utf-8").splitlines()
     assert log[0] == f"job dev gpu cpu version {dirty.stamp} start"
+
+
+def _real_config(sample_setup, tmp_path, keep_reason=False, records=None):
+    """The sample's configuration as a machine's real one: without the reason, or pointed at records outside any
+    sandbox."""
+    from ghtr.config import load
+
+    text = sample_setup["config"].read_text(encoding="utf-8")
+    rows = [x for x in text.splitlines() if keep_reason or not x.startswith("unreleased_code")]
+    if records is not None:
+        shutil.copytree(sample_setup["records_root"], records, ignore=shutil.ignore_patterns(".ghtr-sandbox"))
+        rows = [f"records_root = {json.dumps(str(records))}" if x.startswith("records_root") else x for x in rows]
+    path = tmp_path / "real.toml"
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return load(path)
+
+
+def test_the_reason_is_honoured_only_in_a_sandbox(sample_setup, tmp_path, monkeypatch):
+    """release: No uncommitted code runs"""
+    from ghtr import queue, release
+
+    dirty, _ = _dirty(tmp_path)
+    monkeypatch.setattr(release, "current", lambda: dirty)
+    cfg = _real_config(sample_setup, tmp_path, keep_reason=True, records=tmp_path / "real-records")
+    assert cfg.unreleased_code == "tests on made-up data"
+    touched = tmp_path / "touched.txt"
+    queue.add(cfg, {"name": "slip", "kind": "other", "version": dirty.stamp, "freeze": [], "wait_for": [],
+                    "steps": [{"name": "s", "command": ["python3", "-c", f"open({str(touched)!r}, 'w')"],
+                               "writes": [str(touched)]}]})
+    assert queue.work_once(cfg, "cpu") == "slip"
+    failed = json.loads((sample_setup["output_root"] / "queue" / "failed" / "slip.json").read_text(encoding="utf-8"))
+    assert failed["reason"] == (f"preflight: unreleased code may not run on real records ({dirty.stamp}; not a "
+                                "sandbox: records_root)")
+    assert not touched.exists()
+
+
+DOORS = {
+    "registering a test version": lambda cfg, home: __import__("ghtr.testset").testset.register(home / "tests", None),
+    "a card approval": lambda cfg, home: __import__("ghtr.cards").cards.approve(cfg, "C0001", "yes", "test"),
+    "applying an import": lambda cfg, home: __import__("ghtr.importing").importing.apply(cfg, "any"),
+    "applying the imported split": lambda cfg, home: __import__("ghtr.importing_split").importing_split.apply_split(
+        cfg, "any", "yes", "test"),
+    "an official read-out": lambda cfg, home: __import__("ghtr.scoring").scoring.readout(cfg, {}, "any"),
+    "the best-model record": lambda cfg, home: __import__("ghtr.scoring").scoring.update_best(cfg, "t", {}),
+}
+
+
+@pytest.mark.parametrize("door", sorted(DOORS))
+def test_records_of_truth_need_a_release(sample_setup, tmp_path, monkeypatch, door):
+    """release: No uncommitted code runs"""
+    from ghtr import release
+
+    dirty, _ = _dirty(tmp_path)
+    monkeypatch.setattr(release, "current", lambda: dirty)
+    home = tmp_path / "real-records"
+    cfg = _real_config(sample_setup, tmp_path, records=home)
+    with pytest.raises(release.ReleaseError) as refused:
+        DOORS[door](cfg, home)
+    assert str(refused.value).startswith(f"{door} refused: ")
+    assert dirty.stamp in str(refused.value)

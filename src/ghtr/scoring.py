@@ -15,7 +15,7 @@ import unicodedata
 from importlib.resources import files
 from pathlib import Path
 
-from . import __version__, reading, testset
+from . import reading, release, testset
 from .script import bucket_of, buckets, group_of, is_mtavruli, to_mkhedruli
 from .roots import records_home, run_folder, write_record
 
@@ -304,9 +304,11 @@ def register_choice(cfg, version, model_sha256):
 
 def readout(cfg, reads, name, test_version=None):
     """Score reads ({model: [read folders, one per seed]}) on one test version; -> {"text", "record"}."""
-    lines = [f"check: {check_known()} known numbers reproduced"]
+    release.require("an official read-out", cfg=cfg)
     records = {m: [reading.check_read_file(f) for f in folders] for m, folders in reads.items()}
     version = test_version or next(iter(records.values()))[0]["test_version"]
+    lines = [f"read-out {name} on {version} package {release.stamp()}",
+             f"check: {check_known()} known numbers reproduced"]
     for m, folders in reads.items():
         for folder, record in zip(folders, records[m]):
             if record["test_version"] != version:
@@ -343,16 +345,27 @@ def readout(cfg, reads, name, test_version=None):
                      f"({iv['units']}; {iv['printed']}): {iv['verdict']}")
         lines.append(breakdown(rows[names[0]][0], rows[other][0])["first"])
     text = "\n".join(lines) + "\n"
-    folder = run_folder(cfg, "scores", name)
-    (folder / "readout.txt").write_text(text, encoding="utf-8")
     record = {"test_version": version, "models": {m: [r["model_sha256"] for r in recs] for m, recs in records.items()},
-              "version": __version__}
-    (folder / "readout.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+              "package": release.stamp()}
+    write_readout(run_folder(cfg, "scores", name), text, record)
     return {"text": text, "record": record}
+
+
+def write_readout(folder, text, record):
+    """The one writer of a score table: it refuses a table or record that names no package version."""
+    package = record.get("package")
+    first = text.split("\n", 1)[0]
+    if not package or not first.endswith(f" package {package}"):
+        raise ScoreError("the score table names no package version; it is not written")
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "readout.txt").write_text(text, encoding="utf-8")
+    (folder / "readout.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
 
 
 def update_best(cfg, version, candidate):
     """Keep one best-model record; -> "new best: …", "tie: … and …" or "not better: …", said at once."""
+    release.require("the best-model record", cfg=cfg)
     path = records_home(cfg, "best_model.json")
     keep = {"name": candidate["name"], "model_sha256": candidate["model_sha256"], "test_version": version,
             "rows": candidate["rows"]}

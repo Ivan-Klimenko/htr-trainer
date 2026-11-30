@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from . import __version__, cards, models
+from . import cards, models, release
 from .loader import MANIFESTS, open_picture, read_manifest, read_pass
 from .roots import existing_run
 from .split import TEST_ROLES, from_record
@@ -27,7 +27,7 @@ class TrainingStopped(Exception):
 
 def installed_versions():
     return {"python": platform.python_version(), "torch": torch.__version__, "pillow": installed("pillow"),
-            "ghtr": __version__}
+            "ghtr": release.stamp()}
 
 
 def trainset_folder(cfg, card):
@@ -147,7 +147,7 @@ def receipt(cfg, card):
             "doubt_rule": card.value("doubt"), "processor": dict(models.SETTINGS[card.value("model")]),
             "charset": charset_of(cfg, card), "band": {str(k): list(v) for k, v in band.items()} if band else NO_BAND,
             "starting_model": {"kind": card.value("start"), "sha256": starting_model_hash(card)},
-            "determinism": models.LEVEL1_DETERMINISM, "environment": installed_versions(), "version": __version__,
+            "determinism": models.LEVEL1_DETERMINISM, "environment": installed_versions(), "package": release.stamp(),
             "model_loaded": False}
 
 
@@ -276,7 +276,7 @@ def save(card, model, folder, curve, checkpoints):
     result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": model.save(
         folder / "model.pt"), "validation_loss": scores[chosen], "inputs": {"trainset": card.trainset,
                                                                             "card": card.id},
-              "steps": card.value("steps"), "version": __version__}
+              "steps": card.value("steps"), "package": release.stamp()}
     write_json(folder / "result.json", result)
     return result
 

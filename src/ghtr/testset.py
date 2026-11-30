@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
-from . import __version__
+from . import release
 from .cuts import PICTURE_KIND, crop
 from .roots import check_input, records_home, write_record
 from .script import script_of
@@ -109,6 +109,7 @@ def add_to_registry(home, name, number, registered_at):
 def register(home, version):
     """Write the version once (a temporary folder renamed into place, files read-only) and make it current."""
     home = Path(home)
+    release.require("registering a test version", where=home)
     home.mkdir(parents=True, exist_ok=True)
     registry = load_registry(home)
     if (home / version.name).exists() or any(e["name"] == version.name for e in registry["versions"]):
@@ -300,7 +301,7 @@ def build(cfg, catalogue, now, home):
     check_headline(previous, rows, left_out, catalogue)
     number = len(load_registry(home)["versions"]) + 1
     record = {"name": f"test_v{number}", "number": number, "built_at": now.astimezone(timezone.utc).isoformat(),
-              "version": __version__, "previous": previous["record"]["name"] if previous else None,
+              "package": release.stamp(), "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
               "teacher_draw": draw, "picture_kind": PICTURE_KIND,

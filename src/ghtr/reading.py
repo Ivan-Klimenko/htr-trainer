@@ -7,11 +7,11 @@ without that record.
 import json
 from pathlib import Path
 
-from . import __version__, loader, models, sealed, testset
+from . import loader, models, release, sealed, testset
 from .roots import existing_run, records_home
 
 RECORD_FIELDS = ("model_sha256", "card", "view", "picture_kind", "read_height", "model_input_height", "test_version",
-                 "version")
+                 "package")
 BOT_STATUS = "a proposal: the bot changes its model only on the owner's word"
 
 
@@ -83,7 +83,7 @@ def read(cfg, train_run, test_version, folder):
     record = {"model_sha256": model.hash(), "model": model.name, **extra, "view": view,
               "picture_kind": version["picture_kind"], "read_height": models.SETTINGS[model.name]["height"],
               "model_input_height": heights[0] if len(heights) == 1 else heights, "test_version": name,
-              "version": __version__, "lines": len(rows), "train_run": str(train_run),
+              "package": release.stamp(), "lines": len(rows), "train_run": str(train_run),
               "opening": opening["id"] if opening else None}
     (folder / "reads.jsonl").write_text("".join(
         json.dumps({"id": r["id"], "label": r["label"], "set": r["set"], "text": r["text"], "read": got,
@@ -112,7 +112,7 @@ def export_bot_rule(cfg, train_run, path):
     model = json.loads((Path(train_run) / "model.pt.json").read_text(encoding="utf-8"))
     rule = {"model_sha256": result["model_sha256"], "model": model["model"], "picture_kind": own_view(cfg, train_run),
             "letter_height": models.SETTINGS[model["model"]]["height"], "prompt": "none (a CTC model reads no prompt)",
-            "status": BOT_STATUS, "version": __version__}
+            "status": BOT_STATUS, "package": release.stamp()}
     Path(path).write_text(json.dumps(rule, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return Path(path)
 

@@ -27,9 +27,9 @@ def _cfg(sample_setup):
 
 
 def _job(name, steps, **extra):
-    from ghtr import __version__
+    from ghtr import release
 
-    return {"name": name, "kind": "other", "version": __version__, "steps": steps, "freeze": [], "wait_for": [],
+    return {"name": name, "kind": "other", "version": release.stamp(), "steps": steps, "freeze": [], "wait_for": [],
             **extra}
 
 
@@ -49,7 +49,7 @@ def _record(sample_setup, state, name):
 
 def test_queue_runs_job_and_records_exit(sample_setup, tmp_path):
     """queue: Every GPU job goes through one queue"""
-    from ghtr import __version__, queue
+    from ghtr import queue, release
 
     out = tmp_path / "made.txt"
     cfg = _cfg(sample_setup)
@@ -58,8 +58,8 @@ def test_queue_runs_job_and_records_exit(sample_setup, tmp_path):
     assert queue.work_once(cfg, "cpu") == "j1"
     assert queue.status(cfg)["done"] == ["j1"] and _record(sample_setup, "done", "j1")["exit"] == 0
     log = (_home(sample_setup) / "logs" / "j1.log").read_text(encoding="utf-8").splitlines()
-    assert log[0] == f"job j1 gpu cpu version {__version__} start"
-    assert log[-1] == f"job j1 gpu cpu version {__version__} exit 0"
+    assert log[0] == f"job j1 gpu cpu version {release.stamp()} start"
+    assert log[-1] == f"job j1 gpu cpu version {release.stamp()} exit 0"
 
 
 def test_failed_step_fails_the_job_and_the_next_starts(sample_setup):

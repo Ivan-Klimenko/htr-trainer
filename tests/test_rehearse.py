@@ -42,13 +42,13 @@ def parse(out):
 
 def test_rehearse_level1(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
-    from ghtr import __version__
+    from ghtr import release
     from ghtr.cli import main
 
     code = main(["rehearse", "--config", str(sample_setup["config"])])
     out = capsys.readouterr().out
     head, states, at = parse(out)
-    assert head["version"] == __version__
+    assert head["version"] == release.stamp()
     assert states == EXPECTED
     first_fail = next((link for link in LINKS if EXPECTED[link][0] == "FAIL"), None)
     assert at == first_fail

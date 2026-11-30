@@ -84,9 +84,12 @@ RECORDS_TO_COPY = ("split.toml", "document_tags.toml", "never_train.toml", "teac
 def sandbox(cfg, folder):
     """A configuration whose records and output roots are inside `folder` (the rehearsal's own), holding a copy of the
     records the chain reads; the data root stays the same and read-only."""
+    from .release import mark_sandbox
+
     folder = Path(folder)
     (folder / "records").mkdir(parents=True)
     (folder / "output").mkdir()
+    mark_sandbox(folder, "the rehearsal's own records and output")
     for name in RECORDS_TO_COPY:
         source = cfg.records_root / name
         if source.is_dir():

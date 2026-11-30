@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from datetime import timezone
 
-from . import __version__, script
+from . import release, script
 from .cuts import PICTURE_KIND
 from .machine_rows import machine_rows_out
 
@@ -56,7 +56,7 @@ def manifest_bytes(rows):
 
 def make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows, made):
     synthetic, synthetic_validation, section = made
-    plan = {"name": name, "version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(),
+    plan = {"name": name, "package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(),
             "params": {k: v for k, v in params.items() if k not in ("card", "card_sha256")},
             "language_function": script.VERSION,
             "catalogue": {"ledger_head": catalogue.record["ledger_head"],

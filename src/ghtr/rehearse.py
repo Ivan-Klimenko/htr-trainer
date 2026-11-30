@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, routing, scoring, soups, testset, trainset
+from . import cards, catalogue, ledger, queue, release, routing, scoring, soups, testset, trainset
 from .config import Config, write
 from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
 from .split import SplitError
@@ -139,7 +139,7 @@ def check_training(ctx):
     the proof finds no difference between the card and the run."""
     config = write(ctx.sandbox, ctx.folder / "sandbox.toml")
     run = planned_run(ctx.sandbox, "train", "rehearsal")
-    job = {"name": "rehearsal-train", "kind": "training", "card": SAMPLE_CARD, "version": __version__,
+    job = {"name": "rehearsal-train", "kind": "training", "card": SAMPLE_CARD, "version": release.stamp(),
            "steps": [{"name": "train", "writes": [str(run / "model.pt"), str(run / "result.json")],
                       "command": [sys.executable, "-m", "ghtr", "train", "--card", SAMPLE_CARD, "--name", "rehearsal",
                                   "--config", str(config)]}],
@@ -165,7 +165,7 @@ def check_reading(ctx):
 
     config = ctx.folder / "sandbox.toml"
     reads = planned_run(ctx.sandbox, "reads", "rehearsal")
-    job = {"name": "rehearsal-read", "kind": "reading", "card": SAMPLE_CARD, "version": __version__,
+    job = {"name": "rehearsal-read", "kind": "reading", "card": SAMPLE_CARD, "version": release.stamp(),
            "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
                       "command": [sys.executable, "-m", "ghtr", "read", "--train", "rehearsal", "--test", "current",
                                   "--name", "rehearsal", "--config", str(config)]}],
@@ -194,7 +194,7 @@ def check_scoring(ctx):
     except (scoring.ScoreError, testset.TestSetError, reading.ReadError) as e:
         raise LinkFailed(str(e)) from None
     lines = out["text"].splitlines()
-    if not lines[0].startswith("check: ") or not any(x.startswith("official: rehearsal Georgian ") for x in lines):
+    if not lines[0].startswith("read-out ") or not lines[1].startswith("check: ") or not any(x.startswith("official: rehearsal Georgian ") for x in lines):
         raise LinkFailed("the read-out does not start with its check line and the official score")
 
 
@@ -222,7 +222,7 @@ def check_soup(ctx):
         cards.make_sheet(ctx.sandbox, card, records_home(ctx.sandbox, "tests"))
         cards.approve(ctx.sandbox, SECOND_CARD, STAND_IN_WORDS, via="the rehearsal")
         run_b = planned_run(ctx.sandbox, "train", "rehearsal-b")
-        queued(ctx, {"name": "rehearsal-train-b", "kind": "training", "card": SECOND_CARD, "version": __version__,
+        queued(ctx, {"name": "rehearsal-train-b", "kind": "training", "card": SECOND_CARD, "version": release.stamp(),
                      "steps": [{"name": "train", "writes": [str(run_b / "model.pt"), str(run_b / "result.json")],
                                 "command": [sys.executable, "-m", "ghtr", "train", "--card", SECOND_CARD, "--name",
                                             "rehearsal-b", "--config", str(config)]}],
@@ -235,7 +235,7 @@ def check_soup(ctx):
              "prediction": "the tiny model reads no line correctly; this checks the chain"}])
         note = soups.read_note(ctx.sandbox, "rehearsal", "rehearsal")
         reads = planned_run(ctx.sandbox, "reads", "rehearsal-soup")
-        queued(ctx, {"name": "rehearsal-read-soup", "kind": "reading", "card": SECOND_CARD, "version": __version__,
+        queued(ctx, {"name": "rehearsal-read-soup", "kind": "reading", "card": SECOND_CARD, "version": release.stamp(),
                      "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
                                 "command": [sys.executable, "-m", "ghtr", "read", "--soup", "rehearsal", "--test",
                                             "current", "--name", "rehearsal-soup", "--config", str(config)]}],
@@ -314,7 +314,7 @@ def run(cfg):
     ctx = Context(cfg=cfg, sandbox=sandbox(cfg, folder), folder=folder, now=now, made={})
     lines, failed_at = run_links(ctx)
     verdict = f"rehearse level 1: FAIL at {failed_at}" if failed_at else "rehearse level 1: PASS"
-    text = "\n".join([f"rehearse level 1 run {run_name(now)} version {__version__}", *lines, verdict]) + "\n"
+    text = "\n".join([f"rehearse level 1 run {run_name(now)} version {release.stamp()}", *lines, verdict]) + "\n"
     (ctx.folder / "report.txt").write_text(text, encoding="utf-8")
     print(text, end="")
     return 1 if failed_at else 0

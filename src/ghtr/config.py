@@ -27,6 +27,7 @@ class Config:
     model_root: Path
     records_root: Path
     inputs: MappingProxyType   # folder under the data root -> frozenset of allowed uses (read-only)
+    unreleased_code: str | None = None   # why unreleased code may run here (honoured only in a sandbox: spec release)
 
 
 def from_args(config_arg):
@@ -50,7 +51,10 @@ def load(path):
     for inner, outer in [("output_root", "data_root"), ("records_root", "data_root"), ("records_root", "output_root")]:
         if _inside(roots[inner], roots[outer]):
             raise ConfigError(f"{path}: {inner.replace('_', ' ')} is inside the {outer.replace('_', ' ')}")
-    return Config(path=path, inputs=_inputs(path, raw.get("inputs", {})), **roots)
+    why = raw.get("unreleased_code")
+    if why is not None and (not isinstance(why, str) or not why.strip()):
+        raise ConfigError(f"{path}: unreleased_code must say why, in words")
+    return Config(path=path, inputs=_inputs(path, raw.get("inputs", {})), unreleased_code=why, **roots)
 
 
 def _inside(folder, root):
@@ -76,7 +80,9 @@ def write(cfg, path):
     import json
 
     q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
-    rows = [f"{name} = {q(getattr(cfg, name))}" for name in ROOTS] + ["", "[inputs]"]
+    rows = [f"{name} = {q(getattr(cfg, name))}" for name in ROOTS]
+    rows += [f"unreleased_code = {q(cfg.unreleased_code)}"] if cfg.unreleased_code else []
+    rows += ["", "[inputs]"]
     rows += [f"{q(folder)} = {json.dumps(sorted(uses))}" for folder, uses in cfg.inputs.items()]
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
     return Path(path)
@@ -102,7 +108,12 @@ def sample_config(folder):
     q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731
     roots = {"data_root": folder / "data", "output_root": folder / "output", "model_root": folder / "models",
              "records_root": folder / "records"}
-    rows = [f"{name} = {q(path)}" for name, path in roots.items()] + ["", "[inputs]"]
+    from .release import mark_sandbox
+
+    for root in roots.values():
+        mark_sandbox(root, "the level-1 rehearsal on the packaged sample")
+    rows = [f"{name} = {q(path)}" for name, path in roots.items()]
+    rows += ['unreleased_code = "the level-1 rehearsal on the packaged sample, in roots of its own"', "", "[inputs]"]
     rows += [f"{q(name)} = {json.dumps(uses)}" for name, uses in SAMPLE_INPUTS.items()]
     path = folder / "ghtr.toml"
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")

@@ -5,14 +5,15 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, reading, rehearse, scoring, testset, train, trainset
+from . import cards, catalogue, ledger, queue, reading, rehearse, release, scoring, testset, train, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
-            cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError)
+            cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
+            release.ReleaseError)
 
 
 def file_in(cfg, folder, name):
@@ -112,7 +113,28 @@ def cmd_import(args):
 
 
 def cmd_version(args):
-    print(__version__)
+    code = release.current()
+    if args.check:
+        if code.differing:
+            print(f"installed files differ from release {code.number}: {', '.join(code.differing)}")
+            return 1
+        if not code.release:
+            print(f"not a release install: {code.why}")
+            return 1
+        print(f"installed files match release {code.number}")
+        return 0
+    if code.release:
+        print(f"ghtr {code.number} release {code.tag} commit {code.commit}")
+    else:
+        print(f"ghtr {code.stamp} (not a release install: {code.why})")
+    return 0
+
+
+def cmd_release_build(args):
+    from datetime import datetime, timezone
+
+    folder = release.build(Path(args.repo), Path(args.out), datetime.now(timezone.utc))
+    print(f"release {folder.name}: {folder} (install as {folder / 'INSTALL.txt'} says)")
     return 0
 
 
@@ -326,7 +348,14 @@ def cmd_queue_hold(args):
 def parser():
     p = argparse.ArgumentParser(prog="ghtr")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("version", help="print the installed package version").set_defaults(run=cmd_version)
+    ve = sub.add_parser("version", help="the installed code: its release, or why it is not one")
+    ve.add_argument("--check", action="store_true", help="check the installed files against the release's record")
+    ve.set_defaults(run=cmd_version)
+    rl = sub.add_parser("release", help="numbered releases").add_subparsers(dest="release_command", required=True)
+    rb = rl.add_parser("build", help="build the release of the tagged clean commit into <out>/<number>/")
+    rb.add_argument("--repo", default=".", help="the checkout (default: here)")
+    rb.add_argument("--out", required=True, help="the releases folder (outside the repository)")
+    rb.set_defaults(run=cmd_release_build)
     sub.add_parser("setup", help="make this copy ready: enable the hooks, check the browser").set_defaults(
         run=cmd_setup)
     bk = sub.add_parser("backup", help="archive what may leave the machines to the private Drive (never deletes)")

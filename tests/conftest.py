@@ -52,6 +52,8 @@ def sample_setup(tmp_path):
     for folder in (output_root, model_root):
         folder.mkdir()
     roots = {"data_root": data_root, "output_root": output_root, "model_root": model_root, "records_root": records_root}
+    for folder in roots.values():
+        (folder / ".ghtr-sandbox").write_text("a sandbox made by the tests\n", encoding="utf-8")
     config = write_config(tmp_path / "ghtr.toml", roots, SAMPLE_INPUTS)
     return {"config": config, "roots": roots, **roots}
 
