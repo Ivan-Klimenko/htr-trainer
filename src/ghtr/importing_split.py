@@ -44,6 +44,26 @@ def read_record(path):
 TEACHER_PARTS = ("teacher", "veto")
 
 
+def document_of_key(line):
+    """The document a line key names: a bare document number, or the part after a card family (<family>__<doc>__...)."""
+    parts = [p for p in str(line or "").split("__") if p]
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) >= 2:
+        return parts[1]
+    return None
+
+
+def with_document(row):
+    """A test row with its document: as recorded, or from its line key; a row whose key names none stops the import."""
+    if row.get("doc"):
+        return row
+    doc = document_of_key(row.get("line"))
+    if not doc:
+        raise SplitImportError(f"a test row names no document (line {row.get('line')!r}, part {row.get('part')!r})")
+    return {**row, "doc": doc, "doc_from": "its line key"}
+
+
 def docs_of(name, data):
     """The documents a record places; the test version places a document unless all its rows are the teacher's
     draw or veto rows (those documents are the teacher's, placed by the teacher pages)."""
@@ -63,6 +83,8 @@ def dry_run(cfg, name, now):
     output root; -> the summary."""
     found = inputs(cfg)
     data = {key: read_record(path) for key, path in found.items() if key != "owner_ledger"}
+    if "test_version" in data:
+        data["test_version"] = [with_document(row) for row in data["test_version"]]
     roles, conflicts, notes, decisions = {}, [], [], {}
     for record, role in ORDER:
         if record not in data:
@@ -223,7 +245,10 @@ def owner_placed(folder, words, via, owner_lists):
 
 
 def split_text(rows):
-    """The split as a records file, written from data: {document: {"role", "source"}}, sorted by document."""
+    """The split as a records file, written from data: {document: {"role", "source"}}, sorted by document; an empty
+    document name is never written."""
+    if any(not str(doc).strip() for doc in rows):
+        raise SplitImportError("an empty document name; nothing is written")
     q = lambda v: json.dumps(v, ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
     return "# Imported from the old project's role records (c1).\n\n" + "\n".join(
         f"[documents.{q(doc)}]\nrole = {q(row['role'])}\nsource = {q(row['source'])}\n" for doc, row in sorted(rows.items()))

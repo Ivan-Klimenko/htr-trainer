@@ -220,9 +220,6 @@ def test_owner_page_exclusion_becomes_a_kind_tag(setup):
     assert roles["t1"]["role"] == "training"                                # a kind tag never changes a role
 
 
-empty_doc = pytest.mark.xfail(strict=True, reason="tests-first: the c1 empty-document fault (found 2026-12-01)")
-
-
 def _with_test_rows(setup, extra):
     """The registered test record with more rows, its sha256 updated in the import registry."""
     folder = setup["data_root"] / "import"
@@ -233,7 +230,6 @@ def _with_test_rows(setup, extra):
     (folder / "import.toml").write_text(toml.replace(old, hashlib.sha256(text.encode()).hexdigest()), encoding="utf-8")
 
 
-@empty_doc
 def test_a_held_row_without_a_document_is_placed_by_its_key(setup):
     """catalogue: The split is a records file changed only by decisions
 
@@ -246,7 +242,6 @@ def test_a_held_row_without_a_document_is_placed_by_its_key(setup):
     assert rows["d9"]["role"] == "test"
 
 
-@empty_doc
 def test_a_row_whose_key_names_no_document_stops_the_import(setup):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import importing_split
@@ -256,7 +251,6 @@ def test_a_row_whose_key_names_no_document_stops_the_import(setup):
         _run(setup)
 
 
-@empty_doc
 def test_an_empty_document_name_is_never_written():
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import importing_split
