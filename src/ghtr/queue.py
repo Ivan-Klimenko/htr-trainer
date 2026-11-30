@@ -98,10 +98,18 @@ def recover(cfg):
 def status(cfg):
     """state -> job names, oldest first (after failing jobs whose worker died)."""
     recover(cfg)
-    out = {}
+    where = {}                                   # job name -> (state, record); each job reported once
     for state in STATES:
-        records = [json.loads(p.read_text(encoding="utf-8")) for p in folder(cfg, state).glob("*.json")]
-        out[state] = [r["name"] for r in sorted(records, key=lambda r: r["added_at"])]
+        for p in folder(cfg, state).glob("*.json"):
+            try:
+                where[p.stem] = (state, json.loads(p.read_text(encoding="utf-8")))
+            except FileNotFoundError:            # moved between the listing and the read: look it up where it is now
+                now_state, record = find(cfg, p.stem)
+                if now_state:
+                    where[p.stem] = (now_state, record)
+    out = {state: [] for state in STATES}
+    for name, (state, record) in sorted(where.items(), key=lambda x: x[1][1]["added_at"]):
+        out[state].append(name)
     return out
 
 

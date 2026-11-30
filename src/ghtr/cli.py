@@ -174,9 +174,10 @@ def cmd_pages_register(args):
     from . import pages_layout
 
     entries = [json.loads(x) for x in Path(args.listing).read_text(encoding="utf-8").splitlines() if x.strip()]
-    rows = pages_layout.register_pages(from_args(args.config), entries)
+    rows = pages_layout.register_pages(from_args(args.config), entries, add=args.add)
     jpeg = sum(1 for r in rows if r["format"] == "JPEG")
-    print(f"pages register: {len(rows)} page{'s' if len(rows) != 1 else ''} ({jpeg} JPEG), manifest written")
+    print(f"pages register: {len(rows)} page{'s' if len(rows) != 1 else ''} ({jpeg} JPEG), manifest "
+          f"{'added to' if args.add else 'written'}")
     return 0
 
 
@@ -460,6 +461,7 @@ def parser():
     pg = sub.add_parser("pages", help="real pages, where they lie").add_subparsers(dest="pages_command", required=True)
     pr = pg.add_parser("register", help="hash the listed pages where they lie into the pages manifest (written once)")
     pr.add_argument("listing", help="a JSON-lines file: doc, name, path (and copy_of for an exact copy)")
+    pr.add_argument("--add", action="store_true", help="add new pages to the existing manifest (never change one)")
     pr.add_argument("--config")
     pr.set_defaults(run=cmd_pages_register)
     ly = sub.add_parser("layouts", help="layouts from the cutter's page outputs").add_subparsers(dest="layouts_command",

@@ -86,6 +86,26 @@ def settle_state(line):
     line["state"], line["reason"] = state, reason
 
 
+
+def check_documents_named(cfg, split, pages, records):
+    """With real pages (a pages manifest), every document with a page, a layout or a ledger save is named in the split;
+    the build stops listing those that are not (the packaged sample keeps "a document not listed is training")."""
+    from .pages_layout import manifest_rows
+    from .roots import check_input
+
+    if manifest_rows(cfg) is None:
+        return
+    docs = {n.split("/")[0] for page in pages.values() for n in page["names"]}
+    layout = check_input(cfg, "layout", "read")
+    docs |= {p.relative_to(layout).parts[0] for p in layout.rglob("*.json")} if layout.is_dir() else set()
+    docs |= {r["key"].split("/")[1] for r in records
+             if r.get("key", "").count("/") >= 1 and r["key"].split("/")[0] != "msg"}    # a message names no document
+    missing = sorted(d for d in docs if d and d not in split.rows)
+    if missing:
+        n = len(missing)
+        raise BuildStopped(f"{n} document{'s are' if n != 1 else ' is'} in the data and not in the split: "
+                           f"{', '.join(missing)}")
+
 def build(cfg, ledger_home, stamp_path, now, previous=None):
     """The build, as a sequence: stamp and split, pages and layouts, lines and identities, saves, each line settled."""
     records = ledger.read(ledger_home)
@@ -94,6 +114,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(records))
     check_change(from_record(previous["split"]) if previous else None, split)
     pages = read_pages(cfg, split)
+    check_documents_named(cfg, split, pages, records)
     layouts, without_layout = read_layout(cfg, pages)
     cutters = load_cutters(cfg, len(records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)

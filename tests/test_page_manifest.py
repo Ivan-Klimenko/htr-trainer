@@ -128,10 +128,6 @@ def test_a_layout_refuses_an_old_cutter_source(tmp_path):
         layouts.from_page_output(source, cutter="obb chain s1")
 
 
-add_pages = pytest.mark.xfail(strict=True, reason="tests-first: pages added to a manifest (0.2.4)")
-
-
-@add_pages
 def test_pages_are_added_never_changed(sample_setup, tmp_path):
     """catalogue: One record per physical line
 
@@ -157,16 +153,13 @@ def test_pages_are_added_never_changed(sample_setup, tmp_path):
         pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.jpg", "path": str(twin)}], add=True)
 
 
-in_split = pytest.mark.xfail(strict=True, reason="tests-first: real data names every document in the split (0.2.4)")
-
-
-@in_split
 def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
     With pages from a manifest (real data), every document with a page, a layout or a ledger save must appear in the
     split by name with a source; any that does not is listed and the build stops (the sample's folder of pages keeps
-    "a document not listed is training")."""
+    "a document not listed is training"). When the machine-label import lands, a label for a document absent from the
+    split stops the training-set build the same way (htr-e8, 2026-12-01)."""
     import shutil
     from datetime import datetime, timedelta, timezone
 
@@ -190,5 +183,7 @@ def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_p
     now = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
                                                                           "export_3.json", "export_4.json"))
-    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docB"):
+    # docB has pages; docC has no page but the sample's ledger holds a script-card save on it (export_2); the message
+    # box's saves name no document
+    with pytest.raises(BuildStopped, match=r"^2 documents are in the data and not in the split: docB, docC$"):
         catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)

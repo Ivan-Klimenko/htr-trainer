@@ -26,15 +26,21 @@ def picture_format(path):
         return image.format
 
 
-def register_pages(cfg, entries):
-    """Hash each page where it lies and write the pages manifest (written once per input folder); -> its rows. The same
-    picture under two names is refused unless the second names the first as its exact copy (copy_of)."""
+def register_pages(cfg, entries, add=False):
+    """Hash each page where it lies and write the pages manifest (written once per input folder), or with add=True
+    append new pages to it (a listed page is never changed); -> the rows written. The same picture under two names is
+    refused unless the second names the first as its exact copy (copy_of)."""
     folder = check_input(cfg, "pages", "read")
-    rows, by_hash = [], {}
+    listed = (manifest_rows(cfg) or {}) if add else {}
+    if add and not listed:
+        raise BuildStopped("there is no pages manifest to add to")
+    rows, by_hash = [], {r["sha256"]: r for r in sorted(listed.values(), key=lambda r: r["name"])}
     for entry in entries:
         stat = os.stat(entry["path"])
         row = {"doc": entry["doc"], "name": entry["name"], "path": str(entry["path"]), "bytes": stat.st_size,
                "mtime_ns": stat.st_mtime_ns, "sha256": _sha256(entry["path"]), "format": picture_format(entry["path"])}
+        if entry["name"] in listed:
+            raise BuildStopped(f"{entry['name']} is already in the pages manifest; a listed page is never changed")
         if entry.get("copy_of"):
             row["copy_of"] = entry["copy_of"]
         first = by_hash.get(row["sha256"])
@@ -46,9 +52,14 @@ def register_pages(cfg, entries):
     rows.sort(key=lambda r: r["name"])
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / MANIFEST
+    text = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows)
+    if add:
+        with path.open("a", encoding="utf-8") as f:
+            f.write(text)
+        return rows
     if path.exists():
-        raise BuildStopped(f"{path} exists; a pages manifest is written once")
-    path.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+        raise BuildStopped(f"{path} exists; a pages manifest is written once (add pages with --add)")
+    path.write_text(text, encoding="utf-8")
     return rows
 
 

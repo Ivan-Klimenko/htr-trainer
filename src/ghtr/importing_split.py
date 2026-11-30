@@ -98,6 +98,9 @@ def dry_run(cfg, name, now):
                     (notes if roles[doc]["role"] in TEST_CLASS and role in TEST_CLASS else conflicts).append(entry)
                 continue
             roles[doc] = {"role": role, "record": record}
+    for doc in sorted({row["doc"] for row in data.get("test_version", []) if row.get("part") in TEACHER_PARTS}):
+        if doc not in roles:                     # a page only the teacher's draw or veto rows name: the teacher's
+            roles[doc] = {"role": "teacher test", "record": "test_version"}
     tags = {}
     for doc, language in sorted(data.get("language_drop", {}).items()):
         decisions.setdefault("language_drop", decision("language_drop", found["language_drop"],

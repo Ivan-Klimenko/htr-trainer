@@ -391,3 +391,33 @@ def test_stop_ends_the_steps_children_too(sample_setup, tmp_path):
     if alive:
         os.kill(pid, signal.SIGKILL)
     assert alive == ""
+
+
+
+def test_a_record_moved_during_a_listing_is_reported_once_where_it_is(sample_setup, monkeypatch):
+    """queue: Every GPU job goes through one queue
+
+    A worker may move a record (running -> done) between the listing and the read; the job is looked up once more and
+    reported exactly once, in the state where it now is."""
+    import pathlib
+
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    queue.add(cfg, _job("moving", [_step("only", "pass")]))
+    record = _record(sample_setup, "pending", "moving")
+    queue.move(cfg, record, "pending", "running")
+    real = pathlib.Path.read_text
+    moved = {"done": False}
+
+    def read_text(self, *args, **kwargs):
+        if self.name == "moving.json" and self.parent.name == "running" and not moved["done"]:
+            moved["done"] = True
+            queue.move(cfg, json.loads(real(self, *args, **kwargs)), "running", "done")
+            raise FileNotFoundError(str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", read_text)
+    got = queue.status(cfg)
+    assert moved["done"]
+    assert sum(names.count("moving") for names in got.values()) == 1 and got["done"] == ["moving"]

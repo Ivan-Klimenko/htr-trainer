@@ -259,10 +259,6 @@ def test_an_empty_document_name_is_never_written():
         importing_split.split_text({"": {"role": "test", "source": "decision:IMP-test_version"}})
 
 
-veto_page = pytest.mark.xfail(strict=True, reason="tests-first: the teacher's veto page placed (found 2026-12-01)")
-
-
-@veto_page
 def test_a_document_named_only_by_the_teachers_rows_is_teacher_test(setup):
     """catalogue: The split is a records file changed only by decisions
 
