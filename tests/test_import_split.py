@@ -218,3 +218,48 @@ def test_owner_page_exclusion_becomes_a_kind_tag(setup):
     assert (tags["t1"]["kind"], tags["t1"]["source"]) == ("printed", "decision:IMP-kind_tags")
     roles = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
     assert roles["t1"]["role"] == "training"                                # a kind tag never changes a role
+
+
+empty_doc = pytest.mark.xfail(strict=True, reason="tests-first: the c1 empty-document fault (found 2026-12-01)")
+
+
+def _with_test_rows(setup, extra):
+    """The registered test record with more rows, its sha256 updated in the import registry."""
+    folder = setup["data_root"] / "import"
+    text = RECORDS["test_version"][1] + "".join(json.dumps(r) + "\n" for r in extra)
+    (folder / "test_v85.jsonl").write_text(text, encoding="utf-8")
+    toml = (folder / "import.toml").read_text(encoding="utf-8")
+    old = hashlib.sha256(RECORDS["test_version"][1].encode()).hexdigest()
+    (folder / "import.toml").write_text(toml.replace(old, hashlib.sha256(text.encode()).hexdigest()), encoding="utf-8")
+
+
+@empty_doc
+def test_a_held_row_without_a_document_is_placed_by_its_key(setup):
+    """catalogue: The split is a records file changed only by decisions
+
+    Known-bad: a test row without a document"""
+    _with_test_rows(setup, [{"doc": "", "set": "held", "part": "held: excluded", "line": "d9", "text": ""},
+                            {"doc": None, "set": "held", "part": "veto", "line": "teacher__d4__p03__l01", "text": ""}])
+    _, folder = _run(setup)
+    rows = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
+    assert "" not in rows
+    assert rows["d9"]["role"] == "test"
+
+
+@empty_doc
+def test_a_row_whose_key_names_no_document_stops_the_import(setup):
+    """catalogue: The split is a records file changed only by decisions"""
+    from ghtr import importing_split
+
+    _with_test_rows(setup, [{"doc": "", "set": "held", "part": "veto", "line": "", "text": ""}])
+    with pytest.raises(importing_split.SplitImportError, match="a test row names no document"):
+        _run(setup)
+
+
+@empty_doc
+def test_an_empty_document_name_is_never_written():
+    """catalogue: The split is a records file changed only by decisions"""
+    from ghtr import importing_split
+
+    with pytest.raises(importing_split.SplitImportError, match="an empty document name"):
+        importing_split.split_text({"": {"role": "test", "source": "decision:IMP-test_version"}})

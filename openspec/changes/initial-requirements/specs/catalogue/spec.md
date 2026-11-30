@@ -102,6 +102,10 @@ The split SHALL be a records-root file, one row per non-training document, each 
 - **WHEN** the split is loaded
 - **THEN** it is refused and names the document
 
+#### Scenario: Known-bad: a test row without a document
+- **WHEN** an imported test record holds a row whose document is empty or missing
+- **THEN** the row takes its document from its line key, or the import stops and names it; an empty document name is never written (found 2026-12-01: 59 held rows had become a document named "")
+
 #### Scenario: Known-bad: a test page copied under a training document's name
 - **WHEN** the catalogue is built
 - **THEN** it stops and names both page names
