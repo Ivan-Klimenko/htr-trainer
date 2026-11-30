@@ -196,9 +196,39 @@ def check_scoring(ctx):
         raise LinkFailed("the read-out does not start with its check line and the official score")
 
 
+def check_desk(ctx):
+    """Build the desk from the run's catalogue, test version and the trained model's hints; render every card in the
+    headless browser; trace that every save is logged before it is current; verify the sample's last export; write the
+    files that would be published (a dry run: publishing to claude.ai is the one step a clean machine cannot rehearse)."""
+    from . import desk, models
+
+    try:
+        model = models.load(ctx.made["model"])
+        hints = desk.make_hints(model, ctx.made["catalogue"], ctx.sandbox)
+        built = desk.build(ctx.sandbox, ctx.made["catalogue"], records_home(ctx.sandbox, "tests"), hints)
+        folder = ctx.folder / "desk"
+        desk.write(folder, built)
+        result = desk.render(folder)
+        if result["problems"]:
+            raise LinkFailed(f"render: {result['problems'][0]}")
+        events = desk.save_trace(folder)
+        for i, event in enumerate(events):
+            if event["write"] == "current" and (i == 0 or events[i - 1] != {**event, "write": "log"}):
+                raise LinkFailed(f"save of {event['key']} became current before it was logged")
+        exports = sorted(check_input(ctx.cfg, "desk_export", "read").glob("*.json"))
+        report = desk.verify(ctx.sandbox, exports[-1], built.record, records_home(ctx.sandbox, "ledger"),
+                             ctx.made["catalogue"])
+        if any(report.values()):
+            raise LinkFailed(f"verify: {report}")
+        desk.publish_files(folder, ctx.folder / "publish")
+    except (desk.DeskError, models.ModelError, InputRefused) as e:
+        raise LinkFailed(str(e)) from None
+
+
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
                "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
-               "training": check_training, "reading": check_reading, "scoring": check_scoring}
+               "training": check_training, "reading": check_reading, "scoring": check_scoring,
+               "desk": check_desk}
 
 
 def run_links(ctx):

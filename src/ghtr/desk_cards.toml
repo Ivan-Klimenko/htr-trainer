@@ -1,0 +1,77 @@
+# Desk card kinds (spec desk): each kind's buttons and what each writes. The key of every save is "<card>/<about>":
+# <about> is the line (doc/page/line), the document, or the message box. Checked both ways against routes.toml.
+
+[read]
+card = "read"
+[[read.buttons]]
+label = "Save text"
+writes = { collection = "answers", fields = ["text", "cut"] }
+[[read.buttons]]
+label = "No text on this picture"
+writes = { collection = "flags", fields = ["flag"], value = { flag = "no text" } }
+[[read.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[recheck]
+card = "recheck"
+[[recheck.buttons]]
+label = "Confirm text on this picture"
+writes = { collection = "answers", fields = ["text", "cut"] }
+[[recheck.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[testread]
+card = "testread"
+[[testread.buttons]]
+label = "Save text"
+writes = { collection = "answers", fields = ["text", "cut"] }
+[[testread.buttons]]
+label = "Take out of the test"
+writes = { collection = "flags", fields = ["flag"], value = { flag = "exclude" } }
+[[testread.buttons]]
+label = "Old style"
+writes = { collection = "flags", fields = ["flag"], value = { flag = "old style" } }
+[[testread.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[cutfix]
+card = "cutfix"
+[[cutfix.buttons]]
+label = "Save cut"
+writes = { collection = "cuts", fields = ["corners"] }
+[[cutfix.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[doctag]
+card = "doctag"
+[[doctag.buttons]]
+label = "Save tag"
+writes = { collection = "tags", fields = ["tag", "value"] }
+[[doctag.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[script]
+card = "script"
+[[script.buttons]]
+label = "Georgian"
+writes = { collection = "taps", fields = ["choice"], value = { choice = "yes" } }
+[[script.buttons]]
+label = "Not Georgian"
+writes = { collection = "taps", fields = ["choice"], value = { choice = "no" } }
+[[script.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+
+[msg]
+card = "msg"
+[[msg.buttons]]
+label = "Send message"
+writes = { collection = "messages", fields = ["text"] }
+[[msg.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }

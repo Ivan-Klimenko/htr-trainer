@@ -20,9 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+from conftest import L02_FIX, L05_FIX, add_saves, cut_id, layout_box, stamp_for, sync_exports
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -58,7 +56,6 @@ def _card_of(built, label, kind):
 
 # --- Built by rule; one card per line; templates ----------------------------------------------------------------------
 
-@NOT_BUILT
 def test_desk_build_from_catalogue(made):
     """desk: The desk is built by rule from the catalogue"""
     built = _build(made)
@@ -74,7 +71,6 @@ def test_desk_build_from_catalogue(made):
         made["catalogue"].record["ledger_head"]
 
 
-@NOT_BUILT
 def test_one_card_per_line(made, monkeypatch):
     """desk: One card per line, one mechanic per kind of card"""
     from ghtr import desk
@@ -89,7 +85,6 @@ def test_one_card_per_line(made, monkeypatch):
         _build(made)
 
 
-@NOT_BUILT
 def test_templates(made):
     """desk: One card per line, one mechanic per kind of card"""
     from ghtr import desk
@@ -103,7 +98,6 @@ def test_templates(made):
     desk.check_routes(kinds)
 
 
-@NOT_BUILT
 def test_known_bad_button_without_route_and_route_without_button(made, monkeypatch):
     """desk: Card kinds and their writes are data, checked against routing"""
     from ghtr import desk, routing
@@ -118,7 +112,6 @@ def test_known_bad_button_without_route_and_route_without_button(made, monkeypat
         desk.check_routes(kinds)
 
 
-@NOT_BUILT
 def test_every_card_has_a_note(made, monkeypatch):
     """desk: Every card has a free note"""
     from ghtr import desk
@@ -132,7 +125,6 @@ def test_every_card_has_a_note(made, monkeypatch):
 
 # --- States, the "!" and counts ---------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_every_test_line_says_where_it_stands(made):
     """desk: Every test line says where it stands"""
     built = _build(made)
@@ -142,7 +134,6 @@ def test_every_test_line_says_where_it_stands(made):
     assert built.counts == {"needs your action": 0, "not yet read": built.counts["not yet read"]}
 
 
-@NOT_BUILT
 def test_mark_only_where_the_owner_must_act(made):
     """desk: Every test line says where it stands"""
     from ghtr import catalogue
@@ -160,7 +151,6 @@ def test_mark_only_where_the_owner_must_act(made):
     assert built.counts["needs your action"] == 1
 
 
-@NOT_BUILT
 def test_old_style_line_needs_nothing(made):
     """desk: Every test line says where it stands"""
     add_saves(made["sample"]["data_root"], made["ledger"], "flags", [("testread/docT/p1/l01", "2026-01-07T09:30:00Z",
@@ -175,7 +165,6 @@ def test_old_style_line_needs_nothing(made):
 
 # --- Hints --------------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_hints_shown_openly_on_the_current_picture(made):
     """desk: Hints shown openly, by the best model, on the current picture"""
     line_id = next(i for i, x in made["catalogue"].lines.items() if x["label"] == "docA/p1/l03")
@@ -190,7 +179,6 @@ def test_hints_shown_openly_on_the_current_picture(made):
 
 # --- Nothing leaves silently --------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_sections_in_and_out(made):
     """desk: Nothing is removed from the desk by description"""
     first = _build(made)
@@ -199,7 +187,6 @@ def test_sections_in_and_out(made):
     assert all(row["out"] == 0 for row in second.record["sections"].values())
 
 
-@NOT_BUILT
 def test_known_bad_shrink_without_a_recorded_reason(made):
     """desk: A desk never shrinks silently"""
     from ghtr import desk
@@ -215,7 +202,6 @@ def test_known_bad_shrink_without_a_recorded_reason(made):
         _build(made, previous=first.record)
 
 
-@NOT_BUILT
 def test_removal_only_on_the_owners_word_for_that_card(made):
     """desk: Nothing is removed from the desk by description"""
     from ghtr import desk
@@ -231,14 +217,12 @@ def test_removal_only_on_the_owners_word_for_that_card(made):
 
 # --- Names, teacher, labels ---------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_lines_named_by_place(made):
     """desk: Lines are named to the owner by their place"""
     built = _build(made)
     assert _card_of(built, "docT/p1/l01", "testread")["place"] == "Modern test → docT → chip 1 (desk v1)"
 
 
-@NOT_BUILT
 def test_nothing_is_asked_of_the_teacher(made, monkeypatch):
     """desk: Nothing is asked of the teacher"""
     from ghtr import desk
@@ -248,12 +232,10 @@ def test_nothing_is_asked_of_the_teacher(made, monkeypatch):
     built = _build(made)
     assert not any(c.get("line") == "docA/p1/l01" for c in built.cards.values())
     monkeypatch.setattr(desk, "is_teacher_line", lambda line: False)      # a build that forgot the rule
-    planted = _build(made)
     with pytest.raises(desk.DeskError, match="card .* asks the teacher"):
-        desk.check_teacher(planted, made["catalogue"].lines)
+        _build(made)                                                     # the roles check catches it
 
 
-@NOT_BUILT
 def test_prefills_have_sources(made):
     """desk: The agents never type a reading of handwriting into a label"""
     from ghtr import desk
@@ -268,7 +250,6 @@ def test_prefills_have_sources(made):
 
 # --- Verify against an export -------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_desk_verify(made):
     """desk: The desk is built by rule from the catalogue"""
     from ghtr import desk
@@ -287,7 +268,6 @@ def test_desk_verify(made):
     assert report["not in the ledger"] == ["read/docA/p1/l02 at 2026-01-08T09:51:00Z"]
 
 
-@NOT_BUILT
 def test_verify_names_state_differences_by_place(made):
     """desk: Lines are named to the owner by their place"""
     from ghtr import catalogue, desk
@@ -305,7 +285,6 @@ def test_verify_names_state_differences_by_place(made):
 
 # --- The page: render tests and the save path ----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_render_every_card(made):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk
@@ -318,7 +297,6 @@ def test_render_every_card(made):
     assert result["problems"] == []
 
 
-@NOT_BUILT
 def test_known_bad_card_the_page_cannot_render(made):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk
@@ -335,7 +313,6 @@ def test_known_bad_card_the_page_cannot_render(made):
     assert not (made["tmp"] / "publish").exists()
 
 
-@NOT_BUILT
 def test_every_save_is_logged_before_it_is_current(made):
     """desk: Every owner write is logged before it is current"""
     from ghtr import desk
@@ -352,7 +329,6 @@ def test_every_save_is_logged_before_it_is_current(made):
             assert events[i - 1] == {**event, "write": "log"}, event
 
 
-@NOT_BUILT
 def test_render_fails_without_the_browser(made, monkeypatch):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk
@@ -374,13 +350,12 @@ def _rebuild_catalogue(made):
                                                                                NOW - timedelta(minutes=10)), NOW)
 
 
-def _answer(made, key, text, line, name, at="2026-01-08T09:40:00Z"):
-    add_saves(made["sample"]["data_root"], made["ledger"], "answers", [(key, at, {"text": text,
-                                                                                    "cut": cut_id(layout_box(line))})],
-              name)
+def _answer(made, key, text, line, name, at="2026-01-08T09:40:00Z", box=None):
+    """An answer on the line's current cut (the layout's box, or the fix given)."""
+    add_saves(made["sample"]["data_root"], made["ledger"], "answers",
+              [(key, at, {"text": text, "cut": cut_id(box or layout_box(line))})], name)
 
 
-@NOT_BUILT
 def test_sections_for_the_sets_kept_apart(made, monkeypatch):
     """desk: Every test line says where it stands"""
     from ghtr import script
@@ -388,10 +363,10 @@ def test_sections_for_the_sets_kept_apart(made, monkeypatch):
     add_saves(made["sample"]["data_root"], made["ledger"], "flags", [("testread/docT/p1/l01", "2026-01-08T09:30:00Z",
                                                                      {"flag": "old style"})], "old")
     _answer(made, "read/docA/p1/l01", "Привет, мой друг", "l01", "ru")
-    _answer(made, "read/docA/p1/l02", "Hello my friend", "l02", "en")
+    _answer(made, "read/docA/p1/l02", "Hello my friend", "l02", "en", box=L02_FIX)
     _answer(made, "read/docA/p1/l04", "ⴂⴀⴋⴀⴐⴟⴍⴁⴀ", "l04", "nusk")
     _answer(made, "read/docB/p1/l01", "Ωμέγα", "l01", "gr")
-    _answer(made, "read/docA/p1/l05", "Բարեւ", "l05", "hy", at="2026-01-08T09:41:00Z")
+    _answer(made, "read/docA/p1/l05", "Բարեւ", "l05", "hy", at="2026-01-08T09:41:00Z", box=L05_FIX)
     monkeypatch.setitem(script.SCOPE, "groups", script.SCOPE["groups"] + ["Armenian"])
     monkeypatch.setitem(script.SCOPE["ranges"], "Armenian", [(0x0531, 0x0587)])
     _rebuild_catalogue(made)
@@ -407,7 +382,6 @@ def test_sections_for_the_sets_kept_apart(made, monkeypatch):
     assert where["docA/p1/l05"] == {(kept, "Armenian")}                  # a new group: no code, one table change
 
 
-@NOT_BUILT
 def test_never_saved_is_not_yet_read_and_saved_shows_its_tick(made):
     """desk: Every test line says where it stands"""
     from ghtr import catalogue, testset
@@ -425,7 +399,6 @@ def test_never_saved_is_not_yet_read_and_saved_shows_its_tick(made):
     assert saved["saved"] == "✓" and saved["answer"]["text"] == "გამარჯობა, ჩემო მეგობარო"
 
 
-@NOT_BUILT
 def test_held_out_lines_visible_where_they_are_held_out(made):
     """desk: Every test line says where it stands"""
     from ghtr import catalogue, testset
@@ -443,7 +416,6 @@ def test_held_out_lines_visible_where_they_are_held_out(made):
     assert built.held_out == {"lines": {left["state"]: 1}, "of": "of the 1 test-document lines", "version": v.name}
 
 
-@NOT_BUILT
 def test_known_bad_held_out_counts_that_differ(made, monkeypatch):
     """desk: Every test line says where it stands"""
     from ghtr import desk
@@ -460,7 +432,6 @@ def test_known_bad_held_out_counts_that_differ(made, monkeypatch):
         _build(made)
 
 
-@NOT_BUILT
 def test_saved_answer_survives_a_rebuild(made):
     """desk: Every owner write is logged before it is current"""
     first = _build(made)

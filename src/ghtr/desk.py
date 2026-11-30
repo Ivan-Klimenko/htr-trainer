@@ -1,0 +1,422 @@
+"""The owner's desk (spec desk): built by rule from the catalogue, the current test version and the hints, never by
+hand; checked against routing, the teacher rule and the prefill rule; verified against an export; rendered by the
+page's own JavaScript in a headless browser before anything is published.
+
+The build writes no answer: the page reads a line's current answer from its store when it opens, and the desk shows the
+saved answer from the ledger (via the catalogue). Lines are named by section → group → chip (desk version).
+"""
+import json
+import shutil
+import tomllib
+from dataclasses import dataclass, field
+from importlib.resources import files
+from pathlib import Path
+
+from . import __version__, ledger, routing, testset
+from .cuts import crop
+from .roots import check_input
+from .script import script_of
+from .split import TEST_ROLES
+
+TEACHER_ROLES = ("teacher test", "teacher training")
+SECTIONS = {"test": "Modern test", "test candidate": "Modern test", "training": "Training lines",
+            "validation": "Validation lines", "development": "Development lines", "excluded": "Excluded lines"}
+OLD_STYLE = "Old-style (kept, not scored)"
+OTHER_SCRIPTS = "Other scripts (kept, not scored)"
+DOCUMENTS, MESSAGES = "Documents", "Messages"
+MARK_ACTION = "confirm or retype the text on the new cut; that puts it back in the test"
+KEPT_TEXT = "kept apart, not scored; nothing needed"
+BROWSER_CHANNEL = "chromium"
+
+
+class DeskError(Exception):
+    pass
+
+
+@dataclass
+class Desk:
+    cards: dict                    # card id -> card
+    counts: dict                   # "needs your action", "not yet read"
+    record: dict                   # version, catalogue, sections, cards (for the next build and for verify)
+    refresh: list                  # lines whose hint is of another cut
+    held_out: dict                 # the current test's held-out lines by reason, with their population
+    pictures: dict = field(default_factory=dict)   # picture path -> PNG bytes
+    kinds: dict = field(default_factory=dict)
+
+
+# --- Card kinds -------------------------------------------------------------------------------------------------------
+
+def load_kinds():
+    return tomllib.loads(files("ghtr").joinpath("desk_cards.toml").read_text(encoding="utf-8"))
+
+
+def check_kinds(kinds):
+    for name, kind in kinds.items():
+        labels = [b["label"] for b in kind["buttons"]]
+        if len(labels) != len(set(labels)):
+            raise DeskError(f"card kind {name} has two buttons of one label")
+        if not any(b["writes"]["collection"] == "notes" for b in kind["buttons"]):
+            raise DeskError(f"card kind {name} has no free note")
+        if any(b.get("default") for b in kind["buttons"]):
+            raise DeskError(f"card kind {name} has a button that looks pre-chosen")
+
+
+def check_routes(kinds):
+    """Every button's save has a route, and every route can be produced by a button."""
+    rules = routing.load_rules()
+    for name, kind in kinds.items():
+        for button in kind["buttons"]:
+            if kind["card"] not in rules:
+                raise DeskError(f"button {button['label']!r} of {name} writes {kind['card']}/…, which has no route")
+    made = {kind["card"] for kind in kinds.values()}
+    for card in rules:
+        if card not in made:
+            raise DeskError(f"route {card}: no button writes it")
+
+
+# --- Building ---------------------------------------------------------------------------------------------------------
+
+def is_teacher_line(line):
+    return line["role"] in TEACHER_ROLES
+
+
+def answer_kinds(line):
+    """The one card kind a line is answered on."""
+    if line["role"] in TEST_ROLES:
+        return ["testread"]
+    if line["text"] is None and line["starting_text"] is not None:
+        return ["recheck"]
+    return ["read"]
+
+
+def owner_text(line):
+    if line["text"] is not None:
+        return line["text"]
+    return line["starting_text"]["text"] if line["starting_text"] else None
+
+
+def section_of(line):
+    """(section, group): sets kept apart first (old-style; other scripts by the scope table's group), then the role."""
+    if line.get("state") == "old-style kept":
+        return OLD_STYLE, line["doc"]
+    text = owner_text(line)
+    if text is not None and script_of(text) not in ("Georgian", "none", "mixed"):
+        return OTHER_SCRIPTS, script_of(text)
+    return SECTIONS.get(line["role"], "Other lines"), line["doc"]
+
+
+def saved(line):
+    return any(s["kind"] in ("answer", "flag") for s in line["saves"])
+
+
+def desk_state(line):
+    if line["text"] is None and line["starting_text"] is not None:
+        return "needs a check"
+    return "saved" if saved(line) else "not yet read"
+
+
+def hint_of(line, hints):
+    hint = hints.get(line["id"])
+    if hint and hint["cut"] == line["current_cut"]:
+        return {"text": hint["text"], "model_sha256": hint["model_sha256"], "shown": True}
+    return {"text": None, "shown": True, "status": "being refreshed"}
+
+
+def prefill_of(line, hint):
+    """Never an agent's reading: the owner's earlier text, or the machine reader's hint, each with its source."""
+    if line["text"] is not None:
+        return None                                   # saved: the answer is shown, not a prefill
+    if line["starting_text"] is not None:
+        return {"text": line["starting_text"]["text"], "source": "owner", "note": "typed on an earlier picture"}
+    if hint.get("text"):
+        return {"text": hint["text"], "source": "machine", "model_sha256": hint["model_sha256"]}
+    return None
+
+
+def held_out_of(card, left):
+    return f"{left['state']}: {left['reason']}" if left else None
+
+
+def line_cards(line, hints, version_left):
+    hint = hint_of(line, hints)
+    section, group = section_of(line)
+    common = {"line": line["label"], "line_id": line["id"], "document": line["doc"], "section": section,
+              "group": group, "about": line["label"], "cut": line["current_cut"],
+              "picture": f"pictures/{line['id'].replace(':', '_')}.png"}
+    kinds = answer_kinds(line)
+    answer = {**common, "kind": kinds[0], "role": "answer", "hint": hint, "prefill": prefill_of(line, hint),
+              "desk_state": desk_state(line), "saved": "✓" if desk_state(line) == "saved" else None,
+              "answer": ({"text": line["text"], "cut": line["current_cut"]} if line["text"] is not None else None),
+              "mark": None, "action": None, "state": line.get("state"), "reason": line.get("reason"),
+              "state_text": None}
+    if line["role"] in TEST_ROLES:
+        if line.get("state") == "old-style kept":
+            answer["state_text"] = KEPT_TEXT
+        else:
+            answer["state_text"] = f"{line.get('state')}: {line.get('reason')}"
+        if desk_state(line) == "needs a check":
+            answer["mark"], answer["action"] = "!", MARK_ACTION
+        answer["held_out"] = held_out_of(answer, version_left.get(line["id"]))
+    cards = [{**answer, "id": f"{k}/{line['label']}"} for k in kinds]
+    cards.append({**common, "kind": "cutfix", "role": "cut", "id": f"cutfix/{line['label']}", "prefill": None,
+                  "hint": None, "mark": None, "state_text": None})
+    return cards
+
+
+def place_cards(cards, version):
+    """Section → group → chip N (desk vN), chips counted within each section and group in a fixed order."""
+    counters, chips = {}, {}
+    for card in sorted(cards.values(), key=lambda c: (c["section"], c["group"], c.get("line") or c["id"], c["id"])):
+        key = (card["section"], card["group"])
+        unit = (*key, card.get("line") or card["id"])          # a line's cards share its chip
+        if unit not in chips:
+            counters[key] = counters.get(key, 0) + 1
+            chips[unit] = counters[key]
+        card["chip"] = chips[unit]
+        card["place"] = f"{card['section']} → {card['group']} → chip {card['chip']} (desk v{version})"
+        card["title"] = card.get("line") or card["about"]
+
+
+def check_one_card_per_line(line, made):
+    ids = [c["id"] for c in made if c.get("role") == "answer"]
+    if len(ids) != 1:
+        raise DeskError(f"{line['label']} is answerable on two cards: {', '.join(ids)}" if ids else
+                        f"{line['label']} has no answer card")
+
+
+def check_teacher(built, lines):
+    for card in built.cards.values():
+        line = lines.get(card.get("line_id"))
+        if line is not None and line["role"] in TEACHER_ROLES:
+            raise DeskError(f"card {card['id']} asks the teacher")
+
+
+def check_prefills(built):
+    for card in built.cards.values():
+        prefill = card.get("prefill")
+        if prefill is not None and prefill.get("source") not in ("owner", "machine"):
+            raise DeskError(f"{card.get('line') or card['id']}: a prefill without its source")
+
+
+def sections_against(previous, cards, removals):
+    """Per section, cards in and out against the previous desk; a shrink needs a valid recorded removal."""
+    before = (previous or {}).get("cards", {})
+    valid = {r["card"] for r in removals}
+    sections = {}
+    for card in cards.values():
+        sections.setdefault(card["section"], {"cards": 0, "in": 0, "out": 0})["cards"] += 1
+        if previous and card["id"] not in before:
+            sections[card["section"]]["in"] += 1
+    for card_id, old in before.items():
+        if card_id not in cards:
+            sections.setdefault(old["section"], {"cards": 0, "in": 0, "out": 0})["out"] += 1
+    for name, row in sections.items():
+        unexplained = [i for i, old in before.items() if i not in cards and old["section"] == name and i not in valid]
+        if unexplained:
+            raise DeskError(f"{name} shrinks by {len(unexplained)} cards without a recorded reason")
+    return sections
+
+
+def check_removals(previous, removals):
+    before = (previous or {}).get("cards", {})
+    for removal in removals:
+        if not all(removal.get(k) for k in ("card", "title", "place", "words")):
+            raise DeskError("a removal names its card by title and place, with the owner's words")
+        old = before.get(removal["card"])
+        if old is None:
+            raise DeskError(f"refuses to remove {removal['card']}: it is not on the desk")
+        if old["section"] == "Modern test":
+            raise DeskError(f"refuses to remove {removal['card']}: it holds a test line ({old['line']})")
+        if old.get("desk_state") == "not yet read":
+            raise DeskError(f"refuses to remove {removal['card']}: it holds an open line ({old['line']})")
+
+
+def check_held_out(cards, version_name, version_left):
+    counted = {}
+    for card in cards.values():
+        if card.get("held_out"):
+            state = card["held_out"].split(":")[0]
+            counted[state] = counted.get(state, 0) + 1
+    recorded = {}
+    for left in version_left.values():
+        recorded[left["state"]] = recorded.get(left["state"], 0) + 1
+    if counted != recorded:
+        raise DeskError(f"held-out lines differ from {version_name}'s record: desk {counted}, record {recorded}")
+    return counted
+
+
+def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
+    kinds = load_kinds()
+    check_kinds(kinds)
+    check_routes(kinds)
+    check_removals(previous, removals)
+    version = (previous or {}).get("version", 0) + 1
+    current = testset.current(tests_home)
+    version_left = {x["id"]: x for x in testset.read_version(tests_home, current)[1]["left_out"]} if current else {}
+    pages, cards, refresh, pictures = check_input(cfg, "pages", "read"), {}, [], {}
+    lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
+    built_lines = [x for x in lines if not is_teacher_line(x)]
+    for line in built_lines:
+        made = line_cards(line, hints, version_left)
+        check_one_card_per_line(line, made)
+        for card in made:
+            cards[card["id"]] = card
+        outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
+        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = crop((pages / line["page_names"][0]).read_bytes(),
+                                                                         outline)
+        if hint_of(line, hints).get("status"):
+            refresh.append(line["label"])
+    for doc in sorted({p["doc"] for p in catalogue.pages.values()}):
+        for kind in ("doctag", "script"):
+            cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,
+                                      "about": doc, "section": DOCUMENTS, "group": doc, "prefill": None, "mark": None}
+    cards["msg/box"] = {"id": "msg/box", "kind": "msg", "role": "message", "about": "box", "section": MESSAGES,
+                        "group": "the owner", "prefill": None, "mark": None}
+    for card in cards.values():
+        card["card"] = kinds[card["kind"]]["card"] if card["kind"] in kinds else card["kind"]
+    place_cards(cards, version)
+    test_lines = [x for x in lines if x["role"] in TEST_ROLES]
+    held = check_held_out(cards, current, version_left)
+    counts = {"needs your action": sum(1 for c in cards.values() if c.get("mark") == "!"),
+              "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read")}
+    record = {"version": version, "package": __version__, "test_version": current,
+              "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
+              "sections": sections_against(previous, cards, removals), "removals": list(removals),
+              "cards": {i: {k: c.get(k) for k in ("section", "line", "line_id", "place", "state", "desk_state")}
+                        for i, c in cards.items()}}
+    built = Desk(cards, counts, record, refresh,
+                 {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current},
+                 pictures, kinds)
+    check_teacher(built, catalogue.lines)
+    check_prefills(built)
+    return built
+
+
+def make_hints(model, catalogue, cfg):
+    """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}."""
+    pages = check_input(cfg, "pages", "read")
+    from io import BytesIO
+
+    from PIL import Image
+
+    out = {}
+    for line in catalogue.lines.values():
+        outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
+        picture = Image.open(BytesIO(crop((pages / line["page_names"][0]).read_bytes(), outline)))
+        out[line["id"]] = {"cut": line["current_cut"], "text": model.read([picture])[0], "model_sha256": model.hash()}
+    return out
+
+
+# --- Verify against an export -----------------------------------------------------------------------------------------
+
+def verify(cfg, export_path, desk_record, ledger_home, catalogue):
+    """What the page holds against what the build made, the ledger holds and the catalogue now says."""
+    rules = routing.load_rules()
+    held = {r["id"] for r in ledger.read(ledger_home)}
+    report = {"unrouted saves": [], "not in the ledger": [], "state differs": []}
+    for save in ledger.read_export(export_path):
+        if routing.route(save["key"], rules)["target"] == "unrouted":
+            report["unrouted saves"].append(save["key"])
+        elif ledger.identity(save) not in held:
+            report["not in the ledger"].append(f"{save['key']} at {save['at']}")
+    for card in desk_record["cards"].values():
+        line = catalogue.lines.get(card.get("line_id"))
+        if card.get("state") and line is not None and line.get("state") != card["state"]:
+            report["state differs"].append(f"{card['place']}: the page shows {card['state']}, the catalogue says "
+                                           f"{line.get('state')}")
+    return report
+
+
+# --- The page: write, render, trace, publish --------------------------------------------------------------------------
+
+def page_data(built):
+    return {"cards": sorted(built.cards.values(), key=lambda c: c["place"]), "kinds": built.kinds,
+            "counts": built.counts, "held_out": built.held_out, "version": built.record["version"]}
+
+
+def write(folder, built):
+    """The page's files: index.html with the desk's data inside, desk.js, the line pictures, desk.json."""
+    folder = Path(folder)
+    (folder / "pictures").mkdir(parents=True)
+    for rel, data in built.pictures.items():
+        (folder / rel).write_bytes(data)
+    data = json.dumps(page_data(built), ensure_ascii=False).replace("</", "<\\/")
+    template = files("ghtr").joinpath("desk_page", "index.html").read_text(encoding="utf-8")
+    (folder / "index.html").write_text(template.replace("__DESK_DATA__", data), encoding="utf-8")
+    (folder / "desk.js").write_text(files("ghtr").joinpath("desk_page", "desk.js").read_text(encoding="utf-8"),
+                                    encoding="utf-8")
+    (folder / "desk.json").write_text(json.dumps(built.record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def browser(playwright):
+    try:
+        return playwright.chromium.launch(channel=BROWSER_CHANNEL)
+    except Exception as e:                      # the browser's own error says what is missing
+        raise DeskError(f"the headless browser is missing ({str(e).splitlines()[0]}); see README") from None
+
+
+def render(folder):
+    """Run the page's own JavaScript over every card in the headless browser; -> {"rendered", "problems"}."""
+    from playwright.sync_api import sync_playwright
+
+    folder = Path(folder)
+    data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    with sync_playwright() as p:
+        b = browser(p)
+        page = b.new_page()
+        page.goto((folder / "index.html").resolve().as_uri())
+        page.wait_for_function("window.__deskReady === true")
+        found = page.eval_on_selector_all(".card", "els => els.map(e => ({id: e.dataset.card, "
+                                          "note: !!e.querySelector('textarea.note'), "
+                                          "pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length}))")
+        b.close()
+    rendered = [f["id"] for f in found]
+    problems = [f"{i}: not rendered" for i in sorted(set(data["cards"]) - set(rendered))]
+    problems += [f"{f['id']}: no free note" for f in found if not f["note"]]
+    problems += [f"{f['id']}: a button looks pre-chosen" for f in found if f["pressed"]]
+    result = {"rendered": rendered, "problems": problems}
+    (folder / "render.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return result
+
+
+RECORDER = """window.__events = [];
+window.deskStore = {
+  log: async (s) => { window.__events.push({write: "log", kind: s.kind, collection: s.collection, key: s.key}); },
+  current: async (s) => { window.__events.push({write: "current", kind: s.kind, collection: s.collection, key: s.key}); },
+};"""
+
+
+def save_trace(folder):
+    """Click every button of one card of every kind on a local copy of the page, with a store that records writes."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        b = browser(p)
+        page = b.new_page()
+        page.add_init_script(RECORDER)
+        page.goto((Path(folder) / "index.html").resolve().as_uri())
+        page.wait_for_function("window.__deskReady === true")
+        kinds_seen = set()
+        for card in page.query_selector_all(".card"):
+            kind = card.get_attribute("data-kind")
+            if kind in kinds_seen:
+                continue
+            kinds_seen.add(kind)
+            for button in card.query_selector_all("button"):
+                button.click()
+                page.wait_for_timeout(20)
+        events = page.evaluate("window.__events")
+        b.close()
+    return events
+
+
+def publish_files(folder, out):
+    """The files that would be published, only after every card rendered without a problem."""
+    folder = Path(folder)
+    result_path = folder / "render.json"
+    data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    result = json.loads(result_path.read_text(encoding="utf-8")) if result_path.is_file() else None
+    if not result or result["problems"] or sorted(result["rendered"]) != sorted(data["cards"]):
+        raise DeskError("render tests failed; nothing is published")
+    shutil.copytree(folder, out)
+    return Path(out)
