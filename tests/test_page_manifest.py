@@ -153,6 +153,7 @@ def test_pages_are_added_never_changed(sample_setup, tmp_path):
         pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.jpg", "path": str(twin)}], add=True)
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: documents named only by ledger saves (0.2.6)")
 def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
@@ -183,7 +184,53 @@ def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_p
     now = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
                                                                           "export_3.json", "export_4.json"))
-    # docB has pages; docC has no page but the sample's ledger holds a script-card save on it (export_2); the message
-    # box's saves name no document
-    with pytest.raises(BuildStopped, match=r"^2 documents are in the data and not in the split: docB, docC$"):
+    # docB has pages: it stops the build; docC has no page, no layout and no machine label, only a script-card save
+    # in the sample's ledger (export_2): listed "not placed: no role, no page", never a stop (htr-e8, 2026-12-01)
+    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docB$"):
         catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
+
+
+
+ledger_only = pytest.mark.xfail(strict=True, reason="tests-first: documents named only by ledger saves (0.2.6)")
+
+
+@ledger_only
+def test_a_document_named_only_by_ledger_saves_is_listed_until_it_has_a_page(sample_setup, tmp_path):
+    """catalogue: The split is a records file changed only by decisions
+
+    A document named only by ledger saves (no page in the manifest, no layout, no machine label) cannot give a line: it
+    is listed in the build's first lines as "not placed: no role, no page" with its saves and owner texts counted, and
+    does not stop the build. Once a page is registered for it, the next build stops until it has a role."""
+    import shutil
+    from datetime import datetime, timedelta, timezone
+
+    from PIL import Image
+
+    from conftest import stamp_for, sync_exports
+    from ghtr import catalogue, pages_layout
+    from ghtr.config import load
+    from ghtr.stops import BuildStopped
+
+    cfg = load(sample_setup["config"])
+    pages = sample_setup["data_root"] / "pages"
+    lying = tmp_path / "lying"
+    shutil.copytree(pages, lying)
+    for p in pages.rglob("*.png"):
+        p.unlink()
+    entries = [{"doc": p.parent.name, "name": p.relative_to(lying).as_posix(), "path": str(p)}
+               for p in sorted(lying.rglob("*.png")) if p.name != "p1_copy.png"]
+    pages_layout.register_pages(cfg, entries)
+    split = sample_setup["records_root"] / "split.toml"
+    split.write_text(split.read_text(encoding="utf-8") + '\n[documents.docA]\nrole = "training"\nsource = "decision:D0001"\n'
+                     '\n[documents.docB]\nrole = "training"\nsource = "decision:D0001"\n', encoding="utf-8")
+    now = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
+                                                                          "export_3.json", "export_4.json"))
+    built = catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
+    assert built.record["not_placed_documents"] == [{"doc": "docC", "why": "not placed: no role, no page", "saves": 2,
+                                                     "owner_texts": 0}]
+    picture = tmp_path / "docC.png"
+    Image.new("RGB", (64, 40), (240, 240, 240)).save(picture)
+    pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.png", "path": str(picture)}], add=True)
+    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docC$"):
+        catalogue.build(cfg, home, stamp_for(home, tmp_path / "s2", now - timedelta(minutes=30)), now)
