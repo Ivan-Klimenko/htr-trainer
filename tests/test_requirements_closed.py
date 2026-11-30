@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_import_split.py": "(c1) the split import"}    # tests-first files of the step in progress
+BUILDING = {}    # tests-first files of the step in progress
 LATER = {("release", "One numbered release on both machines"): "(d) the release",
          ("release", "Every record names the version"): "(d) the release",
          ("release", "No uncommitted code runs"): "(d) the release"}

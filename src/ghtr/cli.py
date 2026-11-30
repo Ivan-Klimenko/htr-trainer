@@ -91,6 +91,16 @@ def cmd_import(args):
     from . import importing
 
     cfg = from_args(args.config)
+    if args.step in ("split-dry-run", "split-apply"):
+        from . import importing_split
+
+        if args.step == "split-apply":
+            importing_split.apply_split(cfg, args.name)
+            print(f"split {args.name}: written into the records root (split, tags, teacher draw, decisions)")
+        else:
+            importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
+            print((existing_run(cfg, "import-split", args.name) / "owner.txt").read_text(encoding="utf-8"), end="")
+        return 0
     if args.step == "dry-run":
         importing.dry_run(cfg, args.name, datetime.now(timezone.utc))
         print((existing_run(cfg, "import", args.name) / "accounting.txt").read_text(encoding="utf-8"), end="")
@@ -326,7 +336,7 @@ def parser():
     bk.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     bk.set_defaults(run=cmd_backup)
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
-    im.add_argument("step", choices=["dry-run", "apply"])
+    im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     im.set_defaults(run=cmd_import)

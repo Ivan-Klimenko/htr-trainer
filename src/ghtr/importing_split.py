@@ -1,0 +1,152 @@
+"""The split import (spec catalogue, test-sets, document-tags), step c1: roles, document tags and the teacher draw from
+the old project's role records, each a registered copy (`import/import.toml`, checked by importing.inputs).
+
+Records and the role each gives, in order of precedence: the current test version's line list (a document with any
+line there, held-out groups included, is test, whole; its "teacher" part is the fixed draw, its "veto" part the veto
+set); the teacher pages (teacher test); the sealed page test (test); the validation and development lists; the last
+approved training mix (training). A document in two records keeps the first role in that order and is listed as a
+conflict; the old catalogue's roles are a cross-check only. A document no record places is held out (excluded, its
+source saying why) and listed for the owner: never training by default. Documents taken out by language get their
+script tag. Every row cites an import decision record naming its old record. A dry run writes under the output root;
+`apply_split` writes the split, tags, draw and decisions into the records root once.
+"""
+import json
+
+from .importing import inputs
+from .roots import existing_run, records_home, run_folder, write_record
+
+ORDER = (("test_version", "test"), ("teacher_pages", "teacher test"), ("sealed_pages", "test"),
+         ("validation_docs", "validation"), ("dev_docs", "development"), ("training_mix", "training"))
+SCRIPTS = {"German": "Latin", "English": "Latin", "French": "Latin", "Russian": "Cyrillic"}
+UNPLACED = ("no old record gives this document a role; held out until the owner decides (written by the import, "
+            "not an owner decision)")
+
+
+class SplitImportError(Exception):
+    pass
+
+
+def read_record(path):
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".jsonl":
+        return [json.loads(x) for x in text.splitlines() if x.strip()]
+    return json.loads(text)
+
+
+TEACHER_PARTS = ("teacher", "veto")
+
+
+def docs_of(name, data):
+    """The documents a record places; the test version places a document unless all its rows are the teacher's
+    draw or veto rows (those documents are the teacher's, placed by the teacher pages)."""
+    if name == "test_version":
+        return sorted({row["doc"] for row in data if row.get("part") not in TEACHER_PARTS})
+    return sorted(data)
+
+
+def decision(name, path, words):
+    return {"id": f"IMP-{name}", "decision": f"roles imported from the old project's {name}",
+            "words": f"{words} (old record {path.name})"}
+
+
+def dry_run(cfg, name, now):
+    """Build the proposed split, tags, teacher draw and decisions; write them and the owner's short lists under the
+    output root; -> the summary."""
+    found = inputs(cfg)
+    data = {key: read_record(path) for key, path in found.items() if key != "owner_ledger"}
+    roles, conflicts, decisions = {}, [], {}
+    for record, role in ORDER:
+        if record not in data:
+            continue
+        decisions[record] = decision(record, found[record], f"each document of this record is {role}")
+        for doc in docs_of(record, data[record]):
+            if doc in roles:
+                if roles[doc]["role"] != role:
+                    conflicts.append({"doc": doc, "kept": roles[doc]["role"], "also": role,
+                                      "why": f"in the {label(roles[doc]['record'])} and in the {label(record)}"})
+                continue
+            roles[doc] = {"role": role, "record": record}
+    tags = {}
+    for doc, language in sorted(data.get("language_drop", {}).items()):
+        decisions.setdefault("language_drop", decision("language_drop", found["language_drop"],
+                                                       "documents taken out by language (owner 2026-11-30)"))
+        tags[doc] = {"script": SCRIPTS.get(language, "other"), "source": "decision:IMP-language_drop"}
+    seen_rows = data.get("documents_seen", {})
+    seen = sorted(set(seen_rows) | set(tags))
+    no_record = [doc for doc in seen if doc not in roles]
+    if no_record:
+        decisions["unplaced"] = {"id": "IMP-unplaced", "decision": "documents no old record places", "words": UNPLACED,
+                                 "by": "the import, not the owner", "pending": True}
+    for doc in no_record:
+        roles[doc] = {"role": "excluded", "record": "unplaced"}
+    for doc, old in sorted(data.get("old_catalogue_roles", {}).items()):
+        if doc in roles and roles[doc]["role"] != old:
+            conflicts.append({"doc": doc, "kept": roles[doc]["role"], "also": old,
+                              "why": "the old catalogue gives another role (a cross-check, not a source)"})
+    rows = data.get("test_version", [])
+    draw = [r["line"] for r in rows if r.get("part") == "teacher"]
+    veto = [r["line"] for r in rows if r.get("part") == "veto"]
+    folder = run_folder(cfg, "import-split", name)
+    (folder / "decisions").mkdir()
+    for record, d in decisions.items():
+        (folder / "decisions" / f"{d['id']}.json").write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n",
+                                                             encoding="utf-8")
+    split_rows = [f'[documents."{doc}"]\nrole = "{r["role"]}"\nsource = "decision:{decisions[r["record"]]["id"]}"\n'
+                  for doc, r in sorted(roles.items())]
+    (folder / "split.toml").write_text("# Imported from the old project's role records (c1).\n\n" + "\n".join(split_rows),
+                                       encoding="utf-8")
+    tag_rows = [f'[documents."{doc}"]\nscript = "{t["script"]}"\nsource = "{t["source"]}"\n' for doc, t in tags.items()]
+    (folder / "document_tags.toml").write_text("\n".join(tag_rows), encoding="utf-8")
+    (folder / "teacher_draw.json").write_text(json.dumps({"decision": "IMP-test_version", "lines": draw}, indent=1)
+                                              + "\n", encoding="utf-8")
+    (folder / "conflicts.jsonl").write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in conflicts),
+                                            encoding="utf-8")
+    leak = sorted(c["doc"] for c in conflicts if c["kept"] == "test" and c["also"] == "training")
+    with_texts = [(doc, seen_rows.get(doc, {})) for doc in no_record if seen_rows.get(doc, {}).get("owner_texts")]
+    summary = {"roles": counts(roles), "conflicts": conflicts, "no_record": no_record, "draw": draw, "veto": veto,
+               "tags": {doc: t["script"] for doc, t in tags.items()}, "leak": leak, "unplaced_with_texts": with_texts}
+    (folder / "owner.txt").write_text(owner_text(summary), encoding="utf-8")
+    return summary
+
+
+def label(record):
+    return {"test_version": "test version", "training_mix": "training mix", "teacher_pages": "teacher pages",
+            "sealed_pages": "sealed page test", "validation_docs": "validation list", "dev_docs": "development list",
+            "language_drop": "language drop"}.get(record, record)
+
+
+def counts(roles):
+    out = {}
+    for r in roles.values():
+        out[r["role"]] = out.get(r["role"], 0) + 1
+    return out
+
+
+def owner_text(summary):
+    order = ("test", "teacher test", "validation", "development", "training", "excluded")
+    leak = summary["leak"]
+    lines = [f"documents both in the current test and in the last approved training set: {len(leak)}"
+             + (f" ({', '.join(leak)})" if leak else "")]                    # first, every time, even when 0
+    if summary["unplaced_with_texts"]:
+        lines.append("documents no old record places that carry your texts: " + ", ".join(
+            f"{doc} ({row.get('lines', 0)} lines, {row['owner_texts']} text{'s' if row['owner_texts'] > 1 else ''})"
+            for doc, row in summary["unplaced_with_texts"]))
+    lines.append("documents by role: " + ", ".join(f"{role} {summary['roles'][role]}" for role in order
+                                                    if role in summary["roles"]))
+    lines.append(f"teacher draw: {len(summary['draw'])} rows; veto set: {len(summary['veto'])} rows")
+    lines.append("tags: " + (", ".join(f"{doc} {script}" for doc, script in summary["tags"].items()) or "none"))
+    lines += [f"conflict: {c['doc']} kept {c['kept']}, also {c['also']} ({c['why']})" for c in summary["conflicts"]]
+    if summary["no_record"]:
+        lines.append("documents no old record places (held out until you decide): " + ", ".join(summary["no_record"]))
+    return "\n".join(lines) + "\n"
+
+
+def apply_split(cfg, name):
+    """Write the dry run's split, tags, draw and decisions into the records root, once."""
+    folder = existing_run(cfg, "import-split", name)
+    if records_home(cfg, "split.toml").exists():
+        raise SplitImportError("the records already hold a split; a change goes by decision, not by a second import")
+    for path in sorted((folder / "decisions").glob("*.json")):
+        write_record(records_home(cfg, "decisions") / path.name, path.read_bytes())
+    for file in ("split.toml", "document_tags.toml", "teacher_draw.json"):
+        write_record(records_home(cfg, file), (folder / file).read_bytes())

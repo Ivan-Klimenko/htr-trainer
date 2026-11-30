@@ -19,13 +19,13 @@ import pytest
 
 from conftest import SAMPLE_INPUTS, write_config
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 9, 9, 0, tzinfo=timezone.utc)
 TEST_ROWS = ([{"doc": "d1", "set": "main", "part": "main", "line": "d1/p01/l01", "text": "made-up a"},
               {"doc": "d1", "set": "main", "part": "main", "line": "d1/p01/l02", "text": "made-up b"},
               {"doc": "d2", "set": "oldstyle", "part": "main", "line": "d2/p01/l01", "text": "made-up c"},
               {"doc": "d3", "set": "foreign", "part": "main", "line": "d3/p01/l01", "text": "made-up d"},
-              {"doc": "d5", "set": "held", "part": "never read", "line": "d5/p01/l01", "text": ""}]
+              {"doc": "d5", "set": "held", "part": "never read", "line": "d5/p01/l01", "text": ""},
+              {"doc": "r1", "set": "foreign", "part": "main", "line": "r1/p01/l01", "text": "made-up e"}]
              + [{"doc": "d4", "set": "main", "part": "teacher", "line": f"d4/p01/l0{i}", "text": f"made-up t{i}"}
                 for i in range(1, 4)]
              + [{"doc": "d4", "set": "held", "part": "veto", "line": f"d4/p02/l0{i}", "text": f"made-up v{i}"}
@@ -38,8 +38,9 @@ RECORDS = {"test_version": ("test_v85.jsonl", "".join(json.dumps(r) + "\n" for r
            "training_mix": ("training_mix.json", json.dumps(["t1", "t2", "d1"])),
            "language_drop": ("language_drop.json", json.dumps({"g1": "German", "r1": "Russian"})),
            "old_catalogue_roles": ("old_catalogue_roles.json", json.dumps({"t1": "training", "v1": "development"})),
-           "documents_seen": ("documents_seen.json", json.dumps(["d1", "d2", "d3", "d4", "d5", "s1", "v1", "e1", "t1",
-                                                                "t2", "g1", "r1", "u9"]))}
+           "documents_seen": ("documents_seen.json", json.dumps(
+               {d: {"lines": 2, "owner_texts": 0} for d in ["d1", "d2", "d3", "d4", "d5", "s1", "v1", "e1", "t1",
+                                                            "t2", "g1", "r1"]} | {"u9": {"lines": 3, "owner_texts": 1}}))}
 
 
 @pytest.fixture
@@ -70,7 +71,6 @@ def _run(setup):
     return importing_split.dry_run(_cfg(setup), "split1", NOW), setup["output_root"] / "import-split" / "split1"
 
 
-@NOT_BUILT
 def test_roles_come_from_records(setup):
     """catalogue: The split is a records file changed only by decisions"""
     out, folder = _run(setup)
@@ -78,23 +78,24 @@ def test_roles_come_from_records(setup):
     roles = {doc: row["role"] for doc, row in split.items()}
     assert roles == {"d1": "test", "d2": "test", "d3": "test", "d5": "test", "d4": "teacher test", "s1": "test",
                      "v1": "validation", "e1": "development", "t1": "training", "t2": "training",
-                     "g1": "excluded", "r1": "excluded", "u9": "excluded"}
+                     "r1": "test", "g1": "excluded", "u9": "excluded"}         # a tag never changes a role
     decisions = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (folder / "decisions").glob("*.json")}
     for doc, row in split.items():
         assert row["source"].startswith("decision:") and row["source"][9:] in decisions, doc
     assert "test_v85.jsonl" in decisions[split["d2"]["source"][9:]]["words"]   # each row cites its old record
 
 
-@NOT_BUILT
 def test_no_role_by_default(setup):
     """catalogue: The split is a records file changed only by decisions"""
     out, folder = _run(setup)
-    assert out["no_record"] == ["u9"]                                       # held out and listed, never training
-    owner = (folder / "owner.txt").read_text(encoding="utf-8")
-    assert "documents no old record places (held out until you decide): u9" in owner
+    assert out["no_record"] == ["g1", "u9"]                                 # held out and listed, never training
+    owner = (folder / "owner.txt").read_text(encoding="utf-8").splitlines()
+    assert owner[1] == "documents no old record places that carry your texts: u9 (3 lines, 1 text)"
+    assert "documents no old record places (held out until you decide): g1, u9" in owner
+    unplaced = json.loads((folder / "decisions" / "IMP-unplaced.json").read_text(encoding="utf-8"))
+    assert unplaced["by"] == "the import, not the owner" and unplaced["pending"] is True
 
 
-@NOT_BUILT
 def test_conflicts_are_listed(setup):
     """catalogue: The split is a records file changed only by decisions"""
     out, _ = _run(setup)
@@ -104,7 +105,6 @@ def test_conflicts_are_listed(setup):
             "why": "the old catalogue gives another role (a cross-check, not a source)"} in out["conflicts"]
 
 
-@NOT_BUILT
 def test_language_drop_tags(setup):
     """document-tags: Who sets a document tag"""
     _, folder = _run(setup)
@@ -113,7 +113,6 @@ def test_language_drop_tags(setup):
     assert all(row["source"].startswith("decision:") for row in tags.values())
 
 
-@NOT_BUILT
 def test_teacher_draw_and_veto_from_the_test_version(setup):
     """test-sets: The fixed teacher draw is a records file"""
     out, folder = _run(setup)
@@ -122,15 +121,15 @@ def test_teacher_draw_and_veto_from_the_test_version(setup):
     assert out["veto"] == ["d4/p02/l01", "d4/p02/l02"]                      # the veto set: never in read-outs
 
 
-@NOT_BUILT
 def test_owner_lists_and_apply(setup):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import importing_split
 
     out, folder = _run(setup)
     owner = (folder / "owner.txt").read_text(encoding="utf-8").splitlines()
-    assert owner[0] == ("documents by role: test 5, teacher test 1, validation 1, development 1, training 2, "
-                        "excluded 3")
+    assert owner[0] == "documents both in the current test and in the last approved training set: 1 (d1)"
+    assert ("documents by role: test 6, teacher test 1, validation 1, development 1, training 2, excluded 2"
+            in owner)
     assert not (setup["records_root"] / "split.toml").exists()              # nothing current before apply
     importing_split.apply_split(_cfg(setup), "split1")
     applied = tomllib.loads((setup["records_root"] / "split.toml").read_text(encoding="utf-8"))["documents"]
