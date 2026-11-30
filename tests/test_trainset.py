@@ -4,11 +4,13 @@ only. labels: Order of truth; NFC; Doubt is a mask; Hand-labelled lines are one 
 
 `trainset.build(cfg, catalogue, name, params, now, reference=None)` makes a training set from a catalogue build: rows
 (id, label, doc, text, cut, picture and its sha256, label_source, weight, mask, script), validation rows, and the plan.
-params are the card's values: writer_cap and weights {"confirmed", "unconfirmed"}; nothing has a default. A row's text
-is the owner's text on the current cut (weight "confirmed") or, if only an earlier cut has one, that text with the
-picture of the cut it was typed on (weight "unconfirmed"). `trainset.write(cfg, ts)` writes <output root>/trainsets/
-<name>/ once (rows.jsonl, validation.jsonl, plan.json, pictures/). `ghtr.loader.read_rows(folder, part)` is the trainer's
-loader. `trainset.check(cfg, name, catalogue)` proves the plan, the loader, the pictures, the canaries (every owner row
+params are the card's values: writer_cap and weights {"confirmed", "unconfirmed"}; nothing has a default. A weight is
+the whole number of times a row is read in one pass (a fraction is refused). A row's text is the owner's text on the
+current cut (weight "confirmed") or, if only an earlier cut has one, that text with the picture of the cut it was typed
+on (weight "unconfirmed"). The plan states distinct rows and samples per pass (the sum of weights), by source and by
+weight, and the histogram of repeats per row. `trainset.write(cfg, ts)` writes <output root>/trainsets/
+<name>/ once (rows.jsonl, validation.jsonl, plan.json, pictures/). `ghtr.loader.read_rows(folder, part)` gives the distinct rows and `ghtr.loader.read_pass(folder)`
+yields one pass exactly as the trainer reads it. `trainset.check(cfg, name, catalogue)` proves the plan, the loader, the pictures, the canaries (every owner row
 exactly as the owner typed and checked it) and the documents agree. Synthetic rows come with the synthetic link; machine
 labels (and with them the writer cap's counted part) with the labels link.
 """
@@ -25,7 +27,7 @@ LATER_SYNTH = pytest.mark.xfail(strict=True, reason="later link: synthetic lines
 LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
-PARAMS = {"writer_cap": 300, "weights": {"confirmed": 1.0, "unconfirmed": 0.5}}
+PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
 TRAINING = ["docA/p1/l01", "docA/p1/l02", "docA/p1/l04", "docA/p1/l05", "docB/p1/l01"]
 
 
@@ -74,13 +76,19 @@ def _split_row(sample_setup, doc, role, decision="D0001"):
 @NOT_BUILT
 def test_trainer_reads_the_plan(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
-    from ghtr.loader import read_rows
+    from collections import Counter
+
+    from ghtr.loader import read_pass, read_rows
 
     ts = _built(sample_setup, ledger_home)
     rows = read_rows(_folder(sample_setup), "train")
     assert len(rows) == ts.plan["rows"]["real"] == 5
     assert sorted(r["label"] for r in rows) == TRAINING
-    assert all(r["image"].size[0] > 0 and r["weight"] > 0 for r in rows)
+    one_pass = list(read_pass(_folder(sample_setup)))
+    assert len(one_pass) == ts.plan["rows"]["samples"] == 30
+    repeats = Counter(Counter(r["id"] for r in one_pass).values())
+    assert {str(k): v for k, v in repeats.items()} == ts.plan["rows"]["repeats"] == {"6": 5}
+    assert all(r["image"].size[0] > 0 for r in one_pass)
 
 
 @NOT_BUILT
@@ -89,7 +97,8 @@ def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
     from ghtr.script import VERSION
 
     plan = _built(sample_setup, ledger_home).plan
-    assert plan["rows"]["by_source"] == {"owner": 5} and plan["rows"]["by_weight"] == {"confirmed": 5}
+    assert plan["rows"]["by_source"] == {"owner": {"rows": 5, "samples": 30}}
+    assert plan["rows"]["by_weight"] == {"confirmed": {"weight": 6, "rows": 5, "samples": 30}}
     assert plan["exclusions"] == {"flag 'no text'": 1}
     assert plan["synthetic"]["rows"] == 0
     assert plan["catalogue"]["ledger_count"] == 18 and len(plan["catalogue"]["ledger_head"]) == 64
@@ -110,6 +119,32 @@ def test_known_bad_duplicated_row_fails_at_the_row_count(sample_setup, ledger_ho
     rows.write_text(rows.read_text(encoding="utf-8") + first + "\n", encoding="utf-8")
     with pytest.raises(trainset.TrainSetError, match="row count: the loader reads 6 rows, the plan says 5"):
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+@NOT_BUILT
+def test_known_bad_weight_in_the_manifest_differs_from_the_plan(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    rows = _folder(sample_setup) / "rows.jsonl"
+    rows.chmod(0o644)
+    lines = rows.read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    first["weight"] = 7
+    rows.write_text("\n".join([json.dumps(first, ensure_ascii=False)] + lines[1:]) + "\n", encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match=r"samples per pass: the loader reads 31, the plan says 30"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+@NOT_BUILT
+def test_known_bad_fractional_weight(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr import trainset
+
+    with pytest.raises(trainset.TrainSetError, match="a weight is a whole number of reads per pass: unconfirmed 0.5"):
+        _built(sample_setup, ledger_home, params={**PARAMS, "weights": {"confirmed": 6, "unconfirmed": 0.5}},
+               write=False)
 
 
 @NOT_BUILT
@@ -295,11 +330,13 @@ def test_hand_labelled_weights(sample_setup, ledger_home):
     _plant(sample_setup, ledger_home, "cuts", "cutfix/docA/p1/l04", {"box": [20, 200, 620, 252]}, "recut")
     ts = _built(sample_setup, ledger_home)
     l04 = [r for r in ts.rows if r["label"] == "docA/p1/l04"][0]
-    assert (l04["weight"], l04["cut"]) == (0.5, cut_id(layout_box("l04")))        # the cut the text was typed on
+    assert (l04["weight"], l04["cut"]) == (2, cut_id(layout_box("l04")))          # the cut the text was typed on
     page = (sample_setup["data_root"] / "pages" / "docA" / "p1.png").read_bytes()
     assert (_folder(sample_setup) / l04["picture"]).read_bytes() == crop(page, layout_box("l04"))
     assert {r["label_source"] for r in ts.rows} == {"owner"}
-    assert ts.plan["rows"]["by_weight"] == {"confirmed": 4, "unconfirmed": 1}
+    assert ts.plan["rows"]["by_weight"] == {"confirmed": {"weight": 6, "rows": 4, "samples": 24},
+                                            "unconfirmed": {"weight": 2, "rows": 1, "samples": 2}}
+    assert ts.plan["rows"]["repeats"] == {"6": 4, "2": 1}
 
 
 @NOT_BUILT
@@ -336,10 +373,10 @@ def test_cli_trainset_build_and_check(sample_setup, capsys):
     stamp_for(sample_setup["records_root"] / "ledger", sample_setup["data_root"] / "desk_stamp",
               datetime.now(timezone.utc))
     capsys.readouterr()
-    assert main(["trainset", "build", "ts1", "--stamp", "stamp.json", "--writer-cap", "300", "--weight-confirmed", "1",
-                 "--weight-unconfirmed", "0.5", "--config", cfg]) == 0
+    assert main(["trainset", "build", "ts1", "--stamp", "stamp.json", "--writer-cap", "300", "--weight-confirmed", "6",
+                 "--weight-unconfirmed", "2", "--config", cfg]) == 0
     assert capsys.readouterr().out.strip().splitlines()[-1] == (
-        "trainset ts1: 5 rows (owner 5), 1 left out, 0 synthetic, validation 0")
+        "trainset ts1: 5 rows, 30 samples per pass (owner 5 rows / 30 samples), 1 left out, 0 synthetic, validation 0")
     assert main(["trainset", "check", "ts1", "--config", cfg]) == 0
     assert "plan, loader, pictures, canaries and documents agree" in capsys.readouterr().out
     plan = json.loads((_folder(sample_setup) / "plan.json").read_text(encoding="utf-8"))

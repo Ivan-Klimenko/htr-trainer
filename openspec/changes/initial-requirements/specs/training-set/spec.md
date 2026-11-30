@@ -11,6 +11,10 @@
 - **WHEN** a training set is built
 - **THEN** real rows by source and weight, synthetic rows and shares, exclusions by reason with counts, desk stamp and ledger head, the language function's version
 
+#### Scenario: What a weight is
+- **WHEN** a row has a weight
+- **THEN** it is the whole number of times the row is read in one pass (from the card; a fraction is refused); the plan states distinct rows and samples per pass, by source and by weight, and the histogram of repeats per row, and the check reads that pass through the trainer's own loader
+
 #### Scenario: Known-bad: a folder holding a file and two links to it
 - **WHEN** the training-set check runs
 - **THEN** it fails at the row count
