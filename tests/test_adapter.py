@@ -26,7 +26,8 @@ import sys
 import pytest
 import torch
 
-building = pytest.mark.xfail(strict=True, reason="tests-first: (d) the real model's adapter")
+REAL_BUILDING = pytest.mark.xfail(strict=True, reason="tests-first: (d) the real model (built after reading the "
+                                                     "pinned libraries' documentation)")
 
 GEO = "ქართული"          # seven Mkhedruli letters, three UTF-8 bytes each
 
@@ -50,7 +51,6 @@ class MadeUpTokenizer:
 
 # --- the doubt rule: masked in the loss ------------------------------------------------------------------------------
 
-@building
 def test_masked_characters_mask_their_tokens():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -67,7 +67,6 @@ def test_masked_characters_mask_their_tokens():
     assert labels.count(adapter.IGNORE) == 4 and labels[3:7] == [adapter.IGNORE] * 4
 
 
-@building
 def test_prompt_never_counts_and_the_end_token_does():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -78,7 +77,6 @@ def test_prompt_never_counts_and_the_end_token_does():
     assert labels == [adapter.IGNORE] * 3 + [21, adapter.IGNORE, 2]
 
 
-@building
 def test_a_line_all_masked_is_refused():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -89,7 +87,6 @@ def test_a_line_all_masked_is_refused():
 
 # --- identity, base registration, save and load ----------------------------------------------------------------------
 
-@building
 def test_start_identity_names_everything_the_start_depends_on():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -102,7 +99,6 @@ def test_start_identity_names_everything_the_start_depends_on():
         assert adapter.start_identity(**{**base, key: other}) != first, key
 
 
-@building
 def test_base_is_refused_after_a_change_until_rehashed(tmp_path):
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -122,16 +118,15 @@ def test_base_is_refused_after_a_change_until_rehashed(tmp_path):
     assert adapter.check_base(again) == record["sha256"]
 
 
-def _tiny_adapter(seed, unit_rank=2, parts=1, alpha=4, base="b" * 64, targets=("layer",)):
+def _tiny_adapter(seed, unit_rank=2, parts=1, alpha=4, base_sha256="b" * 64, targets=("layer",)):
     g = torch.Generator().manual_seed(seed)
     rank = unit_rank * parts
     tensors = {"layer.lora_A": torch.randn(rank, 5, generator=g, dtype=torch.float64),
                "layer.lora_B": torch.randn(3, rank, generator=g, dtype=torch.float64)}
-    return {"base_sha256": base, "tokenizer_sha256": "t" * 64, "unit_rank": unit_rank, "parts": parts,
+    return {"base_sha256": base_sha256, "tokenizer_sha256": "t" * 64, "unit_rank": unit_rank, "parts": parts,
             "alpha": alpha * parts, "targets": list(targets), "tensors": tensors}
 
 
-@building
 def test_adapter_saves_and_loads_by_hash(tmp_path):
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -163,7 +158,6 @@ def _settings(**changes):
     return values
 
 
-@building
 def test_settings_are_values_with_sources():
     """training: Every model provides one interface"""
     from ghtr import adapter
@@ -187,7 +181,6 @@ def _mean(changes):
     return sum(changes) / len(changes)
 
 
-@building
 @pytest.mark.parametrize("n", [2, 3])
 def test_soup_is_mean_of_changes(n):
     """soups: An average of models is the exact mean of their changes"""
@@ -201,7 +194,6 @@ def test_soup_is_mean_of_changes(n):
                           atol=1e-12)
 
 
-@building
 def test_a_soup_can_be_a_member():
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import adapter
@@ -214,7 +206,6 @@ def test_a_soup_can_be_a_member():
     assert torch.allclose(adapter.change(abc, "layer"), want, atol=1e-12)
 
 
-@building
 @pytest.mark.parametrize("field,other", [("unit_rank", 4), ("base_sha256", "c" * 64), ("targets", ("other",)),
                                          ("alpha", 8)])
 def test_soup_refuses_mismatched_members(field, other):
@@ -229,7 +220,6 @@ def test_soup_refuses_mismatched_members(field, other):
         adapter.soup([a, b])
 
 
-@building
 def test_a_soup_loads_through_the_one_loader(tmp_path):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import adapter
@@ -242,7 +232,6 @@ def test_a_soup_loads_through_the_one_loader(tmp_path):
 
 # --- the named group: needs the real model input ---------------------------------------------------------------------
 
-@building
 def test_real_model_group_is_reported_where_it_cannot_run(tmp_path):
     """rehearsal: One rehearsal command, two levels"""
     (tmp_path / "test_x.py").write_text(
@@ -268,7 +257,7 @@ def _real():
     return record
 
 
-@building
+@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_tokenizer_masks_georgian():
     """training: Every model provides one interface"""
@@ -281,7 +270,7 @@ def test_real_tokenizer_masks_georgian():
     assert "⁇" not in kept and GEO in kept
 
 
-@building
+@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_model_input_is_the_same_in_trainer_and_reader():
     """training: Every model provides one interface"""
@@ -293,31 +282,74 @@ def test_real_model_input_is_the_same_in_trainer_and_reader():
         assert model.trainer_input(picture)["sha256"] == model.reader_input(picture)["sha256"]
 
 
-@building
+NOISE_MULTIPLE = 10     # the self-soup's largest logit difference may be at most this many noise floors (htr-e8)
+
+
+@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
-    """training: Every model provides one interface"""
+    """training: Every model provides one interface
+
+    Exactly true, asserted: with the same batch composition and deterministic settings, the same model reads the same
+    text twice, and the saved adapter reloads to its hash and reads the same text in the same batches. Nothing is
+    asserted across different batch sizes (the kernels may sum in another order)."""
     from ghtr import models
     from ghtr.loader import sample_pictures
 
     model = models.get(models.REAL, None, 1, base=_real())
     pictures = sample_pictures(2)
-    first = model.read(pictures)
-    assert model.read(pictures) == first
+    first = model.read(pictures, batch_size=2)
+    assert model.read(pictures, batch_size=2) == first
     digest = model.save(tmp_path / "m")
     again = models.load(tmp_path / "m")
-    assert again.hash() == digest and again.read(pictures) == first
+    assert again.hash() == digest and again.read(pictures, batch_size=2) == first
 
 
-@building
+@REAL_BUILDING
 @pytest.mark.real_model
-def test_real_soup_of_a_model_with_itself_reads_alike(tmp_path):
-    """soups: An average of models is the exact mean of their changes"""
+def test_real_self_soup_change_equals_the_members_in_stored_dtype(tmp_path):
+    """soups: An average of models is the exact mean of their changes
+
+    Exactly true on the tensors: the soup of a model with itself, in the adapter's stored dtype, has the member's change
+    within 4 units of that dtype's precision times the change's largest value (halving and concatenating are exact in
+    binary floating point; the tolerance covers the product's rounding)."""
     from ghtr import adapter, models
-    from ghtr.loader import sample_pictures
 
     model = models.get(models.REAL, None, 1, base=_real())
     model.save(tmp_path / "m")
-    adapter.save(tmp_path / "soup", adapter.soup([adapter.load(tmp_path / "m"), adapter.load(tmp_path / "m")]))
-    pictures = sample_pictures(2)
-    assert models.load(tmp_path / "soup").read(pictures) == model.read(pictures)
+    member = adapter.load(tmp_path / "m")
+    soup = adapter.soup([member, member])
+    dtype = next(iter(member["tensors"].values())).dtype
+    for module in member["targets"]:
+        want, got = adapter.change(member, module), adapter.change(soup, module)
+        assert (got - want).abs().max() <= 4 * torch.finfo(dtype).eps * want.abs().max(), module
+
+
+@REAL_BUILDING
+@pytest.mark.real_model
+def test_real_self_soup_logits_within_the_measured_noise_floor(tmp_path, record_property):
+    """soups: An average of models is the exact mean of their changes
+
+    Measured first, then asserted. The noise floor: the same adapter's logits on the sample lines (the target texts
+    teacher-forced) read in batches of 1 and in one batch of 2; the largest absolute difference. Then the self-soup's
+    logits in a batch of 2 against the model's in a batch of 2: the largest difference must be within NOISE_MULTIPLE
+    floors (a floor of 0 counts as the dtype's precision). Whether the greedy texts are identical is recorded as a fact,
+    not asserted."""
+    from ghtr import adapter, models
+    from ghtr.loader import sample_lines
+
+    model = models.get(models.REAL, None, 1, base=_real())
+    pictures, texts = sample_lines(2)
+    one = model.logits(pictures, texts, batch_size=1)
+    two = model.logits(pictures, texts, batch_size=2)
+    floor = max(float((a - b).abs().max()) for a, b in zip(one, two))
+    model.save(tmp_path / "m")
+    member = adapter.load(tmp_path / "m")
+    adapter.save(tmp_path / "soup", adapter.soup([member, member]))
+    soup = models.load(tmp_path / "soup")
+    diff = max(float((a - b).abs().max()) for a, b in zip(soup.logits(pictures, texts, batch_size=2), two))
+    same_text = soup.read(pictures, batch_size=2) == model.read(pictures, batch_size=2)
+    for name, value in (("noise_floor", floor), ("self_soup_difference", diff), ("same_text", same_text)):
+        record_property(name, value)
+    print(f"noise floor {floor:.3e}; self-soup difference {diff:.3e}; texts identical: {same_text}")
+    assert diff <= NOISE_MULTIPLE * max(floor, float(torch.finfo(two[0].dtype).eps))

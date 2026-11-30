@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ["ghtr.testing"]     # the named group real_model: reported by name where it cannot run
+
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = ROOT / "src" / "ghtr" / "sample" / "data"               # the sample ships inside the package
 SAMPLE_RECORDS = ROOT / "src" / "ghtr" / "sample" / "records"
