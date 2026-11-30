@@ -1,5 +1,30 @@
 schema: spec-driven
 
+# How changes are made: PROCESS.md (owner, 2026-11-30).
+context: |
+  Georgian handwriting recognition (package ghtr). The owner decides rules; the repository is public.
+  A rule change (scores, test composition, what trains, labels, desk behaviour, any number or named value) needs
+  the owner's words, recorded with the change, before any code. A technical change keeps behaviour the same and is
+  listed in the release note. When in doubt, it is a rule change.
+
+rules:
+  proposal:
+    - Plain words, short; say why, what changes, and the questions for the owner, each with a recommendation
+    - Say whether the change is a rule change or a technical change
+  specs:
+    - Delta requirements only (added, modified, removed), each with scenarios and its source
+    - A named value states its source; a number nobody decided is listed for the owner
+  tasks:
+    - Tests first, with a planted fault per rule; then the code; then the full suite and the rehearsal
+    - A rule change lists its independent review (a reader who did not write it, from a fresh clone) and what was done
+      about each finding
+
+operations:
+  archive:
+    guidance:
+      - Archive only when every requirement has a passing test and every test names a requirement
+      - Archiving gives a new version number; the release note is the list of archived changes
+
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
