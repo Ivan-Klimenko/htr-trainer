@@ -5,6 +5,7 @@ checkpoints and saves the one validation chooses.
 Run folder: receipt.json, curve.jsonl (one line per training step and per validation), first_evaluation.json,
 checkpoint_<step>.pt, model.pt (the chosen one) and result.json.
 """
+import hashlib
 import json
 import platform
 import random
@@ -15,8 +16,8 @@ import torch
 
 from . import __version__, cards, models
 from .loader import open_picture, read_manifest, read_pass
-from .roots import existing_run, records_home
-from .split import TEST_ROLES, load
+from .roots import existing_run
+from .split import TEST_ROLES, from_record
 
 
 class TrainingStopped(Exception):
@@ -53,6 +54,31 @@ def starting_model_hash(card):
     return models.start_identity(card.value("model"), card.value("seed"))
 
 
+NO_BAND = "none - first seed of this family"
+
+
+def lowest_validation_loss(scores, checkpoints):
+    return min(checkpoints, key=lambda s: (scores[s], s))
+
+
+def last(scores, checkpoints):
+    return max(checkpoints)
+
+
+CHOICES = {"lowest validation loss": lowest_validation_loss, "last": last}
+
+
+def choose(rule, scores, checkpoints):
+    """The checkpoint the card's rule chooses, from the validation scores (never the test)."""
+    return CHOICES[rule](scores, checkpoints)
+
+
+def band_of(card):
+    """The card's band {step: (low, high)}, or None for the first seed of a family."""
+    band = card.optional("band")
+    return {int(step): tuple(limits) for step, limits in band.items()} if band else None
+
+
 def receipt(cfg, card):
     """What the job will load, written before any model exists."""
     folder = trainset_folder(cfg, card)
@@ -67,26 +93,40 @@ def receipt(cfg, card):
     sources = {}
     for row in rows:
         sources[row["label_source"]] = sources.get(row["label_source"], 0) + 1
-    recipe = {k: card.value(k) for k in card.fields["recipe"]}
+    band = band_of(card)
     return {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "plan_rows": plan["rows"],
+            "files": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                      for name in ("plan.json", "rows.jsonl", "validation.jsonl")},
+            "plan_files": plan["files"], "split": plan["split"],
             "rows": {"real": len(rows), "samples": sum(one_pass.values()), "repeats": repeats},
             "validation_rows": len(validation_rows(cfg, card)), "masked_rows": sum(1 for r in rows if r["mask"]),
-            "label_sources": sources, "recipe": recipe, "doubt_rule": card.value("doubt"),
-            "processor": dict(models.SETTINGS[card.value("model")]), "charset": charset_of(cfg, card),
+            "label_sources": sources, "recipe": {k: card.value(k) for k in card.fields["recipe"]},
+            "doubt_rule": card.value("doubt"), "processor": dict(models.SETTINGS[card.value("model")]),
+            "charset": charset_of(cfg, card), "band": {str(k): list(v) for k, v in band.items()} if band else NO_BAND,
             "starting_model": {"kind": card.value("start"), "sha256": starting_model_hash(card)},
-            "environment": installed_versions(), "version": __version__, "model_loaded": False}
+            "determinism": models.LEVEL1_DETERMINISM, "environment": installed_versions(), "version": __version__,
+            "model_loaded": False}
 
 
 def check_receipt(cfg, card, got):
-    """Stop on any difference from the card and its plan, naming the stage."""
+    """Stop on any difference from the card and its plan, before any model exists, naming the stage."""
     pinned = card.value("torch")
     if got["environment"]["torch"] != pinned:
         raise TrainingStopped(f"environment: torch {got['environment']['torch']} installed, the card names {pinned}")
+    for name, digest in got["plan_files"].items():
+        if got["files"][name] != digest:
+            raise TrainingStopped(f"files: {name} differs from the plan")
     plan = got["plan_rows"]
     if (got["rows"]["real"], got["rows"]["samples"], got["rows"]["repeats"]) != (plan["real"], plan["samples"],
                                                                                     plan["repeats"]):
         raise TrainingStopped(f"plan: the loader gives {got['rows']}, the plan says {plan}")
-    split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), 10 ** 9)
+    if card.value("choose") not in CHOICES:
+        raise TrainingStopped(f"card: choose {card.value('choose')!r} is not a known rule (known: "
+                              f"{', '.join(sorted(CHOICES))})")
+    for step in card.value("checkpoints"):
+        if step % card.value("val_every") or step > card.value("steps"):
+            raise TrainingStopped(f"card: checkpoint {step} has no validation at that step")
+    split = from_record(got["split"])
     for row in validation_rows(cfg, card):
         if split.role(row["doc"]) in TEST_ROLES:
             raise TrainingStopped(f"validation: {row['label']} is a test line")
@@ -96,7 +136,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def evaluate(model, cfg, rows):
+def evaluate(model, rows):
     """Validation loss (mean over rows) and readings, from the trainer's own pictures."""
     images = [open_picture(row["_folder"], row) for row in rows]
     model.net.eval()
@@ -130,13 +170,8 @@ def batches(folder, size, seed, steps):
     return out
 
 
-def run(cfg, card_id, folder):
-    """Train under an approved card into `folder`; -> the result record."""
-    card = cards.preflight(cfg, card_id)
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    if any(folder.iterdir()):
-        raise TrainingStopped(f"run: {folder} is not empty; a run never writes over another")
+def start(cfg, card, folder):
+    """Receipt written and checked, then the model built and its start identity checked; -> (receipt, model)."""
     got = receipt(cfg, card)
     write_json(folder / "receipt.json", got)
     check_receipt(cfg, card, got)
@@ -144,35 +179,60 @@ def run(cfg, card_id, folder):
     if model.init_identity() != got["starting_model"]["sha256"]:
         raise TrainingStopped(f"init: the model starts as {model.init_identity()}, the receipt names "
                               f"{got['starting_model']['sha256']}")
-    data = trainset_folder(cfg, card)
-    validation = validation_rows(cfg, card)
+    return got, model
+
+
+def loop(cfg, card, model, folder):
+    """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out."""
+    data, validation, band = trainset_folder(cfg, card), validation_rows(cfg, card), band_of(card)
     optimiser = torch.optim.Adam(model.net.parameters(), lr=card.value("lr"))
     checkpoints, curve = {}, []
     with (folder / "curve.jsonl").open("w", encoding="utf-8") as log:
         for step, batch in enumerate(batches(data, card.value("batch"), card.value("seed"), card.value("steps")), 1):
-            images = [open_picture(data, row) for row in batch]
-            loss = model.loss(images, [r["text"] for r in batch], [r["mask"] for r in batch])
+            loss = model.loss([open_picture(data, r) for r in batch], [r["text"] for r in batch],
+                              [r["mask"] for r in batch])
             optimiser.zero_grad()
             loss.backward()
             optimiser.step()
-            point = {"step": step, "loss": round(loss.item(), 6)}
-            log.write(json.dumps(point) + "\n")
-            curve.append(point)
+            points = [{"step": step, "loss": round(loss.item(), 6)}]
             if step % card.value("val_every") == 0:
-                point = {"step": step, **{k: v for k, v in evaluate(model, cfg, validation).items() if k != "reads"}}
+                points.append({"step": step, "validation_loss": evaluate(model, validation)["validation_loss"]})
+                if not (folder / "first_evaluation.json").exists():
+                    write_json(folder / "first_evaluation.json", points[-1])
+            for point in points:
                 log.write(json.dumps(point) + "\n")
                 curve.append(point)
-                if not (folder / "first_evaluation.json").exists():
-                    write_json(folder / "first_evaluation.json", point)
+            log.flush()
+            stop = band_check(points, band) if band else None
+            if stop:
+                raise TrainingStopped(f"band: {stop}")
             if step in card.value("checkpoints"):
                 checkpoints[step] = {k: v.detach().clone() for k, v in model.net.state_dict().items()}
                 torch.save(checkpoints[step], folder / f"checkpoint_{step}.pt")
+    return curve, checkpoints
+
+
+def save(card, model, folder, curve, checkpoints):
+    """The checkpoint the card's rule chooses from the validation scores, saved as the model; -> the result."""
     scores = {p["step"]: p["validation_loss"] for p in curve if "validation_loss" in p}
-    chosen = min(checkpoints, key=lambda s: (scores[s], s))
+    chosen = choose(card.value("choose"), scores, sorted(checkpoints))
     model.net.load_state_dict(checkpoints[chosen])
-    digest = model.save(folder / "model.pt")
-    result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": digest,
-              "validation_loss": scores[chosen], "inputs": {"trainset": card.trainset, "card": card.id},
+    result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": model.save(
+        folder / "model.pt"), "validation_loss": scores[chosen], "inputs": {"trainset": card.trainset,
+                                                                            "card": card.id},
               "steps": card.value("steps"), "version": __version__}
     write_json(folder / "result.json", result)
     return result
+
+
+def run(cfg, card_id, folder):
+    """Train under an approved card into an empty folder; -> the result record."""
+    card = cards.preflight(cfg, card_id)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise TrainingStopped(f"run: {folder} is not empty; a run never writes over another")
+    models.set_level1_determinism()
+    _, model = start(cfg, card, folder)
+    curve, checkpoints = loop(cfg, card, model, folder)
+    return save(card, model, folder, curve, checkpoints)

@@ -198,6 +198,11 @@ def build(cfg, catalogue, name, params, now, reference=None):
     return TrainingSet(name, rows, validation, plan, pictures)
 
 
+def manifest_bytes(rows):
+    """A manifest as it is written: one sorted-key JSON row per line."""
+    return "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
+
+
 def machine_rows_out(rows, rule):
     """Machine-labelled rows a rule removes (the owner's rows are never removed by a filter); none until the labels
     link brings machine labels, and then counted here."""
@@ -218,7 +223,10 @@ def make_plan(name, params, now, catalogue, rows, validation, reasons, never, re
                             "owner_rows_kept": sum(1 for r in rows if r["doc"] in never)},
             "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
-            "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"}}
+            "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"},
+            "split": catalogue.record["split"],
+            "files": {"rows.jsonl": hashlib.sha256(manifest_bytes(rows)).hexdigest(),
+                      "validation.jsonl": hashlib.sha256(manifest_bytes(validation)).hexdigest()}}
     if "card" in params:
         plan["card"], plan["card_sha256"] = params["card"], params["card_sha256"]
     if reference:
@@ -235,8 +243,7 @@ def write_into(folder, ts):
     for rel, data in ts.pictures.items():
         (folder / rel).write_bytes(data)
     for manifest, rows in (("rows.jsonl", ts.rows), ("validation.jsonl", ts.validation)):
-        (folder / manifest).write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows),
-                                       encoding="utf-8")
+        (folder / manifest).write_bytes(manifest_bytes(rows))
     (folder / "plan.json").write_text(json.dumps(ts.plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for path in folder.rglob("*"):
         path.chmod(0o444 if path.is_file() else 0o555)
@@ -286,6 +293,9 @@ def check_folder(cfg, folder, catalogue):
             raise TrainSetError(f"canary {row['label']}: the text is not the owner's")
         if (folder / row["picture"]).read_bytes() != crop((pages_dir / row["page"]).read_bytes(), row["outline"]):
             raise TrainSetError(f"canary {row['label']}: the picture is not the crop of its cut")
+    for name, digest in plan["files"].items():           # last: any other change to a manifest since the build
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
+            raise TrainSetError(f"{name} differs from the plan")
     return plan
 
 

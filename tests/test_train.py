@@ -160,8 +160,7 @@ def test_same_model_same_eval(ready):
     model = models.load(ready["tmp"] / "run" / "model.pt")
     assert model.hash() == result["model_sha256"]
     rows = train.validation_rows(ready["cfg"], ready["card"])
-    assert train.evaluate(model, ready["cfg"], rows) == train.evaluate(models.load(ready["tmp"] / "run" / "model.pt"),
-                                                                       ready["cfg"], rows)
+    assert train.evaluate(model, rows) == train.evaluate(models.load(ready["tmp"] / "run" / "model.pt"), rows)
 
 
 # --- Guards ---------------------------------------------------------------------------------------------------------
@@ -242,8 +241,6 @@ def test_proof_names_differences(ready):
 
 # --- Review notes of link 8b (htr-e8) -------------------------------------------------------------------------------
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
-
 
 def _variant(ready, *edits):
     """A new version of the sample card (with its own training set name), built, shown and approved."""
@@ -263,7 +260,6 @@ def _variant(ready, *edits):
     return card
 
 
-@NOT_BUILT
 def test_validation_roles_come_from_the_build(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -275,7 +271,6 @@ def test_validation_roles_come_from_the_build(ready):
     assert receipt["split"]["docV"]["role"] == "validation"              # the build's split, from the plan
 
 
-@NOT_BUILT
 def test_choice_rule_is_the_cards(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -288,7 +283,6 @@ def test_choice_rule_is_the_cards(ready):
     assert (result["chosen"], result["chosen_by"]) == (20, "last")
 
 
-@NOT_BUILT
 def test_known_bad_unknown_choice_rule(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -299,7 +293,6 @@ def test_known_bad_unknown_choice_rule(ready):
     assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
 
 
-@NOT_BUILT
 def test_known_bad_checkpoint_without_validation(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -310,7 +303,6 @@ def test_known_bad_checkpoint_without_validation(ready):
     assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
 
 
-@NOT_BUILT
 def test_band_on_the_card_stops_the_run(ready):
     """training: Early band and stop-both"""
     from ghtr import train
@@ -325,7 +317,6 @@ def test_band_on_the_card_stops_the_run(ready):
     assert not (ready["tmp"] / "run" / "model.pt").exists()
 
 
-@NOT_BUILT
 def test_receipt_names_its_files_and_augmentation(ready, sample_setup):
     """training: Start receipt"""
     import hashlib
@@ -344,7 +335,6 @@ def test_receipt_names_its_files_and_augmentation(ready, sample_setup):
         _run(ready)
 
 
-@NOT_BUILT
 def test_determinism_is_an_explicit_level_one_setting(ready):
     """training: Every model provides one interface"""
     import torch

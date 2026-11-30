@@ -46,6 +46,10 @@ class Card:
                 return self.fields[part][name]
         raise CardError(f"{self.id}: value {name!r} is not on the card")
 
+    def optional(self, name):
+        """A value the card may leave out (for example a band); None when it does."""
+        return self.fields["recipe"].get(name, self.fields["data"].get(name))
+
     def source(self, name):
         self.value(name)
         return self.fields["sources"][name]

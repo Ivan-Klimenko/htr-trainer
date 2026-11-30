@@ -153,11 +153,20 @@ def start_identity(name, seed):
     return hashlib.sha256(f"{name}:random init:seed={seed}".encode("utf-8")).hexdigest()
 
 
+LEVEL1_DETERMINISM = "level 1: deterministic algorithms, one CPU thread"
+
+
+def set_level1_determinism():
+    """The tiny model on one CPU thread gives the same numbers for the same seed (spec training); an explicit call of
+    the level-1 run, never a side effect of fetching a model."""
+    torch.use_deterministic_algorithms(True)
+    torch.set_num_threads(1)
+    return LEVEL1_DETERMINISM
+
+
 def get(name, charset, seed):
     if name != TINY:
         raise ModelError(f"model {name!r} is not available at this level")
-    torch.use_deterministic_algorithms(True)
-    torch.set_num_threads(1)
     return TinySample(charset, seed)
 
 

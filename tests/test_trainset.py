@@ -417,3 +417,15 @@ def test_no_training_row_from_a_validation_document(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     _split_row(sample_setup, "docB", "validation")
     assert not any(r["doc"] == "docB" for r in _built(sample_setup, ledger_home).rows)     # covered by roles
+
+
+def test_known_bad_manifest_changed_since_the_build(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    rows = _folder(sample_setup) / "rows.jsonl"
+    rows.chmod(0o644)
+    rows.write_text(rows.read_text(encoding="utf-8") + "\n", encoding="utf-8")       # the rows read the same
+    with pytest.raises(trainset.TrainSetError, match=r"rows\.jsonl differs from the plan"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
