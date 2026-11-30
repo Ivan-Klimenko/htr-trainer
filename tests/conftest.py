@@ -6,6 +6,7 @@ naming that data root, an output root and a model root, all under the test's tem
 """
 import hashlib
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -54,12 +55,21 @@ def sample_setup(tmp_path):
     return {"config": config, "roots": roots, **roots}
 
 
-def cut_id(box):
-    """A cut's identity: "k" + 12 hex digits of the sha256 of its four corners in whole pixels (compact JSON). The spec's
-    formula, written here independently of the package."""
-    x0, y0, x1, y1 = (int(round(v)) for v in box)
-    corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-    return "k" + hashlib.sha256(json.dumps(corners, separators=(",", ":")).encode()).hexdigest()[:12]
+def cut_id(outline):
+    """A cut's identity, the spec's formula written here independently of the package: the four corners (a box
+    [x0, y0, x1, y1] is the special case [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), each rounded to the nearest whole
+    pixel (halves up), put in clockwise order on the picture (y grows downwards) starting from the corner with the
+    smallest x + y (then the smallest y); "k" + 12 hex digits of the sha256 of that list as compact JSON."""
+    if len(outline) == 4 and all(isinstance(v, (int, float)) for v in outline):
+        x0, y0, x1, y1 = outline
+        outline = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    pts = [[math.floor(x + 0.5), math.floor(y + 0.5)] for x, y in outline]
+    area = sum(pts[i][0] * pts[(i + 1) % 4][1] - pts[(i + 1) % 4][0] * pts[i][1] for i in range(4))
+    if area < 0:
+        pts = pts[::-1]
+    start = min(range(4), key=lambda i: (pts[i][0] + pts[i][1], pts[i][1]))
+    pts = pts[start:] + pts[:start]
+    return "k" + hashlib.sha256(json.dumps(pts, separators=(",", ":")).encode()).hexdigest()[:12]
 
 
 def layout_box(line):

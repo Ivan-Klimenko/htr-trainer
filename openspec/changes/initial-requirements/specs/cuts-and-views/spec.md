@@ -60,7 +60,7 @@ A cut SHALL be named by a fingerprint of its outline, computed alike by the cata
 
 - **Source:** research session review 2026-11-30 (numbered cuts would renumber when a late save arrives); added after approval.
 - **Mark:** **FIXED** (old: cut versions by counting).
-- **Test:** `test_late_earlier_cut_fix_renames_nothing`, `test_identical_outlines_are_one_cut`.
+- **Test:** `test_late_earlier_cut_fix_renames_nothing`, `test_same_corners_in_another_order_are_one_cut`.
 
 #### Scenario: Known-bad: an earlier cut fix arrives late from a write log
 - **WHEN** the catalogue is built again
@@ -68,7 +68,7 @@ A cut SHALL be named by a fingerprint of its outline, computed alike by the cata
 
 #### Scenario: The fingerprint
 - **WHEN** a cut is named
-- **THEN** its name is "k" + 12 hex digits of the sha256 of its four corners in whole pixels, as compact JSON
+- **THEN** its name is "k" + 12 hex digits of the sha256 of its four corners, rounded to whole pixels and ordered clockwise from the corner with the smallest x + y, as compact JSON; a box is the special case, and a slanted outline is never its bounding box
 
 #### Scenario: Two identical outlines
 - **WHEN** the owner fixes a cut back to an outline the line had

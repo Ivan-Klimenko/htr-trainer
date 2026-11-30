@@ -3,7 +3,9 @@ name = "ghtr"
 version = "0.0.0"
 description = "Georgian handwriting recognition: desk records, catalogue, tests, training sets, cards, training, reading, scoring"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pillow>=11",
+]
 
 [project.scripts]
 ghtr = "ghtr.cli:main"
