@@ -42,7 +42,8 @@ def ready(sample_setup, tmp_path):
     trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
     cards.make_sheet(cfg, card, tests_home)
     cards.approve(cfg, "C0001", words="made-up words: run the sample card", via="the test")
-    return {"cfg": cfg, "card": card, "tmp": tmp_path}
+    return {"cfg": cfg, "card": card, "tmp": tmp_path, "catalogue": cat, "tests_home": tests_home,
+            "records": sample_setup["records_root"]}
 
 
 def _run(ready, name="run"):
@@ -236,3 +237,122 @@ def test_proof_names_differences(ready):
     receipt.chmod(0o644)
     receipt.write_text(json.dumps(data), encoding="utf-8")
     assert cards.proof(ready["cfg"], "C0001", ready["tmp"] / "run")["differences"] == ["steps: planned 20, ran 30"]
+
+
+
+# --- Review notes of link 8b (htr-e8) -------------------------------------------------------------------------------
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+
+def _variant(ready, *edits):
+    """A new version of the sample card (with its own training set name), built, shown and approved."""
+    from ghtr import cards, trainset
+
+    path = ready["records"] / "cards" / "C0001.toml"
+    text = path.read_text(encoding="utf-8").replace('trainset = "C0001-train"', 'trainset = "C0001-train-v2"')
+    for old, new in edits:
+        assert old in text, old
+        text = text.replace(old, new)
+    path.write_text(text, encoding="utf-8")
+    card = cards.load(ready["cfg"], "C0001")
+    trainset.write(ready["cfg"], trainset.build(ready["cfg"], ready["catalogue"], card.trainset,
+                                                card.trainset_params(), NOW))
+    cards.make_sheet(ready["cfg"], card, ready["tests_home"])
+    cards.approve(ready["cfg"], "C0001", words="made-up words: run the variant", via="the test")
+    return card
+
+
+@NOT_BUILT
+def test_validation_roles_come_from_the_build(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    split = ready["records"] / "split.toml"
+    split.write_text(split.read_text(encoding="utf-8").replace('role = "validation"', 'role = "training"'),
+                     encoding="utf-8")                                   # edited after the training set was built
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["split"]["docV"]["role"] == "validation"              # the build's split, from the plan
+
+
+@NOT_BUILT
+def test_choice_rule_is_the_cards(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    scores = {5: 3.0, 10: 1.0, 15: 2.5, 20: 2.0}
+    assert train.choose("lowest validation loss", scores, [10, 20]) == 10
+    assert train.choose("last", scores, [10, 20]) == 20
+    _variant(ready, ('choose = "lowest validation loss"', 'choose = "last"'))
+    result = _run(ready)
+    assert (result["chosen"], result["chosen_by"]) == (20, "last")
+
+
+@NOT_BUILT
+def test_known_bad_unknown_choice_rule(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    _variant(ready, ('choose = "lowest validation loss"', 'choose = "best-ish"'))
+    with pytest.raises(train.TrainingStopped, match=r"^card: choose 'best-ish' is not a known rule"):
+        _run(ready)
+    assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
+
+
+@NOT_BUILT
+def test_known_bad_checkpoint_without_validation(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    _variant(ready, ("checkpoints = [10, 20]", "checkpoints = [12, 20]"))
+    with pytest.raises(train.TrainingStopped, match=r"^card: checkpoint 12 has no validation at that step"):
+        _run(ready)
+    assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
+
+
+@NOT_BUILT
+def test_band_on_the_card_stops_the_run(ready):
+    """training: Early band and stop-both"""
+    from ghtr import train
+
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["band"] == "none - first seed of this family"
+    _variant(ready, ("augmentation = \"none\"\n", "augmentation = \"none\"\nband = { 5 = [0.0, 0.1] }\n"),
+             ('augmentation = "the sample card', 'band = "a band no run can meet (planted)"\naugmentation = "the sample card'))
+    with pytest.raises(train.TrainingStopped, match=r"^band: validation loss [0-9.]+ at step 5 is outside the band "
+                                                    r"0\.00–0\.10"):
+        _run(ready)
+    assert not (ready["tmp"] / "run" / "model.pt").exists()
+
+
+@NOT_BUILT
+def test_receipt_names_its_files_and_augmentation(ready, sample_setup):
+    """training: Start receipt"""
+    import hashlib
+
+    from ghtr import train
+
+    folder = sample_setup["output_root"] / "trainsets" / "C0001-train"
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["files"] == {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                                for name in ("plan.json", "rows.jsonl", "validation.jsonl")}
+    assert receipt["recipe"]["augmentation"] == "none"
+    rows = folder / "rows.jsonl"
+    rows.chmod(0o644)
+    rows.write_text(rows.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(train.TrainingStopped, match=r"^files: rows\.jsonl differs from the plan"):
+        _run(ready)
+
+
+@NOT_BUILT
+def test_determinism_is_an_explicit_level_one_setting(ready):
+    """training: Every model provides one interface"""
+    import torch
+
+    from ghtr import models, train
+
+    torch.use_deterministic_algorithms(False)
+    models.get("tiny-sample", charset="აბ", seed=1)
+    assert torch.are_deterministic_algorithms_enabled() is False         # fetching a model changes nothing global
+    assert train.receipt(ready["cfg"], ready["card"])["determinism"] == (
+        "level 1: deterministic algorithms, one CPU thread")
