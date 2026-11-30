@@ -55,15 +55,18 @@ def findings(root):
 
 
 def test_repository_has_no_link_to_the_old_project():
+    """release: No link to the old project"""
     assert findings(ROOT) == []
 
 
 def test_known_bad_planted_old_path_is_found(tmp_path):
+    """release: No link to the old project"""
     (tmp_path / "config.toml").write_text(f'data_root = "/Users/x/Work/pet/{OLD}/data"\n')
     assert any("old project folder" in f for f in findings(tmp_path))
 
 
 def test_known_bad_planted_import_and_script_call_are_found(tmp_path):
+    """release: No link to the old project"""
     (tmp_path / "a.py").write_text("from " + "cv" + "kit.htr import score\n")
     (tmp_path / "job.sh").write_text("python " + "scr" + "ipts/" + "524" + "_gate.py all\n")
     got = findings(tmp_path)
@@ -73,6 +76,7 @@ def test_known_bad_planted_import_and_script_call_are_found(tmp_path):
 
 
 def test_the_archive_name_is_allowed_only_in_goal_and_decisions(tmp_path):
+    """release: No link to the old project"""
     (tmp_path / "GOAL.md").write_text(f"the old folder becomes ~/Work/pet/{ARCHIVE}\n")
     (tmp_path / "notes.md").write_text(f"see ~/Work/pet/{ARCHIVE}/docs\n")
     got = findings(tmp_path)

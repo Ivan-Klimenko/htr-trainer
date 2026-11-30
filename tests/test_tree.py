@@ -58,23 +58,28 @@ def copied_files(root, known):
 
 
 def test_hash_list_is_present_and_complete():
+    """release: Nothing is taken from the old project"""
     assert len(old_md5s()) == 12095
 
 
 def test_no_scripts_folder():
+    """release: Nothing is taken from the old project"""
     assert scripts_dirs(ROOT) == []
 
 
 def test_no_file_taken_from_the_old_project():
+    """release: Nothing is taken from the old project"""
     assert copied_files(ROOT, old_md5s()) == []
 
 
 def test_known_bad_planted_scripts_folder_is_found(tmp_path):
+    """release: Nothing is taken from the old project"""
     (tmp_path / "src" / "scripts").mkdir(parents=True)
     assert scripts_dirs(tmp_path) == ["src/scripts"]
 
 
 def test_known_bad_planted_copied_file_is_found(tmp_path):
+    """release: Nothing is taken from the old project"""
     body = b"a file of the old project, at least sixty-four bytes long, copied in unchanged\n"
     (tmp_path / "copied.py").write_bytes(body)
     (tmp_path / "own.py").write_bytes(body + b"# changed by one line\n")
@@ -82,6 +87,7 @@ def test_known_bad_planted_copied_file_is_found(tmp_path):
 
 
 def test_known_bad_listed_source_with_other_bytes_is_found(tmp_path):
+    """release: Nothing is taken from the old project"""
     body = b"a published file, at least sixty-four bytes long, that the old project also happened to hold\n"
     (tmp_path / "font.ttf").write_bytes(body)
     (tmp_path / "other.ttf").write_bytes(body)
@@ -97,5 +103,6 @@ def test_known_bad_listed_source_with_other_bytes_is_found(tmp_path):
 
 
 def test_every_listed_source_is_present_with_its_hash():
+    """release: Nothing is taken from the old project"""
     for rel, sha in listed_sources(ROOT).items():
         assert hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() == sha, rel

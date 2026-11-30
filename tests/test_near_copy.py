@@ -54,14 +54,17 @@ def near_copies(root, old, blind_old=None):
 
 
 def test_window_set_is_present():
+    """release: Nothing is taken from the old project"""
     assert len(CW.load_set(SET)) == 32068
 
 
 def test_blind_window_set_is_present():
+    """release: Nothing is taken from the old project"""
     assert len(CW.load_set(BLIND_SET)) == 27303
 
 
 def test_no_file_is_a_near_copy_of_old_code():
+    """release: Nothing is taken from the old project"""
     assert near_copies(ROOT, CW.load_set(SET), CW.load_set(BLIND_SET)) == []
 
 
@@ -103,18 +106,21 @@ def choose_label(candidates):
 
 
 def test_known_bad_old_function_pasted_with_part_of_its_names_changed(tmp_path):
+    """release: Nothing is taken from the old project"""
     old = set(CW.window_hashes(OLD_FN, ".py"))
     (tmp_path / "labels.py").write_text("import json\n\n" + PARTLY_RENAMED)
     assert len(near_copies(tmp_path, old)) == 1
 
 
 def test_known_good_the_same_job_written_fresh(tmp_path):
+    """release: Nothing is taken from the old project"""
     old = set(CW.window_hashes(OLD_FN, ".py"))
     (tmp_path / "labels.py").write_text(FRESH)
     assert near_copies(tmp_path, old) == []
 
 
 def test_comments_and_blank_lines_do_not_hide_a_paste(tmp_path):
+    """release: Nothing is taken from the old project"""
     old = set(CW.window_hashes(OLD_FN, ".py"))
     disguised = "\n".join(l + ("   # reworded" if l.strip() else "\n") for l in OLD_FN.splitlines())
     (tmp_path / "x.py").write_text(disguised)
@@ -122,7 +128,9 @@ def test_comments_and_blank_lines_do_not_hide_a_paste(tmp_path):
 
 
 def test_known_bad_truncated_paste_that_does_not_parse(tmp_path):
-    """found 11-30: a port cut mid-statement did not parse; a parsing normaliser treated it differently from the old set"""
+    """release: Nothing is taken from the old project
+
+    found 11-30: a port cut mid-statement did not parse; a parsing normaliser treated it differently from the old set"""
     old = set(CW.window_hashes(OLD_FN, ".py"))
     broken = PARTLY_RENAMED[: PARTLY_RENAMED.index("order = sorted")] + "order = sorted(out, key=lambda k: (k[0],"
     (tmp_path / "x.py").write_text(broken)
@@ -146,18 +154,21 @@ def _rename_all(text):
 
 
 def test_known_bad_every_identifier_renamed(tmp_path):         # research session's plant 1
+    """release: Nothing is taken from the old project"""
     old = set(CW.blind_window_hashes(OLD_FN, ".py"))
     (tmp_path / "x.py").write_text(_rename_all(OLD_FN))
     assert any("name-blind" in f for f in near_copies(tmp_path, set(), old))
 
 
 def test_known_bad_two_names_replaced_throughout(tmp_path):     # research session's plant 2
+    """release: Nothing is taken from the old project"""
     old = set(CW.blind_window_hashes(OLD_FN, ".py"))
     (tmp_path / "x.py").write_text(re.sub(r"\bout\b", "res", re.sub(r"\bkey\b", "k2", OLD_FN)))
     assert any("name-blind" in f for f in near_copies(tmp_path, set(), old))
 
 
 def test_known_good_fresh_code_is_not_flagged_name_blind(tmp_path):
+    """release: Nothing is taken from the old project"""
     old = set(CW.blind_window_hashes(OLD_FN, ".py"))
     (tmp_path / "x.py").write_text(FRESH)
     assert near_copies(tmp_path, set(), old) == []

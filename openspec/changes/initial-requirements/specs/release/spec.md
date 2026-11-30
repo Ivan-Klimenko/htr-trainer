@@ -44,3 +44,36 @@ A guard SHALL fail a commit or a push on a tracked picture, font, model or archi
 - **WHEN** the guard runs before a commit or a push
 - **THEN** it fails and names the line; real data, exports, score tables with real lines and the difference list stay in the records and output roots, outside the repository
 
+### Requirement: Nothing is taken from the old project
+The repository SHALL hold no scripts folder, no file whose bytes match a file of the old project (unless listed in SOURCES.md with its official source), and no near-copy of the old project's code, exact or with its names changed.
+
+- **Source:** GOAL.md points 1 and 2 (owner 2026-11-30, the clean room); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_no_file_taken_from_the_old_project`, `test_no_file_is_a_near_copy_of_old_code`.
+
+#### Scenario: Known-bad: an old function pasted with its names changed
+- **WHEN** the near-copy check runs
+- **THEN** it fails and names the windows
+
+### Requirement: No link to the old project
+Nothing in the repository SHALL import, call or read a file of the old project; its name SHALL appear only in GOAL.md and DECISIONS.md.
+
+- **Source:** GOAL.md point 2 (owner 2026-11-30); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_repository_has_no_link_to_the_old_project`.
+
+#### Scenario: Known-bad: a planted old path
+- **WHEN** the scan runs
+- **THEN** it fails and names the file
+
+### Requirement: Every requirement has a passing test
+Every test SHALL name one requirement in the first line of its docstring, every requirement SHALL have at least one test (a later step's requirement listed with its step until its test arrives), and no test SHALL write outside its own temporary folder.
+
+- **Source:** task 2.3 of the approved change; GOAL.md point 6; research session review 2026-11-30 (stray writes); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_every_requirement_has_a_test`, `test_every_test_names_a_requirement`.
+
+#### Scenario: Known-bad: a test that leaves a file in the repository
+- **WHEN** the session ends
+- **THEN** the run fails and names the path
+

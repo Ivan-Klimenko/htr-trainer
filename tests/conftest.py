@@ -112,3 +112,28 @@ def add_saves(data_root, home, collection, saves, name):
     path.write_text(json.dumps({"exported_at": saves[-1][1], "collections": {collection: [
         {"key": key, "at": at, "fields": fields} for key, at, fields in saves]}}, ensure_ascii=False), encoding="utf-8")
     ledger.sync(home, path)
+
+
+# --- No test writes outside its own temporary folder (tests/stray.py) -------------------------------------------------
+
+def _controller(config):
+    return not hasattr(config, "workerinput")         # pytest-xdist workers report to one controller
+
+
+def pytest_sessionstart(session):
+    if _controller(session.config):
+        import stray
+
+        session.config._tree_before = stray.tree_state(stray.repository_root())
+
+
+def pytest_sessionfinish(session, exitstatus):
+    before = getattr(session.config, "_tree_before", None)
+    if before is None or not _controller(session.config):
+        return
+    import stray
+
+    found = stray.stray(before, stray.tree_state(stray.repository_root()))
+    if found:
+        print("\nstray writes into the repository during the tests: " + ", ".join(found))
+        session.exitstatus = 1

@@ -226,7 +226,7 @@ def _apply_cutter(sample_setup, doc, cutter="sample-cutter/2"):
 
 
 def test_new_cutter_moves_nothing_without_a_decision(sample_setup, home):
-    """catalogue: One record per physical line"""
+    """cuts-and-views: A new cutter version is applied only by a decision"""
     from ghtr import catalogue
 
     first = _catalogue(sample_setup, home)
