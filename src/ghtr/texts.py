@@ -1,5 +1,8 @@
 """Texts and states (spec catalogue): saves attached to their lines, cuts from the owner's fixes, each owner text with
-the cut it belongs to (and the two-minute own-cut-fix carry), conflicts, the flag vocabulary and test-line states."""
+the cut it belongs to (and the two-minute own-cut-fix carry), conflicts, the flag vocabulary and test-line states.
+A cut is named by its outline (cuts.cut_id); the layout gives the first cut, each owner cut fix may add one, and the
+current cut is the latest fix by (utc, n). An owner text belongs to the cut it was typed on, and also to a cut the owner
+made within two minutes after saving it (Q4)."""
 import tomllib
 from datetime import datetime, timezone
 from importlib.resources import files

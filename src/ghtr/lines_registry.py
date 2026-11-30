@@ -1,6 +1,8 @@
 """Line identities across cuts (spec catalogue, cuts-and-views): the line registry (a records file), matching a re-cut
 page's boxes to registered lines by place, cutter versions applied only by decision, and what a line's current cut gives
-(old-cutter mark, turned angle, pictures)."""
+(old-cutter mark, turned angle, pictures).
+A line's id is its place, "<page hash>:<the fingerprint of its first outline>"; the layout's line name is a label, and a
+re-cut keeps the id by overlap."""
 import json
 import tomllib
 

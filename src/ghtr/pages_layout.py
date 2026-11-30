@@ -1,5 +1,5 @@
 """Pages and their layouts (spec catalogue, cuts-and-views): a page is the sha256 of its picture, under every name it
-is stored as; a layout gives its lines' outlines, the cutter version that made them and, optionally, their bands."""
+is stored as; a layout gives its lines' outlines, the cutter version that made them and, optionally, their bands. A page stored under two names is one page."""
 import hashlib
 import json
 
