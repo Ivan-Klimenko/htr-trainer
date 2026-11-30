@@ -18,6 +18,7 @@ import pytest
 from conftest import stamp_for, sync_exports
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def _cfg(sample_setup):
@@ -114,6 +115,7 @@ def test_environment_in_receipt(ready, monkeypatch):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
 
 
+@NOT_BUILT
 def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     """training: Saved model and evaluation"""
     result = _run(ready)
@@ -121,7 +123,7 @@ def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     val = {c["step"]: c["validation_loss"] for c in curve if "validation_loss" in c}
     assert sorted(val) == [5, 10, 15, 20]
     assert result["chosen"] == min((10, 20), key=lambda s: (val[s], s))
-    assert result["chosen_by"] == "lowest validation loss"
+    assert result["chosen_by"] == "lowest validation loss on real validation rows"
     assert "test" not in json.dumps(result["inputs"])                    # no test version among the inputs
 
 
@@ -271,26 +273,50 @@ def test_validation_roles_come_from_the_build(ready):
     assert receipt["split"]["docV"]["role"] == "validation"              # the build's split, from the plan
 
 
+@NOT_BUILT
 def test_choice_rule_is_the_cards(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
 
     scores = {5: 3.0, 10: 1.0, 15: 2.5, 20: 2.0}
-    assert train.choose("lowest validation loss", scores, [10, 20]) == 10
+    assert train.choose("lowest validation loss on real validation rows", scores, [10, 20]) == 10
     assert train.choose("last", scores, [10, 20]) == 20
-    _variant(ready, ('choose = "lowest validation loss"', 'choose = "last"'))
+    _variant(ready, ('choose = "lowest validation loss on real validation rows"', 'choose = "last"'))
     result = _run(ready)
     assert (result["chosen"], result["chosen_by"]) == (20, "last")
 
 
+@NOT_BUILT
 def test_known_bad_unknown_choice_rule(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
 
-    _variant(ready, ('choose = "lowest validation loss"', 'choose = "best-ish"'))
+    _variant(ready, ('choose = "lowest validation loss on real validation rows"', 'choose = "best-ish"'))
     with pytest.raises(train.TrainingStopped, match=r"^card: choose 'best-ish' is not a known rule"):
         _run(ready)
     assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
+
+
+@NOT_BUILT
+def test_choice_names_the_rows_it_chooses_on(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    assert set(train.CHOICES) == {"lowest validation loss on real validation rows", "last"}
+    receipt = train.receipt(ready["cfg"], ready["card"])
+    assert receipt["validation"] == {"read": ["real"], "chooses": "real"}
+
+
+@NOT_BUILT
+def test_known_bad_choice_on_synthetic_validation(ready):
+    """training: Saved model and evaluation"""
+    from ghtr import train
+
+    _variant(ready, ('choose = "lowest validation loss on real validation rows"', 'choose = "lowest validation loss on synthetic validation rows"'))
+    with pytest.raises(train.TrainingStopped, match=r"^card: choose 'lowest validation loss on synthetic validation "
+                                                    r"rows': the checkpoint is chosen on real validation rows only; "
+                                                    r"synthetic validation is a logged curve"):
+        _run(ready)
 
 
 def test_known_bad_checkpoint_without_validation(ready):

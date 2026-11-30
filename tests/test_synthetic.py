@@ -18,6 +18,7 @@ import pytest
 from conftest import SAMPLE_INPUTS, stamp_for, sync_exports, write_config
 
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 SANS = ("package:NotoSansGeorgian[wdth,wght].ttf", "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9")
 SERIF = ("package:NotoSerifGeorgian[wdth,wght].ttf", "a13a90c44a612ab80f79032d3edbbc7f6757f0c6b1613dba1a92f38077cccc57")
@@ -298,3 +299,30 @@ def test_known_bad_sheet_without_synthetic_rows(synth_card, monkeypatch):
     monkeypatch.setattr(cards, "synthetic_entries", lambda *a, **k: [])   # a sheet that leaves them out
     with pytest.raises(cards.CardError, match=r"C0002: the card trains on synthetic lines, but its sheet shows none"):
         cards.make_sheet(cfg, card, synth_card["tests_home"])
+
+
+# --- The synthetic validation curve: logged when the card asks, never part of the choice -----------------------------
+
+@NOT_BUILT
+def test_synthetic_validation_curve_when_asked(synth_card):
+    """training: Saved model and evaluation"""
+    __import__("torch")
+    from ghtr import cards, train
+
+    path = synth_card["records_root"] / "cards" / "C0002.toml"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace('augmentation = "none"\n', 'augmentation = "none"\ncurves = ["synthetic validation"]\n')
+    text = text.replace("[sources]\n", '[sources]\ncurves = "research session review 2026-11-30: a logged curve"\n')
+    path.write_text(text, encoding="utf-8")
+    cfg, card = _card_set(synth_card)
+    cards.make_sheet(cfg, card, synth_card["tests_home"])
+    cards.approve(cfg, "C0002", words="made-up words for the sample: yes, run it", via="the test")
+    folder = synth_card["output_root"] / "run_c0002"
+    result = train.run(cfg, "C0002", folder)
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["validation"] == {"read": ["real", "synthetic"], "chooses": "real"}
+    curve = [json.loads(x) for x in (folder / "curve.jsonl").read_text(encoding="utf-8").splitlines()]
+    real = {c["step"]: c["validation_loss"] for c in curve if "validation_loss" in c}
+    synthetic = {c["step"]: c["synthetic_validation_loss"] for c in curve if "synthetic_validation_loss" in c}
+    assert sorted(real) == sorted(synthetic) == [5, 10, 15, 20]
+    assert result["chosen"] == min((10, 20), key=lambda s: (real[s], s))   # chosen on the real rows
