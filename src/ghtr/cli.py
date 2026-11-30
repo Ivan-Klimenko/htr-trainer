@@ -5,14 +5,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, reading, rehearse, testset, train, trainset
+from . import __version__, cards, catalogue, ledger, queue, reading, rehearse, scoring, testset, train, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
-            cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError)
+            cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError)
 
 
 def file_in(cfg, folder, name):
@@ -165,6 +165,19 @@ def cmd_read(args):
     return 0
 
 
+def cmd_score(args):
+    cfg = from_args(args.config)
+    reads = {}
+    for item in args.read:
+        model, _, name = item.partition("=")
+        if not name:
+            raise InputRefused(f"--read {item!r}: give it as MODEL=READ_NAME")
+        reads.setdefault(model, []).append(existing_run(cfg, "reads", name))
+    out = scoring.readout(cfg, reads, args.name, args.test)
+    print(out["text"], end="")
+    return 0
+
+
 def cmd_queue_add(args):
     cfg = from_args(args.config)
     name = queue.add(cfg, json.loads(Path(args.job).read_text(encoding="utf-8")))
@@ -255,6 +268,12 @@ def parser():
     rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rd.set_defaults(run=cmd_read)
+    sc = sub.add_parser("score", help="the one scorer: a read-out of reads on one test version")
+    sc.add_argument("--read", action="append", required=True, help="MODEL=READ_NAME, once per read (seeds: repeat)")
+    sc.add_argument("--name", required=True, help="the read-out's name under the output root's scores folder")
+    sc.add_argument("--test", help="the test version scored (default: the reads' own, which must agree)")
+    sc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    sc.set_defaults(run=cmd_score)
     qu = sub.add_parser("queue", help="the job queue").add_subparsers(dest="queue_command", required=True)
     for name, helptext, func, extra in (("add", "add a job file", cmd_queue_add, "job"),
                                         ("work", "run pending jobs on one GPU (or cpu)", cmd_queue_work, None),

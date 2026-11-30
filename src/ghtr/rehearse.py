@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, routing, testset, trainset
+from . import __version__, cards, catalogue, ledger, queue, routing, scoring, testset, trainset
 from .config import Config, write
 from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
 from .split import SplitError
@@ -183,9 +183,22 @@ def check_reading(ctx):
     ctx.made["reads"] = reads
 
 
+def check_scoring(ctx):
+    """Score the rehearsal's read: the check line reproduces the known numbers and the official score comes first."""
+    from . import reading
+
+    try:
+        out = scoring.readout(ctx.sandbox, {"rehearsal": [ctx.made["reads"]]}, "rehearsal")
+    except (scoring.ScoreError, testset.TestSetError, reading.ReadError) as e:
+        raise LinkFailed(str(e)) from None
+    lines = out["text"].splitlines()
+    if not lines[0].startswith("check: ") or not any(x.startswith("official: rehearsal Georgian ") for x in lines):
+        raise LinkFailed("the read-out does not start with its check line and the official score")
+
+
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
                "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
-               "training": check_training, "reading": check_reading}
+               "training": check_training, "reading": check_reading, "scoring": check_scoring}
 
 
 def run_links(ctx):

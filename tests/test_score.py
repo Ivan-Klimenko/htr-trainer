@@ -18,8 +18,6 @@ import json
 
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
-
 
 def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
     return {"id": line, "label": line, "doc": doc, "set": set_name, "text": text, "read": read}
@@ -55,7 +53,6 @@ TABLE = [
 ]
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("reference, reading, georgian, latin, why", TABLE, ids=[r[4] for r in TABLE])
 def test_scoring_table(reference, reading, georgian, latin, why):
     """scoring: One scorer, the Georgian view"""
@@ -65,7 +62,6 @@ def test_scoring_table(reference, reading, georgian, latin, why):
     assert (got["Georgian"], got["Latin"]) == (georgian, latin), why
 
 
-@NOT_BUILT
 def test_fold_rule():
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring
@@ -73,7 +69,6 @@ def test_fold_rule():
     assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ვ ი ე ო ხ"
 
 
-@NOT_BUILT
 def test_known_numbers_are_the_table(sample_setup):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -83,7 +78,6 @@ def test_known_numbers_are_the_table(sample_setup):
 
 # --- The number itself ----------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_score_is_pooled_characters():
     """scoring: The number itself
 
@@ -97,7 +91,6 @@ def test_score_is_pooled_characters():
     assert scoring.score(rows)["headline"]["Georgian"] == pytest.approx(99.0)
 
 
-@NOT_BUILT
 def test_empty_and_missing_readings():
     """scoring: The number itself
 
@@ -115,7 +108,6 @@ def test_empty_and_missing_readings():
 
 # --- The headline is the version's sets -----------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_headline_by_tag():
     """scoring: The tag decides what is in the headline"""
     from ghtr import scoring
@@ -143,7 +135,6 @@ def _paired(diffs_by_doc, chars=20):
     return a, b
 
 
-@NOT_BUILT
 def test_interval_resamples_documents_and_seeds():
     """scoring: Judge by the wider interval only"""
     from ghtr import scoring
@@ -160,7 +151,6 @@ def test_interval_resamples_documents_and_seeds():
     assert two["units"] == "documents and seeds"
 
 
-@NOT_BUILT
 def test_better_only_when_the_interval_excludes_zero():
     """scoring: Judge by the wider interval only"""
     from ghtr import scoring
@@ -170,7 +160,6 @@ def test_better_only_when_the_interval_excludes_zero():
     assert result["low"] > 0 and result["verdict"] == "better"
 
 
-@NOT_BUILT
 def test_bootstrap_settings_printed():
     """scoring: The bootstrap's settings are printed"""
     from ghtr import scoring
@@ -182,7 +171,6 @@ def test_bootstrap_settings_printed():
 
 # --- Breakdown ------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_verdict_breakdown():
     """scoring: Per-line breakdown with every verdict"""
     from ghtr import scoring
@@ -225,7 +213,6 @@ def two_reads(sample_setup, tmp_path):
     return {"cfg": cfg, "reads": reads, "tests_home": tests_home}
 
 
-@NOT_BUILT
 def test_readout_header(two_reads):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -239,7 +226,6 @@ def test_readout_header(two_reads):
     assert "4,000 draws, seed 0" in out["text"]
 
 
-@NOT_BUILT
 def test_known_bad_check_line_differs(two_reads, monkeypatch):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -252,7 +238,6 @@ def test_known_bad_check_line_differs(two_reads, monkeypatch):
     assert not (two_reads["cfg"].output_root / "scores" / "s1").exists()
 
 
-@NOT_BUILT
 def test_known_bad_reads_refused(two_reads):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
@@ -269,7 +254,6 @@ def test_known_bad_reads_refused(two_reads):
         scoring.readout(two_reads["cfg"], {"A": [r1]}, "s1")
 
 
-@NOT_BUILT
 def test_different_views_are_said(two_reads):
     """scoring: The official score comes first; the best is announced at once"""
     from ghtr import scoring
@@ -282,7 +266,6 @@ def test_different_views_are_said(two_reads):
     assert "views differ: A crop/1, B v2/1" in out["text"]
 
 
-@NOT_BUILT
 def test_report_order(two_reads):
     """scoring: The official score comes first; the best is announced at once"""
     from ghtr import scoring
@@ -292,7 +275,6 @@ def test_report_order(two_reads):
     assert first_score.startswith("official: A Georgian ") and "test_v1" in first_score
 
 
-@NOT_BUILT
 def test_best_model_record(sample_setup):
     """scoring: The official score comes first; the best is announced at once"""
     from ghtr import scoring
@@ -311,7 +293,6 @@ def test_best_model_record(sample_setup):
 
 
 
-@NOT_BUILT
 def test_doubt_absorption_is_counted():
     """scoring: One scorer, the Georgian view
 
@@ -325,7 +306,6 @@ def test_doubt_absorption_is_counted():
     assert scoring.line_errors("ა ⁇ ბ ⁇ გ", "ა xy ბ z გ")["absorbed"] == (3, 2)
 
 
-@NOT_BUILT
 def test_readout_shows_fold_and_absorption(two_reads):
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring

@@ -1,0 +1,301 @@
+[
+ {
+  "reference": "გამარჯობა, მეგობარო!",
+  "reading": "გამარჯობა მეგობარო",
+  "georgian": [
+   0,
+   18
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "punctuation is not scored"
+ },
+ {
+  "reference": "1892 წელი",
+  "reading": "1893 წელი",
+  "georgian": [
+   1,
+   8
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "digits count; the space beside 1892 is not counted (c)"
+ },
+ {
+  "reference": "N 5 სახლი",
+  "reading": "№5 სახლი",
+  "georgian": [
+   0,
+   7
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "N before a number is №, no Latin error"
+ },
+ {
+  "reference": "No 7 წერილი",
+  "reading": "№ 7 წერილი",
+  "georgian": [
+   0,
+   8
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "No before a number is №"
+ },
+ {
+  "reference": "№ 5 სახლი",
+  "reading": "N 5 სახლი",
+  "georgian": [
+   0,
+   7
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "a Latin N read for № costs nothing"
+ },
+ {
+  "reference": "ჶერი",
+  "reading": "ფერი",
+  "georgian": [
+   0,
+   4
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "ჶ is ფ"
+ },
+ {
+  "reference": "ჷ",
+  "reading": "ე",
+  "georgian": [
+   1,
+   1
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "ჷ stays itself"
+ },
+ {
+  "reference": "ᲒᲐᲛᲐᲠᲯᲝᲑᲐ",
+  "reading": "გამარჯობა",
+  "georgian": [
+   0,
+   9
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "Mtavruli folds (Q17)"
+ },
+ {
+  "reference": "ჴელი",
+  "reading": "ხელი",
+  "georgian": [
+   0,
+   4
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "an old letter folds (Q17)"
+ },
+ {
+  "reference": "  ორი   სამი ",
+  "reading": "ორი სამი",
+  "georgian": [
+   0,
+   8
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "a: trimmed and collapsed"
+ },
+ {
+  "reference": "ორისამი",
+  "reading": "ორი სამი",
+  "georgian": [
+   1,
+   7
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "a does not apply: an extra break inside a word"
+ },
+ {
+  "reference": "ორი სამი",
+  "reading": "ორისამი",
+  "georgian": [
+   1,
+   8
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "b: a missing word break is one error"
+ },
+ {
+  "reference": "1892 წ",
+  "reading": "1892წ",
+  "georgian": [
+   0,
+   5
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "b does not apply beside a digit (c does)"
+ },
+ {
+  "reference": "20 ივლისი",
+  "reading": "20ივლისი",
+  "georgian": [
+   0,
+   8
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "c: a space beside a digit costs nothing"
+ },
+ {
+  "reference": "ა ბ",
+  "reading": "აბ",
+  "georgian": [
+   1,
+   3
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "c does not apply between letters"
+ },
+ {
+  "reference": "სახლი ⁇ კარი",
+  "reading": "სახლი კარი",
+  "georgian": [
+   0,
+   9
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "d: spaces beside ⁇ cost nothing"
+ },
+ {
+  "reference": "სახლი ⁇ კარი",
+  "reading": "სახლი xyz კარი",
+  "georgian": [
+   0,
+   9
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "⁇ matches any reading there, foreign letters too"
+ },
+ {
+  "reference": "სახლი კარი ⁇",
+  "reading": "სახლიკარი",
+  "georgian": [
+   1,
+   10
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "d does not apply to a space not beside ⁇"
+ },
+ {
+  "reference": "ქუჩა Golovin street",
+  "reading": "ქუჩა Golovinstreet",
+  "georgian": [
+   0,
+   5
+  ],
+  "latin": [
+   1,
+   14
+  ],
+  "why": "e: a space inside a foreign phrase is foreign"
+ },
+ {
+  "reference": "ქუჩა Golovin",
+  "reading": "ქუჩაGolovin",
+  "georgian": [
+   1,
+   5
+  ],
+  "latin": [
+   0,
+   7
+  ],
+  "why": "e does not apply between Georgian and Latin"
+ },
+ {
+  "reference": "ქუჩა Golovin",
+  "reading": "ქუჩა Golovan",
+  "georgian": [
+   0,
+   5
+  ],
+  "latin": [
+   1,
+   7
+  ],
+  "why": "a foreign word is scored in its own bucket"
+ },
+ {
+  "reference": "ა⁇ბ",
+  "reading": "აXYZბ",
+  "georgian": [
+   0,
+   2
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "⁇ in the reference costs nothing"
+ },
+ {
+  "reference": "აბგ",
+  "reading": "",
+  "georgian": [
+   3,
+   3
+  ],
+  "latin": [
+   0,
+   0
+  ],
+  "why": "an empty reading costs every character"
+ }
+]

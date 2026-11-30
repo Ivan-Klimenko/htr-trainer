@@ -37,28 +37,28 @@ def own_view(cfg, train_run):
 
 def read(cfg, train_run, test_version, folder):
     """Read a test version ("current" or a name) with a trained model into an empty folder; -> the read record."""
+    folder = Path(folder)
+    if folder.exists() and any(folder.iterdir()):
+        raise ReadError(f"{folder} is not empty; a read never writes over another")
     view = own_view(cfg, train_run)
     result, _ = trained_with(cfg, train_run)
+    model = models.load(Path(train_run) / "model.pt")
+    if model.hash() != result["model_sha256"]:
+        raise ReadError(f"{train_run}: the model's hash is not the one its run recorded")
     home = records_home(cfg, "tests")
     name = testset.current(home) if test_version == "current" else test_version
     rows, version = testset.read_version(home, name)
     if version.get("picture_kind") != view:
         raise ReadError(f"{name} has pictures of kind {version.get('picture_kind')}; the model trained on {view}")
-    model = models.load(Path(train_run) / "model.pt")
     pictures = [loader.open_picture(home / name, row) for row in rows]      # the trainer's own loading code
     readings = model.read(pictures) if rows else []
     inputs = [models.model_input(model.name, picture) for picture in pictures]
-    folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if any(folder.iterdir()):
-        raise ReadError(f"{folder} is not empty; a read never writes over another")
     heights = sorted({i["height"] for i in inputs})
     record = {"model_sha256": model.hash(), "model": model.name, "card": result["card"], "view": view,
               "picture_kind": version["picture_kind"], "read_height": models.SETTINGS[model.name]["height"],
               "model_input_height": heights[0] if len(heights) == 1 else heights, "test_version": name,
-              "version": __version__, "lines": len(rows)}
-    if record["model_sha256"] != result["model_sha256"]:
-        raise ReadError(f"{train_run}: the model's hash is not the one its run recorded")
+              "version": __version__, "lines": len(rows), "train_run": str(train_run)}
     (folder / "reads.jsonl").write_text("".join(
         json.dumps({"id": r["id"], "label": r["label"], "set": r["set"], "text": r["text"], "read": got,
                     "model_input_sha256": given["sha256"]}, ensure_ascii=False) + "\n"
