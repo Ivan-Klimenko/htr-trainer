@@ -69,3 +69,19 @@ The receipt SHALL record the pinned library versions, the base model's identity 
 #### Scenario: Known-bad: a library upgraded between the card and the run
 - **WHEN** the job starts
 - **THEN** it stops at "environment"
+
+### Requirement: Every model provides one interface
+Every model SHALL provide its processor with named settings, its loss with its rule for doubtful characters, save and load with a hash, and read; the card SHALL name the model, and the receipt, the sheet, the guards and the reads SHALL use only this interface.
+
+- **Source:** research session review 2026-11-30 (level 1 runs a tiny model, level 2 the real one); added after approval.
+- **Mark:** **FIXED** (old: model code spread over scripts).
+- **Test:** `test_model_interface`.
+
+#### Scenario: Doubt per model
+- **WHEN** a target has masked (⁇) characters
+- **THEN** the tiny CTC model drops them from its target and the real model masks them in the token loss; the card names which
+
+#### Scenario: Determinism is stated per level
+- **WHEN** runs are compared
+- **THEN** the tiny model on one CPU thread gives the same curve and parameter hash for the same seed; the real model on a GPU is judged by deterministic checks of its inputs and by the same saved model evaluated twice, never by curves
+

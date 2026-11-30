@@ -7,6 +7,10 @@ Every job that uses a GPU SHALL be submitted with `ghtr queue add` and run by th
 - **Mark:** **RIGHT** (written anew).
 - **Test:** `test_queue_runs_job_and_records_exit`.
 
+#### Scenario: A step names what it writes
+- **WHEN** a step exits 0 without writing the files its job file names for it
+- **THEN** the job fails at that step with the missing file named, and no later step runs (the R30 fault)
+
 #### Scenario: A job fails
 - **WHEN** its command exits non-zero
 - **THEN** it is moved to failed with its exit status, and the next job starts

@@ -44,6 +44,10 @@ The ledger and later registries SHALL live under the records root, which SHALL b
 - **Mark:** **FIXED** (old: records beside outputs).
 - **Test:** `test_records_root_outside_data_and_output_roots`, `test_every_record_goes_through_records_home`.
 
+#### Scenario: One way to write a record
+- **WHEN** anything is written under the records root
+- **THEN** it goes through one function of the roots module (a temporary name in the same folder, flush, fsync, rename), or its sibling that creates a file that must not exist yet (a lock); a test spies on every write and refuses any other
+
 #### Scenario: Known-bad: a records root inside the output root
 - **WHEN** the configuration is loaded
 - **THEN** it is refused and says so
