@@ -411,3 +411,15 @@ def test_known_bad_unknown_flag_value_is_a_conflict(sample_setup, home):
     _add_save(sample_setup, home, "flags", "read/docA/p1/l01", "2026-01-07T09:20:00Z", flag="blurry")
     cat = _build(sample_setup, home)
     assert ("unknown flag value 'blurry'", "docA/p1/l01") in {(c["kind"], c["line"]) for c in cat.conflicts}
+
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_owner_exclusion_wins_over_every_flag(sample_setup, home):
+    """catalogue: Every line has one role and every test line a state with a reason"""
+    from ghtr import catalogue
+
+    assert list(catalogue.load_flags())[0] == "exclude"
+    _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:20:00Z", flag="old style")
+    _add_save(sample_setup, home, "flags", "testread/docT/p1/l01", "2026-01-07T09:21:00Z", flag="exclude")
+    assert _line(_build(sample_setup, home), "docT", "p1", "l01")["state"] == "excluded"

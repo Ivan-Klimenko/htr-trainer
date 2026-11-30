@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 DOCT = "docT/p1/l01"
@@ -223,8 +224,8 @@ def test_newer_owner_text_makes_a_version_stale(sample_setup, ledger_home, tests
 
 # --- The teacher block outside the draw -----------------------------------------------------------------------------
 
-def _plant_teacher_document(sample_setup, ledger_home, n=12):
-    """docR: a teacher-test document of n lines with the teacher's texts."""
+def _plant_teacher_document(sample_setup, ledger_home, n=12, answered=None):
+    """docR: a teacher-test document of n lines with the teacher's texts on the first `answered` (default all)."""
     from ghtr.render import render
 
     data, records = sample_setup["data_root"], sample_setup["records_root"]
@@ -242,7 +243,8 @@ def _plant_teacher_document(sample_setup, ledger_home, n=12):
         f.write('\n[documents.docR]\nrole = "teacher test"\nsource = "decision:D0002"\n')
     add_saves(data, ledger_home, "answers", [
         (f"testread/docR/p1/l{i:02d}", f"2026-01-07T09:{i:02d}:30Z",
-         {"text": f"მასწავლებლის სტრიქონი {i}", "cut": cut_id(b)}) for i, b in enumerate(boxes, 1)], "teacher")
+         {"text": f"მასწავლებლის სტრიქონი {i}", "cut": cut_id(b)})
+        for i, b in enumerate(boxes[:answered or n], 1)], "teacher")
 
 
 def _make_draw(sample_setup, ledger_home):
@@ -303,6 +305,58 @@ def test_known_bad_draw_line_that_no_longer_exists(sample_setup, ledger_home, te
     v = _version(sample_setup, ledger_home, tests_home)
     assert v.record["teacher_draw_missing"] == [{"id": draw[0], "reason": "the line is no longer in the catalogue"}]
     assert len(_rows(v, "headline")) == 10                             # docT's line and 9 drawn, none replaced
+
+
+@NOT_BUILT
+def test_draw_is_made_among_lines_in_test(sample_setup, ledger_home, tests_home):
+    """test-sets: The fixed teacher draw is a records file"""
+    _plant_teacher_document(sample_setup, ledger_home, n=12, answered=8)
+    draw = _make_draw(sample_setup, ledger_home)
+    decision = json.loads((sample_setup["records_root"] / "decisions" / "D0003.json").read_text(encoding="utf-8"))
+    assert len(draw) == 8
+    assert decision["note"] == "only 8 teacher-test lines were in test when the draw was made; all 8 are drawn"
+    v = _version(sample_setup, ledger_home, tests_home)
+    assert len(_rows(v, "headline")) == 9
+
+
+# --- A crash between the version folder and the registry ------------------------------------------------------------
+
+@NOT_BUILT
+def test_unregistered_version_folder_is_listed_and_completed(sample_setup, ledger_home, tests_home, monkeypatch):
+    """test-sets: Frozen versions; the newest is current"""
+    from ghtr import testset
+
+    def die(*args, **kwargs):
+        raise OSError("planted: the registry write dies after the version folder is in place")
+
+    v = testset.build(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), NOW, tests_home)
+    monkeypatch.setattr(testset, "write_registry", die)
+    with pytest.raises(OSError, match="planted"):
+        testset.register(tests_home, v)
+    monkeypatch.undo()
+    assert testset.unregistered(tests_home) == ["test_v1"]
+    with pytest.raises(testset.TestSetError, match=r"test_v1 is a version folder not in the registry: "
+                                                    r"complete it with `ghtr testset complete test_v1`"):
+        testset.check_registry(tests_home)
+    testset.complete(tests_home, "test_v1")
+    assert [(e["name"], e["status"]) for e in testset.check_registry(tests_home)] == [("test_v1", "current")]
+
+
+@NOT_BUILT
+def test_known_bad_completing_a_changed_folder(sample_setup, ledger_home, tests_home, monkeypatch):
+    """test-sets: Frozen versions; the newest is current"""
+    from ghtr import testset
+
+    v = testset.build(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), NOW, tests_home)
+    monkeypatch.setattr(testset, "write_registry", lambda *a, **k: (_ for _ in ()).throw(OSError("planted")))
+    with pytest.raises(OSError):
+        testset.register(tests_home, v)
+    monkeypatch.undo()
+    lines = tests_home / "test_v1" / "lines.jsonl"
+    lines.chmod(0o644)
+    lines.write_text(lines.read_text(encoding="utf-8").replace("საცდელი", "სადცელი"), encoding="utf-8")
+    with pytest.raises(testset.TestSetError, match="test_v1: lines.jsonl does not match its version record"):
+        testset.complete(tests_home, "test_v1")
 
 
 # --- The tag decides, never the letters alone -----------------------------------------------------------------------

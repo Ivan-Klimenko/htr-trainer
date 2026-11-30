@@ -44,6 +44,10 @@ Every training line whose label is the owner's text SHALL be one class, whoever 
 - **Mark:** **RIGHT**.
 - **Test:** `test_hand_labelled_weights`.
 
+#### Scenario: A text not yet re-confirmed on the current cut
+- **WHEN** a training set is built
+- **THEN** the line trains at the lower weight with the text and the picture of the cut the text was typed on
+
 #### Scenario: A teacher's line and an owner-typed archive line
 - **WHEN** weights are given
 - **THEN** both get the same weight

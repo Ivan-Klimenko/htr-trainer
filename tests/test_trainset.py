@@ -1,0 +1,346 @@
+"""training-set: The plan is what the trainer reads; Split by document; Never rebuilt in place; The owner's exact work is
+in the build; What changed against the reference; The old never-train list; The per-writer cap; Main model is Georgian
+only. labels: Order of truth; NFC; Doubt is a mask; Hand-labelled lines are one class with one weight.
+
+`trainset.build(cfg, catalogue, name, params, now, reference=None)` makes a training set from a catalogue build: rows
+(id, label, doc, text, cut, picture and its sha256, label_source, weight, mask, script), validation rows, and the plan.
+params are the card's values: writer_cap and weights {"confirmed", "unconfirmed"}; nothing has a default. A row's text
+is the owner's text on the current cut (weight "confirmed") or, if only an earlier cut has one, that text with the
+picture of the cut it was typed on (weight "unconfirmed"). `trainset.write(cfg, ts)` writes <output root>/trainsets/
+<name>/ once (rows.jsonl, validation.jsonl, plan.json, pictures/). `ghtr.loader.read_rows(folder, part)` is the trainer's
+loader. `trainset.check(cfg, name, catalogue)` proves the plan, the loader, the pictures, the canaries (every owner row
+exactly as the owner typed and checked it) and the documents agree. Synthetic rows come with the synthetic link; machine
+labels (and with them the writer cap's counted part) with the labels link.
+"""
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+LATER_SYNTH = pytest.mark.xfail(strict=True, reason="later link: synthetic lines")
+LATER_LABELS = pytest.mark.xfail(strict=True, reason="later link: machine labels")
+NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
+PARAMS = {"writer_cap": 300, "weights": {"confirmed": 1.0, "unconfirmed": 0.5}}
+TRAINING = ["docA/p1/l01", "docA/p1/l02", "docA/p1/l04", "docA/p1/l05", "docB/p1/l01"]
+
+
+def _cfg(sample_setup):
+    from ghtr.config import load
+
+    return load(sample_setup["config"])
+
+
+def _catalogue(sample_setup, home):
+    from ghtr import catalogue
+
+    stamp = stamp_for(home, home.parent, NOW - timedelta(minutes=30))
+    return catalogue.build(_cfg(sample_setup), home, stamp, NOW)
+
+
+@pytest.fixture
+def ledger_home(sample_setup, tmp_path):
+    return sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+
+
+def _built(sample_setup, ledger_home, name="ts1", params=PARAMS, reference=None, write=True):
+    from ghtr import trainset
+
+    ts = trainset.build(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), name, params, NOW, reference)
+    if write:
+        trainset.write(_cfg(sample_setup), ts)
+    return ts
+
+
+def _folder(sample_setup, name="ts1"):
+    return sample_setup["output_root"] / "trainsets" / name
+
+
+def _plant(sample_setup, ledger_home, collection, key, fields, name, at="2026-01-07T09:20:00Z"):
+    add_saves(sample_setup["data_root"], ledger_home, collection, [(key, at, fields)], name)
+
+
+def _split_row(sample_setup, doc, role, decision="D0001"):
+    with (sample_setup["records_root"] / "split.toml").open("a", encoding="utf-8") as f:
+        f.write(f'\n[documents.{doc}]\nrole = "{role}"\nsource = "decision:{decision}"\n')
+
+
+# --- The plan is what the trainer reads -----------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_trainer_reads_the_plan(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr.loader import read_rows
+
+    ts = _built(sample_setup, ledger_home)
+    rows = read_rows(_folder(sample_setup), "train")
+    assert len(rows) == ts.plan["rows"]["real"] == 5
+    assert sorted(r["label"] for r in rows) == TRAINING
+    assert all(r["image"].size[0] > 0 and r["weight"] > 0 for r in rows)
+
+
+@NOT_BUILT
+def test_plan_holds_what_the_spec_lists(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr.script import VERSION
+
+    plan = _built(sample_setup, ledger_home).plan
+    assert plan["rows"]["by_source"] == {"owner": 5} and plan["rows"]["by_weight"] == {"confirmed": 5}
+    assert plan["exclusions"] == {"flag 'no text'": 1}
+    assert plan["synthetic"]["rows"] == 0
+    assert plan["catalogue"]["ledger_count"] == 18 and len(plan["catalogue"]["ledger_head"]) == 64
+    assert plan["catalogue"]["stamp_taken_at"] == "2026-01-07T10:00:00Z"
+    assert plan["language_function"] == VERSION
+    assert plan["params"] == PARAMS
+
+
+@NOT_BUILT
+def test_known_bad_duplicated_row_fails_at_the_row_count(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    rows = _folder(sample_setup) / "rows.jsonl"
+    rows.chmod(0o644)
+    first = rows.read_text(encoding="utf-8").splitlines()[0]
+    rows.write_text(rows.read_text(encoding="utf-8") + first + "\n", encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match="row count: the loader reads 6 rows, the plan says 5"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+@NOT_BUILT
+def test_known_bad_linked_picture(sample_setup, ledger_home):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    pictures = _folder(sample_setup) / "pictures"
+    pictures.chmod(0o755)
+    first = sorted(pictures.iterdir())[0]
+    os.symlink(first, pictures / "linked.png")
+    with pytest.raises(trainset.TrainSetError, match="pictures/linked.png is a link"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+# --- Split by document ----------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_no_test_document_trains(sample_setup, ledger_home):
+    """training-set: Split by document; test lines never train"""
+    ts = _built(sample_setup, ledger_home)
+    assert not any(r["doc"] == "docT" for r in ts.rows)
+
+
+@NOT_BUILT
+def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
+    """training-set: Split by document; test lines never train"""
+    import io
+
+    from PIL import Image, ImageEnhance
+
+    from ghtr import trainset
+
+    pages = sample_setup["data_root"] / "pages"
+    image = ImageEnhance.Brightness(Image.open(pages / "docT" / "p1.png")).enhance(1.02)
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    (pages / "docA" / "p9.png").write_bytes(out.getvalue())
+    with pytest.raises(trainset.TrainSetError, match=r"docA/p9\.png looks like docT/p1\.png \(a test page\)"):
+        _built(sample_setup, ledger_home)
+
+
+@NOT_BUILT
+def test_development_and_validation_never_train(sample_setup, ledger_home):
+    """test-sets: Validation and development sets"""
+    from ghtr.loader import read_rows
+
+    _split_row(sample_setup, "docB", "validation")
+    ts = _built(sample_setup, ledger_home)
+    assert [r["label"] for r in read_rows(_folder(sample_setup), "validation")] == ["docB/p1/l01"]
+    assert ts.plan["validation"] == {"rows": 1, "documents": ["docB"]}
+    assert not any(r["doc"] == "docB" for r in ts.rows)
+
+
+@NOT_BUILT
+def test_known_bad_development_line_in_a_training_set(sample_setup, ledger_home):
+    """test-sets: Validation and development sets"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    _split_row(sample_setup, "docB", "development")
+    with pytest.raises(trainset.TrainSetError, match="docB/p1/l01: a development line in the training rows"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+# --- Never rebuilt in place -----------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_no_rebuild_in_place(sample_setup, ledger_home):
+    """training-set: Never rebuilt in place"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    with pytest.raises(trainset.TrainSetError, match="trainsets/ts1 exists; a rebuild needs a new name"):
+        _built(sample_setup, ledger_home)
+
+
+# --- Canaries -------------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_canaries_present(sample_setup, ledger_home):
+    """training-set: The owner's exact work is in the build"""
+    from ghtr import trainset
+
+    _built(sample_setup, ledger_home)
+    trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+    rows = _folder(sample_setup) / "rows.jsonl"
+    rows.chmod(0o644)
+    rows.write_text(rows.read_text(encoding="utf-8").replace("გამარჯობა, ჩემო მეგობარო", "გამარჯობა ჩემო მეგობარო"),
+                    encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match="canary docA/p1/l01: the text is not the owner's"):
+        trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
+
+
+# --- What changed against the reference -----------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_diff_against_reference(sample_setup, ledger_home):
+    """training-set: What changed against the reference"""
+    _built(sample_setup, ledger_home)
+    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l04", {"text": "ერთი, ორი", "cut": cut_id(layout_box("l04"))},
+           "l04")
+    _plant(sample_setup, ledger_home, "flags", "read/docB/p1/l01", {"flag": "exclude"}, "docb")
+    _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "Hello my friend",
+           "cut": cut_id(layout_box("l01"))}, "latin")
+    diff = _built(sample_setup, ledger_home, "ts2", reference="ts1").plan["against_reference"]
+    assert diff["reference"] == "ts1" and diff["added"] == []
+    assert diff["changed"] == [{"label": "docA/p1/l04", "from": "ერთი, ორი, სამი, ოთხი", "to": "ერთი, ორი"}]
+    assert diff["removed"] == [{"label": "docA/p1/l01", "reason": "main model is Georgian only: Latin"},
+                               {"label": "docB/p1/l01", "reason": "flag 'exclude'"}]
+
+
+# --- The never-train list, the writer cap, Georgian only ------------------------------------------------------------
+
+@NOT_BUILT
+def test_never_train_list_rule(sample_setup, ledger_home):
+    """training-set: The old never-train list"""
+    (sample_setup["records_root"] / "never_train.toml").write_text(
+        '[documents.docB]\nreason = "kept from the retired old ruler"\nsource = "decision:D0001"\n', encoding="utf-8")
+    ts = _built(sample_setup, ledger_home)
+    assert ts.plan["never_train"] == {"documents": ["docB"], "reason": {"docB": "kept from the retired old ruler"},
+                                      "rows_out": 0, "owner_rows_kept": 1}
+    assert any(r["doc"] == "docB" for r in ts.rows)                    # the owner's text beats the list
+
+
+@NOT_BUILT
+def test_writer_cap_field(sample_setup, ledger_home):
+    """training-set: The per-writer cap"""
+    from ghtr import trainset
+
+    with pytest.raises(trainset.TrainSetError, match="writer_cap is not given"):
+        _built(sample_setup, ledger_home, params={"weights": PARAMS["weights"]}, write=False)
+    ts = _built(sample_setup, ledger_home, params={**PARAMS, "writer_cap": 1})
+    assert ts.plan["rows"]["real"] == 5 and ts.plan["writer_cap"] == {"cap": 1, "rows_out": 0}   # owner text never capped
+
+
+@LATER_LABELS
+def test_writer_cap_counts_machine_rows():
+    """training-set: The per-writer cap"""
+    raise NotImplementedError("a writer with 400 machine-labelled lines: 300 in, 100 counted out")
+
+
+@NOT_BUILT
+def test_main_set_georgian_only(sample_setup, ledger_home):
+    """training-set: Main model is Georgian only; languages are their own recipe"""
+    from ghtr import trainset
+
+    ts = _built(sample_setup, ledger_home, write=False)
+    english = dict(ts.rows[0], label="docE/p1/l01", text="Hello my friend", script="Latin")
+    with pytest.raises(trainset.TrainSetError, match=r"rows of script Latin: 1 \(docE/p1/l01\)"):
+        trainset.check_language(ts.rows + [english])
+
+
+# --- Labels ---------------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_labels_nfc_no_case_mapping(sample_setup, ledger_home):
+    """labels: Labels are NFC and never case-mapped"""
+    from ghtr import trainset
+
+    ts = _built(sample_setup, ledger_home, write=False)
+    trainset.check_labels(ts.rows)
+    bad = dict(ts.rows[0], text=ts.rows[0]["text"] + " e\u0301")          # "é" decomposed: not NFC
+    with pytest.raises(trainset.TrainSetError, match=f"{bad['label']}: the label is not NFC"):
+        trainset.check_labels([bad])
+
+
+@NOT_BUILT
+def test_unclear_text_masked(sample_setup, ledger_home):
+    """labels: Doubt is a mask, never a guess"""
+    ts = _built(sample_setup, ledger_home, write=False)
+    row = [r for r in ts.rows if r["label"] == "docB/p1/l01"][0]
+    assert row["text"] == "წერილი ⁇ სახლიდან" and row["mask"] == [[7, 8]]
+    assert ts.plan["masked_rows"] == 1
+
+
+@NOT_BUILT
+def test_hand_labelled_weights(sample_setup, ledger_home):
+    """labels: Hand-labelled lines are one class with one weight"""
+    from ghtr.cuts import crop
+
+    _plant(sample_setup, ledger_home, "cuts", "cutfix/docA/p1/l04", {"box": [20, 200, 620, 252]}, "recut")
+    ts = _built(sample_setup, ledger_home)
+    l04 = [r for r in ts.rows if r["label"] == "docA/p1/l04"][0]
+    assert (l04["weight"], l04["cut"]) == (0.5, cut_id(layout_box("l04")))        # the cut the text was typed on
+    page = (sample_setup["data_root"] / "pages" / "docA" / "p1.png").read_bytes()
+    assert (_folder(sample_setup) / l04["picture"]).read_bytes() == crop(page, layout_box("l04"))
+    assert {r["label_source"] for r in ts.rows} == {"owner"}
+    assert ts.plan["rows"]["by_weight"] == {"confirmed": 4, "unconfirmed": 1}
+
+
+@NOT_BUILT
+def test_owner_text_beats_filters(sample_setup, ledger_home):
+    """labels: Order of truth for a training label"""
+    ts = _built(sample_setup, ledger_home, params={**PARAMS, "writer_cap": 1}, write=False)
+    assert sorted(r["label"] for r in ts.rows) == TRAINING
+
+
+# --- Synthetic (later link) -----------------------------------------------------------------------------------------
+
+@LATER_SYNTH
+def test_synth_draw_field():
+    """training-set: The synthetic draw is a named value"""
+    raise NotImplementedError("two seeds of one package draw the same synthetic lines, by the card's synth_draw")
+
+
+@LATER_SYNTH
+def test_synth_validation_named():
+    """training-set: Synthetic validation is a fixed, named draw"""
+    raise NotImplementedError("a pool reordered between two runs gives the same named validation lines")
+
+
+# --- Command --------------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_cli_trainset_build_and_check(sample_setup, capsys):
+    """training-set: The plan is what the trainer reads"""
+    from ghtr.cli import main
+
+    cfg = str(sample_setup["config"])
+    for name in EXPORTS:
+        assert main(["ledger", "sync", name, "--config", cfg]) == 0
+    stamp_for(sample_setup["records_root"] / "ledger", sample_setup["data_root"] / "desk_stamp",
+              datetime.now(timezone.utc))
+    capsys.readouterr()
+    assert main(["trainset", "build", "ts1", "--stamp", "stamp.json", "--writer-cap", "300", "--weight-confirmed", "1",
+                 "--weight-unconfirmed", "0.5", "--config", cfg]) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1] == (
+        "trainset ts1: 5 rows (owner 5), 1 left out, 0 synthetic, validation 0")
+    assert main(["trainset", "check", "ts1", "--config", cfg]) == 0
+    assert "plan, loader, pictures, canaries and documents agree" in capsys.readouterr().out
+    plan = json.loads((_folder(sample_setup) / "plan.json").read_text(encoding="utf-8"))
+    assert plan["rows"]["real"] == 5

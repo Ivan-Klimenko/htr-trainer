@@ -7,6 +7,8 @@ Latin; digits and punctuation alone are "none"; ⁇ is not a letter.
 """
 import pytest
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
 TABLE = [
     ("გამარჯობა ჩემო მეგობარო", "Georgian"),
     ("20 VIII 1892 წ.", "Georgian"),                 # known-bad of the old tagger: Roman numerals made it mixed
@@ -29,4 +31,26 @@ def test_language_table(text, script):
     """document-tags: One language function"""
     from ghtr.script import script_of
 
+    assert script_of(text) == script
+
+
+def _share(georgian, latin):
+    return "ა" * georgian + " " + "b" * latin
+
+
+@pytest.mark.parametrize("text, script", [
+    (_share(89, 11), "mixed"),
+    (_share(90, 10), "Georgian"),
+    (_share(91, 9), "Georgian"),
+    pytest.param("DIM LI MIX", "Latin", marks=NOT_BUILT),     # a well-formed numeral only; DIM is a word
+    ("I am", "Latin"),
+    ("XIX ს.", "Georgian"),
+    pytest.param("C", "Latin", marks=NOT_BUILT),              # a lone letter counts only beside a number
+    ("V 1892 წ.", "Georgian"),
+])
+def test_language_edges(text, script):
+    """document-tags: One language function"""
+    from ghtr.script import SHARE, script_of
+
+    assert SHARE == 0.9
     assert script_of(text) == script

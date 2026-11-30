@@ -33,6 +33,10 @@ The headline's ten teacher lines SHALL be a records file naming them and the dec
 - **Mark:** **FIXED** (old: the draw lived in a program).
 - **Test:** `test_known_bad_draw_file_disagrees_with_its_decision`, `test_known_bad_draw_line_that_no_longer_exists`.
 
+#### Scenario: Making a draw
+- **WHEN** no draw exists and one is made by a decision
+- **THEN** it is drawn among the teacher-test lines in test at that moment, all of them if fewer than ten, and the decision says so; a later version never re-draws
+
 #### Scenario: Known-bad: teacher lines and no draw
 - **WHEN** a version is built
 - **THEN** it refuses until a draw is made by a decision (at import, the existing draw is imported as that file)
@@ -54,6 +58,14 @@ A registered version SHALL never be rewritten; a change is a new version, made b
 - **Source:** register `fixed_test_versions` (owner 2026-11-30, Q11), `growth_freeze_before_scoring` [S28], `newest_test_is_current` [S29].
 - **Mark:** **RIGHT**.
 - **Test:** `test_versions_frozen`, `test_newest_is_current`.
+
+#### Scenario: The stored status
+- **WHEN** the registry is read
+- **THEN** each version's stored status is a convenience: the newest is current by rule, and the check refuses any stored status that disagrees
+
+#### Scenario: Known-bad: a crash between the version folder and the registry
+- **WHEN** `ghtr testset check` runs
+- **THEN** it names the unregistered folder with the one command that completes it (`ghtr testset complete <name>`, which first proves the folder matches its own record) or says to remove it by the removal protocol
 
 #### Scenario: Known-bad: a registry where an older version is current
 - **WHEN** the registry check runs

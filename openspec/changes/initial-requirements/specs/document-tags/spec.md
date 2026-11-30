@@ -11,6 +11,14 @@ One function SHALL decide a text's script (Georgian, Cyrillic, Latin, mixed, non
 - **WHEN** a line has "VIII" or "N 5" / "№ 5"
 - **THEN** it is Georgian-document content; digits alone are "none"
 
+#### Scenario: The 90 % share (a named value; the owner is asked to confirm it)
+- **WHEN** a text has 89 %, 90 % or 91 % Georgian letters
+- **THEN** it is mixed, Georgian, Georgian: a Georgian line with one short foreign word stays Georgian, and its foreign letters are scored in their own bucket
+
+#### Scenario: Only a well-formed numeral is a numeral
+- **WHEN** a text holds "DIM LI MIX", "I am" or a lone "C"
+- **THEN** they are Latin words; a Roman number counts only when well-formed (up to 3999) and, for a single letter, beside a number ("V 1892 წ.", "XIX ს." are Georgian)
+
 #### Scenario: Known-bad: a Georgian date line with "VIII"
 - **WHEN** it is tagged
 - **THEN** it is Georgian, not mixed
