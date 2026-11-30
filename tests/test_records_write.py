@@ -2,7 +2,7 @@
 
 Everything under the records root is written by one function, `roots.write_record(path, data)` (a temporary name in
 the same folder, flush, fsync, rename), or created by `roots.create_record(path, data)` when it must not exist yet (a
-lock). The test runs every writer of records (ledger sync and its lock, a test version, the teacher draw, a card's sheet
+lock), or grown by `roots.append_record(path, data)` for a log that only grows (it refuses when earlier bytes changed). The test runs every writer of records (ledger sync and its lock, a test version, the teacher draw, a card's sheet
 and approval) with a spy on file writes and renames, and fails on any write under the records root that does not come
 from those two functions.
 """
@@ -18,7 +18,7 @@ import pytest
 from conftest import stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
-DOORS = {"write_record", "create_record"}
+DOORS = {"write_record", "create_record", "append_record"}
 
 
 def _writer(stack):
@@ -99,3 +99,17 @@ def test_create_record_refuses_an_existing_file(tmp_path):
     roots.create_record(tmp_path / ".lock", b"host x")
     with pytest.raises(FileExistsError):
         roots.create_record(tmp_path / ".lock", b"host y")
+
+
+@pytest.mark.xfail(strict=True, reason="not built yet")
+def test_append_record_only_adds(tmp_path):
+    """config: Records that only grow have their own root"""
+    from ghtr import roots
+
+    log = tmp_path / "log.jsonl"
+    roots.append_record(log, b'{"n": 1}\n')
+    roots.append_record(log, b'{"n": 2}\n')
+    assert log.read_bytes() == b'{"n": 1}\n{"n": 2}\n'
+    log.write_bytes(b'{"n": 9}\n{"n": 2}\n')                                # an earlier row changed on disk
+    with pytest.raises(roots.RecordChanged, match=r"log\.jsonl: earlier rows changed since the last entry"):
+        roots.append_record(log, b'{"n": 3}\n')

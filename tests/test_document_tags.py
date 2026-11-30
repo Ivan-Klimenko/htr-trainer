@@ -21,6 +21,7 @@ from conftest import add_saves, stamp_for, sync_exports
 
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}
 
 
@@ -143,8 +144,8 @@ def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home
     with pytest.raises(trainset.TrainSetError, match=r"the empty-picture check is adopted only with its evaluation on "
                                                      r"the owner's six 'no text' crops"):
         _build(sample_setup, home)
-    path.write_text('adopted = true\nsource = "decision:D0001"\nevaluation = { found = 6, of = 6, file = "e.json" }\n',
-                    encoding="utf-8")
+    path.write_text('adopted = true\nsource = "decision:D0001"\nevaluation = { found = 6, of = 6, '
+                    'labelled_called_empty = 1, labelled = 100, file = "e.json" }\n', encoding="utf-8")
     layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"       # a line with no owner text and no flag,
     data = json.loads(layout.read_text(encoding="utf-8"))                     # on a blank part of the page
     data["lines"]["l02"] = [305, 200, 395, 330]
@@ -237,3 +238,35 @@ def test_returned_lines_counted(sample_setup, home):
         '[lines."docA/p1/l01"]\ncheck = "cand@0.5"\nsource = "decision:D0001"\n', encoding="utf-8")
     ts = _build(sample_setup, home)
     assert ts.plan["returned"] == {"rows": 1, "label_sources": {"owner": 1}, "check": ["cand@0.5"]}
+
+
+# --- The empty-picture evaluation has two sides; the evaluation log only grows ----------------------------------------
+
+@NOT_BUILT
+@pytest.mark.parametrize("evaluation, message", [
+    ('{ found = 6, of = 6, file = "e.json" }', r"the empty-picture evaluation must say how many of the owner-labelled "
+                                               r"crops it calls empty"),
+    ('{ found = 6, of = 6, labelled_called_empty = 40, labelled = 100, file = "e.json" }',
+     r"the empty-picture check calls 40\.0 % of the owner-labelled crops empty; the bar is at most 2 %"),
+])
+def test_empty_adoption_needs_both_sides(sample_setup, home, evaluation, message):
+    """document-tags: Empty pictures are found"""
+    from ghtr import trainset
+
+    (sample_setup["records_root"] / "empty_pictures.toml").write_text(
+        f'adopted = true\nsource = "decision:D0001"\nevaluation = {evaluation}\n', encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match=message):
+        _build(sample_setup, home)
+
+
+@NOT_BUILT
+def test_evaluation_log_only_grows(sample_setup):
+    """document-tags: Handwriting versus print is checked, and adopted only with its bars"""
+    from ghtr import handwriting
+
+    _evaluate(sample_setup, _verdicts(25, 5), threshold=0.5)
+    _evaluate(sample_setup, _verdicts(25, 5), threshold=0.6)
+    log = sample_setup["records_root"] / "handwriting_evaluations.jsonl"
+    log.write_text(log.read_text(encoding="utf-8").replace("cand@0.5", "cand@0.4", 1), encoding="utf-8")
+    with pytest.raises(handwriting.HandwritingError, match=r"handwriting_evaluations\.jsonl: earlier rows changed"):
+        _evaluate(sample_setup, _verdicts(25, 5), threshold=0.7)

@@ -71,6 +71,10 @@ A check SHALL find pictures with no writing on them (blank or nearly blank crops
 - **Mark:** **FIXED** (old: none).
 - **Test:** `test_empty_picture_check`.
 
+#### Scenario: The other side of the evaluation
+- **WHEN** the measure is evaluated for adoption
+- **THEN** it finds all six of the owner's "no text" crops and calls at most 2 % of the crops the owner typed text on empty (a named value set 2026-11-30 with the research session, not an owner decision); an evaluation without that count, or above it, is refused
+
 #### Scenario: Known-bad: the six crops the owner marked as having no text
 - **WHEN** the check runs
 - **THEN** all six are found
