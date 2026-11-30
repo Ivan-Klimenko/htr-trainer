@@ -170,3 +170,39 @@ def page_reader(cfg):
             cache[line["page"]] = (store / line["page_names"][0]).read_bytes()
         return cache[line["page"]]
     return page_bytes
+
+
+# --- The page map: old page ids -> page names ---------------------------------------------------------------------------
+
+PAGE_MAP = "page_map.json"
+
+
+def old_page_id(data):
+    """The old catalogue's place key of a page: the first 16 hex digits of the md5 of its bytes."""
+    return hashlib.md5(data).hexdigest()[:16]
+
+
+def write_page_map(cfg):
+    """page_map/page_map.json from the pages manifest: each original page read once through the page door (its bytes
+    checked against the manifest), its old id -> its name; an exact copy folds to its original. Two pictures with one
+    old id stop it, both named, and nothing is written. -> the summary."""
+    rows = manifest_rows(cfg)
+    if rows is None:
+        raise BuildStopped("there is no pages manifest to map")
+    store, out, by_id, copies = PageStore(cfg), {}, {}, 0
+    for name, row in sorted(rows.items()):
+        if row.get("copy_of"):
+            copies += 1
+            continue
+        old = old_page_id((store / name).read_bytes())
+        if old in by_id:
+            raise BuildStopped(f"two pictures share the old page id {old}: {by_id[old]}, {name}")
+        by_id[old] = name
+        out[old] = name
+    folder = check_input(cfg, "page_map", "read")
+    path = folder / PAGE_MAP
+    if path.exists():
+        raise BuildStopped(f"{path.name} exists; a page map is written once")
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return {"pages": len(rows), "ids": len(out), "copies": copies, "map": out}

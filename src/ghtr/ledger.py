@@ -232,3 +232,32 @@ def current(records):
     for record in sorted(records, key=lambda r: (r["utc"], r["n"])):
         out[(record["kind"], record["key"])] = record
     return out
+
+
+# --- A desk stamp from a named read of the live desk ------------------------------------------------------------------
+
+STAMP_LIMIT_MINUTES = 60          # the catalogue's limit (catalogue.STAMP_MINUTES), checked again there at build time
+
+
+class StampRefused(Exception):
+    pass
+
+
+def make_stamp(live, now):
+    """A read of the live desk (read_at, read_by, desk, newest per ledger collection) -> the stamp; taken_at is the
+    read's time. A read without a reader, older than the limit, or naming a collection the ledger does not know is
+    refused."""
+    if not str(live.get("read_by", "")).strip():
+        raise StampRefused("the read names no reader")
+    if not str(live.get("desk", "")).strip():
+        raise StampRefused("the read names no desk")
+    read_at = to_utc(live["read_at"], "the read's time")
+    age = int((now - datetime.fromisoformat(read_at.replace("Z", "+00:00"))).total_seconds() // 60)
+    if age > STAMP_LIMIT_MINUTES:
+        raise StampRefused(f"the read is {age} minutes old (at most {STAMP_LIMIT_MINUTES})")
+    for collection, newest in live["newest"].items():
+        if collection not in KINDS:
+            raise StampRefused(f"{collection} is not a ledger collection")
+        to_utc(newest, f"the read's newest {collection}")
+    return {"taken_at": live["read_at"], "newest": dict(live["newest"]), "read_by": live["read_by"],
+            "desk": live["desk"]}

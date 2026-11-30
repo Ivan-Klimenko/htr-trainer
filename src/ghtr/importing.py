@@ -412,3 +412,78 @@ def apply(cfg, name):
     release.require("applying an import", cfg=cfg)
     folder = existing_run(cfg, "import", name)
     return ledger.sync(records_home(cfg, "ledger"), folder / "export.json")
+
+
+# --- Pages holding owner text still waiting (c2) ----------------------------------------------------------------------
+
+WAITING_PAGES = "pages.json"
+
+
+def page_of_stem(stem):
+    """An old desk stem -> (document, page token): prefix__[inner__]doc[__doc]__token__line."""
+    parts = stem.split("__")
+    if len(parts) < 4:
+        raise ImportStopped(f"{stem}: not an old desk stem (prefix__doc__page__line)")
+    return parts[-3], parts[-2]
+
+
+def waiting_pages(rows, names, role, whole_document=False):
+    """Waiting rows with the owner's text -> pages of training and validation documents {page name: owner texts}; test
+    side pages listed; a stem's page found exactly among the manifest's names, else it stops naming the stem, or with
+    whole_document holds every page of its document. -> (written, listed by role, unfound documents)."""
+    by_stem = {}
+    for name in names:
+        by_stem.setdefault(name.rsplit(".", 1)[0], []).append(name)
+    pages, unfound, problems = {}, {}, []
+    for row in rows:
+        if not row.get("owner_text"):
+            continue
+        doc, token = page_of_stem(row["key"])
+        found = by_stem.get(f"{doc}/{token}")
+        if found is None:
+            if not whole_document:
+                problems.append(f"{row['key']}: no page {doc}/{token} in the pages manifest")
+                continue
+            unfound.setdefault(doc, 0)
+            unfound[doc] += 1
+            found = sorted(n for n in names if n.split("/")[0] == doc)
+            if not found:
+                problems.append(f"{row['key']}: no page of the document {doc} in the pages manifest")
+                continue
+        for name in sorted(found):
+            pages.setdefault(name, 0)
+            pages[name] += 1
+    if problems:
+        raise ImportStopped("; ".join(problems))
+    written, listed = {}, {}
+    for name, count in sorted(pages.items()):
+        r = role(name.split("/")[0])
+        if r in ("training", "validation"):
+            written[name] = count
+        listed.setdefault(r, {"pages": 0, "texts": 0})
+        listed[r]["pages"] += 1
+        listed[r]["texts"] += count
+    return written, listed, unfound
+
+
+def write_waiting_pages(cfg, run, whole_document=False):
+    """The waiting rows of an import run -> waiting_owner_pages/pages.json (written once). -> (listed, unfound, roles)."""
+    from .pages_layout import manifest_rows
+    from .split import load as load_split
+
+    rows = [json.loads(x) for x in (Path(run) / "waiting.jsonl").read_text(encoding="utf-8").splitlines() if x]
+    names = manifest_rows(cfg)
+    if names is None:
+        raise ImportStopped("there is no pages manifest")
+    home = records_home(cfg, "ledger")
+    count = len(ledger.read(home)) if home.is_dir() else 0
+    split = load_split(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), count)
+    written, listed, unfound = waiting_pages(rows, sorted(names), split.role, whole_document)
+    folder = check_input(cfg, "waiting_owner_pages", "read")
+    path = folder / WAITING_PAGES
+    if path.exists():
+        raise ImportStopped(f"{path.name} exists; the waiting pages are written once")
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(written, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    roles = {doc: split.role(doc) for doc in unfound}
+    return listed, unfound, roles

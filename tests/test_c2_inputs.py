@@ -20,7 +20,6 @@ import pytest
 
 from conftest import sync_exports
 
-c2_inputs = pytest.mark.xfail(strict=True, reason="tests-first: the c2 input commands (0.2.7)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
 
@@ -53,7 +52,6 @@ def _old(path):
     return hashlib.md5(path.read_bytes()).hexdigest()[:16]
 
 
-@c2_inputs
 def test_pages_map_command(sample_setup, tmp_path, capsys):
     """catalogue: Every piece of owner work is accounted for"""
     from ghtr.cli import main
@@ -69,7 +67,6 @@ def test_pages_map_command(sample_setup, tmp_path, capsys):
     assert "ledger keys with an old page id: 0 resolved, 0 not resolved" in out   # the sample keys by page name
 
 
-@c2_inputs
 def test_pages_map_stops_on_two_pictures_with_one_old_id(sample_setup, tmp_path, monkeypatch):
     """catalogue: Every piece of owner work is accounted for"""
     from ghtr import pages_layout
@@ -82,7 +79,6 @@ def test_pages_map_stops_on_two_pictures_with_one_old_id(sample_setup, tmp_path,
     assert not (sample_setup["data_root"] / "page_map" / "page_map.json").exists()
 
 
-@c2_inputs
 def test_pages_map_checks_the_bytes_against_the_manifest(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
     from PIL import Image
@@ -108,7 +104,6 @@ def _w(seq, key, owner_text=True):
             "test_line": False}
 
 
-@c2_inputs
 def test_waiting_pages_command(sample_setup, tmp_path, capsys):
     """labels: Order of truth for a training label"""
     from ghtr.cli import main
@@ -125,7 +120,6 @@ def test_waiting_pages_command(sample_setup, tmp_path, capsys):
     assert "test 1 page (1 owner text) listed, not written" in out
 
 
-@c2_inputs
 @pytest.mark.parametrize("whole", [False, True])
 def test_waiting_pages_find_the_page_exactly(sample_setup, tmp_path, capsys, whole):
     """labels: Order of truth for a training label"""
@@ -145,7 +139,6 @@ def test_waiting_pages_find_the_page_exactly(sample_setup, tmp_path, capsys, who
     assert "1 stem without its exact page: its whole document held (docA)" in capsys.readouterr().out
 
 
-@c2_inputs
 def test_desk_stamp_command(sample_setup, tmp_path, capsys):
     """ledger: Builds start from a fresh desk"""
     from ghtr.cli import main
@@ -164,7 +157,6 @@ def test_desk_stamp_command(sample_setup, tmp_path, capsys):
     assert "stamp_live.json exists; a stamp is written once" in capsys.readouterr().out
 
 
-@c2_inputs
 @pytest.mark.parametrize("case", ["old", "unknown collection", "no reader"])
 def test_desk_stamp_refuses(sample_setup, tmp_path, capsys, case):
     """ledger: Builds start from a fresh desk"""

@@ -11,6 +11,7 @@ from . import cards, catalogue, ledger, queue, reading, rehearse, release, scori
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
 from .split import SplitError
+from .stops import BuildStopped
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
@@ -114,6 +115,28 @@ def cmd_import(args):
             importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
             print((existing_run(cfg, "import-split", args.name) / "owner.txt").read_text(encoding="utf-8"), end="")
         return 0
+    if args.step == "waiting-pages":
+        try:
+            listed, unfound, roles = importing.write_waiting_pages(cfg, args.name, args.whole_document_when_unfound)
+        except importing.ImportStopped as e:
+            print(f"waiting pages: {e}")
+            return 1
+        def part(role):
+            x = listed.get(role, {"pages": 0, "texts": 0})
+            return (f"{role} {x['pages']} page{'s' if x['pages'] != 1 else ''} ({x['texts']} owner "
+                    f"text{'s' if x['texts'] != 1 else ''})")
+        print(f"waiting pages: {part('training')}, {part('validation')} written")
+        others = sorted(r for r in listed if r not in ("training", "validation"))
+        if others:
+            print("  " + ", ".join(part(r) for r in others) + " listed, not written (they do not train)")
+        if unfound:
+            n = sum(unfound.values())
+            print(f"  {n} stem{'s' if n != 1 else ''} without {'its' if n == 1 else 'their'} exact page: "
+                  f"{'its' if len(unfound) == 1 else 'their'} whole document held ({', '.join(sorted(unfound))})")
+            for d in sorted(unfound):
+                if roles[d] not in ("training", "validation"):
+                    print(f"  {d}: role {roles[d]}; nothing of it trains, so no page of it is written or lost")
+        return 0
     if args.step == "dry-run":
         importing.dry_run(cfg, args.name, datetime.now(timezone.utc))
         print((existing_run(cfg, "import", args.name) / "accounting.txt").read_text(encoding="utf-8"), end="")
@@ -188,6 +211,50 @@ def cmd_pages_register(args):
     jpeg = sum(1 for r in rows if r["format"] == "JPEG")
     print(f"pages register: {len(rows)} page{'s' if len(rows) != 1 else ''} ({jpeg} JPEG), manifest "
           f"{'added to' if args.add else 'written'}")
+    return 0
+
+
+def cmd_pages_map(args):
+    from . import pages_layout
+
+    cfg = from_args(args.config)
+    try:
+        done = pages_layout.write_page_map(cfg)
+    except BuildStopped as e:
+        print(f"pages map: {e}")
+        return 1
+    print(f"pages map: {done['pages']} pages, {done['ids']} old ids, {done['copies']} cop{'y' if done['copies'] == 1 else 'ies'}"
+          f" folded, 0 collisions")
+    if args.ledger:
+        from .texts import OLD_PAGE_ID
+
+        olds = {r["key"].split("/")[2] for r in ledger.read(Path(args.ledger))
+                if r["key"].count("/") >= 3 and OLD_PAGE_ID.match(r["key"].split("/")[2])}
+        resolved = sum(1 for x in olds if x in done["map"])
+        print(f"ledger keys with an old page id: {resolved} resolved, {len(olds) - resolved} not resolved")
+        for x in sorted(olds - set(done["map"])):
+            print(f"  not resolved: {x}")
+    return 0
+
+
+def cmd_desk_stamp(args):
+    cfg = from_args(args.config)
+    folder = check_input(cfg, "desk_stamp", "read")
+    path = folder / f"{args.name}.json"
+    if Path(args.name).name != args.name:
+        print(f"desk stamp: {args.name!r} is not a name")
+        return 1
+    if path.exists():
+        print(f"desk stamp: {path.name} exists; a stamp is written once")
+        return 1
+    try:
+        stamp = ledger.make_stamp(json.loads(Path(args.live).read_text(encoding="utf-8")), datetime.now(timezone.utc))
+    except ledger.StampRefused as e:
+        print(f"desk stamp: {e}")
+        return 1
+    path.write_text(json.dumps(stamp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"desk stamp {path.name}: taken at {stamp['taken_at']}, read by {stamp['read_by']}; newest: "
+          + ", ".join(f"{k} {v}" for k, v in sorted(stamp["newest"].items())))
     return 0
 
 
@@ -270,6 +337,17 @@ def build_catalogue(cfg, stamp_name, now):
               f"{folder / 'machine_without_a_line.jsonl'}")
     print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
           f"{r['ledger_count']} saves ({r['added_since_previous']} new)")
+    o = r["owner_texts"]
+    print(f"owner texts: current {o['current']}, on an owner fix {o['on an owner fix']}, needs a check "
+          f"{o['needs a check']}, not placed {o['not placed']}, not checkable in this build {o['not checkable']}")
+    not_applied = {}
+    for kind, row in built.accounting.items():
+        for x in row["not_applied"]:
+            not_applied[(kind, x["why"])] = not_applied.get((kind, x["why"]), 0) + 1
+    for (kind, why), n in sorted(not_applied.items()):
+        print(f"  not applied: {n} {kind} save{'s' if n != 1 else ''}: {why}")
+    for doc in r["not_placed_documents"]:
+        print(f"  {doc['doc']}: {doc['why']} ({doc['saves']} saves, {doc['owner_texts']} owner texts)")
     return built
 
 
@@ -445,7 +523,7 @@ def parser():
     bk.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     bk.set_defaults(run=cmd_backup)
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
-    im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply"])
+    im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply", "waiting-pages"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
     im.add_argument("--words", help="split-apply: the owner's words approving the imported lists")
     im.add_argument("--via", default="the owner, to this session", help="split-apply: who relayed the words")
@@ -453,6 +531,8 @@ def parser():
     im.add_argument("--lists-words-file", help="split-apply: the owner's words on the documents no record places")
     im.add_argument("--held", help="split-apply: the owner's held list as PATH:SHA256")
     im.add_argument("--training", help="split-apply: the owner's training list as PATH:SHA256")
+    im.add_argument("--whole-document-when-unfound", action="store_true",
+                    help="waiting-pages: a stem whose exact page is not in the manifest holds its whole document")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     im.set_defaults(run=cmd_import)
     rm = sub.add_parser("removal", help="list, the owner's yes, apply (rename into _to_delete, verify)")
@@ -478,6 +558,16 @@ def parser():
     pr.add_argument("--add", action="store_true", help="add new pages to the existing manifest (never change one)")
     pr.add_argument("--config")
     pr.set_defaults(run=cmd_pages_register)
+    pm = pg.add_parser("map", help="old page ids (md5[:16]) -> page names, from the pages manifest (written once)")
+    pm.add_argument("--ledger", help="a ledger home: count the old page ids in its keys the map resolves")
+    pm.add_argument("--config")
+    pm.set_defaults(run=cmd_pages_map)
+    dk = sub.add_parser("desk", help="the desk").add_subparsers(dest="desk_command", required=True)
+    dst = dk.add_parser("stamp", help="a desk stamp from a named read of the live desk (written once)")
+    dst.add_argument("live", help="a JSON file: read_at, read_by, desk, newest (per ledger collection)")
+    dst.add_argument("--name", required=True, help="the stamp's name in the desk_stamp input")
+    dst.add_argument("--config")
+    dst.set_defaults(run=cmd_desk_stamp)
     ly = sub.add_parser("layouts", help="layouts from the cutter's page outputs").add_subparsers(dest="layouts_command",
                                                                                                required=True)
     ld = ly.add_parser("derive", help="write each listed page's layout from the one cut root its rows name")

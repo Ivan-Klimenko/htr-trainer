@@ -346,8 +346,10 @@ def test_cli_catalogue_build(sample_setup, capsys):
                datetime.now(timezone.utc))
     capsys.readouterr()
     assert main(["catalogue", "build", "--stamp", "stamp.json", "--config", cfg]) == 0
-    out = capsys.readouterr().out.strip()
+    printed = capsys.readouterr().out.strip().splitlines()
+    out = printed[0]                                  # the summary first, then the owner texts' outcomes
     assert out.startswith("catalogue build ") and out.endswith(": 4 pages, 9 lines, 0 conflicts, 18 saves (18 new)")
+    assert printed[1].startswith("owner texts: current ")
     run = out.split()[2].rstrip(":")
     folder = sample_setup["output_root"] / "catalogue" / run
     assert sorted(p.name for p in folder.iterdir()) == ["build.json", "catalogue.jsonl", "conflicts.json",
