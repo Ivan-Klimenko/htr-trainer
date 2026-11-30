@@ -119,7 +119,7 @@ def cmd_import(args):
         from . import importing_labels
 
         try:
-            print(importing_labels.import_labels(cfg, args.name, args.catalogue, args.made_before))
+            print(importing_labels.import_labels(cfg, args.name, args.catalogue, args.made_before, args.owner_words))
         except importing.ImportStopped as e:
             print(f"machine labels: {e}")
             return 1
@@ -589,6 +589,7 @@ def parser():
     im.add_argument("--training", help="split-apply: the owner's training list as PATH:SHA256")
     im.add_argument("--catalogue", help="machine-labels: a written catalogue build (its folder)")
     im.add_argument("--made-before", help="machine-labels: when the approved set was made (UTC)")
+    im.add_argument("--owner-words", help="machine-labels: the owner's words (records/owner_words/<name>.txt) they rest on")
     im.add_argument("--whole-document-when-unfound", action="store_true",
                     help="waiting-pages: a stem whose exact page is not in the manifest holds its whole document")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

@@ -366,6 +366,12 @@ def write_readout(folder, text, record):
 def update_best(cfg, version, candidate):
     """Keep one best-model record; -> "new best: …", "tie: … and …" or "not better: …", said at once."""
     release.require("the best-model record", cfg=cfg)
+    if candidate.get("card"):
+        from . import cards
+
+        if cards.approved_unseen(cfg, candidate["card"]):
+            raise ScoreError(f"{candidate['card']} was approved unseen; it becomes best only after the owner approves "
+                             "it seen")
     path = records_home(cfg, "best_model.json")
     keep = {"name": candidate["name"], "model_sha256": candidate["model_sha256"], "test_version": version,
             "rows": candidate["rows"]}

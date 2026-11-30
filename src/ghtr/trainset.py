@@ -123,6 +123,20 @@ def returned_group(rows, returned):
     return {"rows": len(mine), "label_sources": sources, "check": sorted({returned[r["label"]]["check"] for r in mine})}
 
 
+def pending_sources(cfg, params, section, count):
+    """Every choice of this set that rests on the owner's words, pending their review."""
+    out = []
+    if params.get("label_method"):
+        from . import labels
+
+        pending = labels.load_methods(cfg, count).get(params["label_method"], {}).get("_pending")
+        if pending:
+            out.append(pending)
+    if section and section.get("pending"):
+        out.append(section["pending"])
+    return out
+
+
 def synthetic_part(cfg, params, count):
     """-> (synthetic rows, synthetic validation rows, their pictures, the plan's section) as the card asks."""
     if not params.get("synthetic"):
@@ -169,4 +183,5 @@ def build(cfg, catalogue, name, params, now, reference=None):
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
+    plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
     return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)

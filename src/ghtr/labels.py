@@ -11,6 +11,7 @@ import hashlib
 import json
 import tomllib
 
+from .owner_sources import OwnerSourceError, pending_or_none
 from .roots import check_input, records_home
 from .split import SplitError, check_source
 from .stops import BuildStopped
@@ -29,10 +30,17 @@ def load_methods(cfg, ledger_count):
     for name, row in sorted(methods.items()):
         if row.get("kind") not in KINDS:
             raise BuildStopped(f"label method {name}: kind {row.get('kind')!r} is not one of {', '.join(KINDS)}")
-        try:
-            check_source(f"label method {name}", row.get("source"), decisions, ledger_count)
-        except SplitError as e:
-            raise BuildStopped(str(e)) from None
+        source = str(row.get("source", ""))
+        if source.startswith("ledger:"):
+            try:
+                check_source(f"label method {name}", source, decisions, ledger_count)
+            except SplitError as e:
+                raise BuildStopped(str(e)) from None
+        else:
+            try:
+                row["_pending"] = pending_or_none(cfg, f"label method {name}", source)
+            except OwnerSourceError as e:
+                raise BuildStopped(str(e)) from None
         if not row.get("threshold_source"):
             raise BuildStopped(f"label method {name}: its threshold has no source")
     return methods

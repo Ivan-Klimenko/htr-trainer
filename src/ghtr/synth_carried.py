@@ -11,7 +11,7 @@ import tomllib
 
 from .roots import check_input, records_home
 from .script import script_of
-from .split import SplitError, check_source
+from .owner_sources import OwnerSourceError, pending_or_none
 from .synth import HANDWRITING, HANDWRITING_POINTS, SynthError, characters
 
 REMAKE = "not re-makeable by this package"
@@ -27,9 +27,8 @@ def load_pool(cfg, name, ledger_count):
     if not str(entry.get("exception", "")).strip():
         raise SynthError(f"carried synthetic pool {name}: no exception in words")
     try:
-        check_source(f"carried synthetic pool {name}", entry.get("source"), records_home(cfg, "decisions"),
-                     ledger_count)
-    except SplitError as e:
+        entry["_pending"] = pending_or_none(cfg, f"carried synthetic pool {name}", entry.get("source"), words_only=True)
+    except OwnerSourceError as e:
         raise SynthError(str(e)) from None
     return entry
 
@@ -92,7 +91,7 @@ def draw(cfg, values, ledger_count):
                "validation": {"name": f"{name}/undrawn", "rows": len(undrawn),
                               "use": "a logged curve only; the checkpoint is not chosen on it"},
                "shares": {"handwriting": hw, "printed": 1 - hw}, "characters": characters(used),
-               "made_by": entry["renderer"], "remake": REMAKE, "view": VIEW, "fonts": fonts,
+               "pending": entry["_pending"], "made_by": entry["renderer"], "remake": REMAKE, "view": VIEW, "fonts": fonts,
                "families": dict(sorted(_count(used, "family").items()))}
     return parts["train"], parts["validation"], pictures, section
 

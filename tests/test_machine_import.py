@@ -72,8 +72,11 @@ def _setup(sample_setup, tmp_path, mix=MIX, rules=RULES):
 def _import(s, capsys=None, made_before="2026-01-08T00:00:00Z"):
     from ghtr.cli import main
 
+    words = s["records_root"] / "owner_words"
+    words.mkdir(exist_ok=True)
+    (words / "w1.txt").write_text("made-up owner words: train it as before", encoding="utf-8")
     code = main(["import", "machine-labels", "p2f1", "--catalogue", str(s["run"]), "--made-before", made_before,
-                 "--config", str(s["config"])])
+                 "--owner-words", "w1", "--config", str(s["config"])])
     return code, (capsys.readouterr().out if capsys else "")
 
 
@@ -100,7 +103,7 @@ def test_machine_labels_import(sample_setup, tmp_path, capsys):
     assert m["kind"] == "base" and m["files"] == {"p2f_1.jsonl": hashlib.sha256(
         (s["data_root"] / "machine_labels" / "p2f_1.jsonl").read_bytes()).hexdigest()}
     assert "per-row agreement was not kept" in m["threshold_source"]
-    assert m["source"].startswith("decision:IMP-machine-labels")
+    assert (m["source"], m["pending"]) == ("owner_words:w1", True)
     listed = [json.loads(x) for x in (s["output_root"] / "import" / "p2f1" / "listed.jsonl").read_text(encoding="utf-8")
               .splitlines()]
     assert {(x["stem"], x["why"]) for x in listed} == {("rp__docT__p1__l01", "its document's role is test")}

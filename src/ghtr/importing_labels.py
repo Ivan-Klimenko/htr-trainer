@@ -56,12 +56,17 @@ def cut_for(line, kind, made_before):
     return (layout[-1]["cut"], None) if layout else (None, "the line has no layout cut")
 
 
-def import_labels(cfg, name, catalogue_run, made_before):
+def import_labels(cfg, name, catalogue_run, made_before, owner_words):
     """-> the summary; writes the labels, the method entry, its decision and the listing."""
     out_folder = check_input(cfg, "machine_labels", "read")
     target = out_folder / FILE
     if target.exists():
         raise ImportStopped(f"{FILE} exists; machine labels are written once")
+    from .owner_sources import owner_words_file
+
+    if not owner_words or not owner_words_file(cfg, owner_words).is_file():
+        raise ImportStopped(f"the labels rest on the owner's words: no owner's words {owner_words!r} in "
+                            "records/owner_words")
     made_before = ledger.to_utc(made_before, "--made-before")
     mix, mix_entry = carried(cfg, "p2f_mix")
     rules = {r["stem"]: r for r in carried(cfg, "p2f_rules")[0]}
@@ -111,15 +116,11 @@ def import_labels(cfg, name, catalogue_run, made_before):
                                          encoding="utf-8")
     out_folder.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    decision_id = f"IMP-machine-labels-{name}"
-    decisions = records_home(cfg, "decisions")
-    decisions.mkdir(parents=True, exist_ok=True)
-    (decisions / f"{decision_id}.json").write_text(json.dumps({
-        "id": decision_id, "date": datetime.now().date().isoformat(),
-        "decision": f"the approved run's rows as machine labels of method {METHOD}",
-        "by": "the research session htr-e8, under the owner's unseen approval of the first training (30 Nov)",
-        "inputs": {"p2f_mix": mix_entry, "made_before": made_before}}, ensure_ascii=False, indent=1) + "\n",
-        encoding="utf-8")
+    (report / "provenance.json").write_text(json.dumps({
+        "what": f"the approved run's rows as machine labels of method {METHOD}", "made": datetime.now().isoformat(),
+        "chosen_by": "the sessions under the owner's words, not yet seen by the owner; pending their review",
+        "rests_on": f"owner_words:{owner_words}", "inputs": {"p2f_mix": mix_entry, "made_before": made_before}},
+        ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     methods = records_home(cfg, "label_methods.toml")
     text = methods.read_text(encoding="utf-8") if methods.exists() else ""
     if f'[methods."{METHOD}"]' in text:
@@ -127,7 +128,7 @@ def import_labels(cfg, name, catalogue_run, made_before):
     q = lambda v: json.dumps(v, ensure_ascii=False)       # noqa: E731
     methods.write_text(text + ("\n" if text else "") + f'[methods."{METHOD}"]\nkind = "base"\nthreshold = 0.0\n'
                        f"threshold_source = {q(WORDS)}\nchanges = {q(['no per-row agreement'])}\n"
-                       f'source = "decision:{decision_id}"\nfiles = {{ {q(FILE)} = "{hashlib.sha256(data).hexdigest()}" }}\n',
+                       f'source = "owner_words:{owner_words}"\npending = true\nfiles = {{ {q(FILE)} = "{hashlib.sha256(data).hexdigest()}" }}\n',
                        encoding="utf-8")
     owner = sum(1 for r in rows if r.get("owner_row"))
     masked = sum(1 for r in rows if r["doubt"])

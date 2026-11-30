@@ -267,6 +267,47 @@ def approve(cfg, card_id, words, via):
     write_record(path, (json.dumps(history, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
 
 
+def approve_unseen(cfg, card_id, owner_words, via):
+    """Record an approval made unseen on the owner's words (a file in records/owner_words): bound to that file's
+    sha256 and to the card and the sheet as they are; reviewed by the owner later."""
+    import hashlib
+
+    from .owner_sources import owner_words_file
+
+    release.require("a card approval", cfg=cfg)
+    card = load(cfg, card_id)
+    folder = sheet_folder(cfg, card_id, card.sha256)
+    if not (folder / "sheet.png").is_file():
+        raise CardError(f"{card_id}: no sample sheet; make it before the approval")
+    path = owner_words_file(cfg, owner_words)
+    if not path.is_file():
+        raise CardError(f"{card_id}: no owner's words {owner_words} in records/owner_words")
+    history_path = approvals_path(cfg, card_id)
+    history = (json.loads(history_path.read_text(encoding="utf-8")) if history_path.is_file()
+               else {"card": card_id, "approvals": []})
+    history["approvals"].append({"kind": "unseen", "owner_words": owner_words,
+                                 "owner_words_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 "words": f"approved unseen, on the owner's words of {owner_words}, for review in the "
+                                          "morning",
+                                 "card_sha256": card.sha256, "sheet_sha256": sheet_hashes(folder), "via": via,
+                                 "at": datetime.now(timezone.utc).isoformat()})
+    write_record(history_path, (json.dumps(history, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+
+
+def check_pending(card_id, plan, approval):
+    """A set resting on the owner's words X runs only under a card approved unseen on X."""
+    for source in plan.get("pending_sources", []):
+        words = source["rests_on"].split(":", 1)[1]
+        if approval.get("kind") != "unseen" or approval.get("owner_words") != words:
+            raise CardError(f"{card_id}: its set rests on the owner's words of {words}, pending their review; the card "
+                            "is not approved unseen on them")
+
+
+def approved_unseen(cfg, card_id):
+    approval = latest_approval(cfg, card_id)
+    return bool(approval) and approval.get("kind") == "unseen"
+
+
 def latest_approval(cfg, card_id):
     """The latest approval of this card, or None."""
     path = approvals_path(cfg, card_id)
@@ -316,6 +357,7 @@ def preflight(cfg, card_id):
         raise CardError(f"{card_id}: trainset {card.trainset} does not exist") from None
     if plan.get("card") != card_id or plan.get("card_sha256") != card.sha256:
         raise CardError(f"trainset {card.trainset} was built from card {card_id} at another version")
+    check_pending(card_id, plan, approval)
     evaluation = card.fields["evaluation"]
     current = testset.current(records_home(cfg, "tests"))
     if evaluation["test"] not in ("current", current) and not evaluation.get("why"):

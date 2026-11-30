@@ -20,7 +20,6 @@ import pytest
 
 from test_cards import _ready, prepared  # noqa: F401  (the card tests' fixture)
 
-unseen = pytest.mark.xfail(strict=True, reason="tests-first: unseen approval, pending sources, time limit (0.2.11)")
 WORDS = "made-up owner words: start it without me, mark what you chose"
 
 
@@ -31,7 +30,6 @@ def _words(sample_setup, name="w1", text=WORDS):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-@unseen
 def test_an_unseen_approval_is_bound_to_the_owners_words(sample_setup, prepared):  # noqa: F811
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -48,7 +46,6 @@ def test_an_unseen_approval_is_bound_to_the_owners_words(sample_setup, prepared)
     cards.preflight(cfg, "C0001")
 
 
-@unseen
 @pytest.mark.parametrize("approval, ok", [
     ({"kind": "unseen", "owner_words": "w1"}, True),
     ({"kind": "unseen", "owner_words": "w2"}, False),
@@ -67,7 +64,6 @@ def test_pending_sources_need_an_unseen_approval_on_the_same_words(approval, ok)
         cards.check_pending("C0001", plan, approval)
 
 
-@unseen
 def test_a_carried_pool_rests_on_the_owners_words_and_the_plan_says_so(sample_setup, tmp_path):
     """synthetic: Every synthetic picture can be re-made"""
     from test_carried_synth import _pool, _set
@@ -78,17 +74,15 @@ def test_a_carried_pool_rests_on_the_owners_words_and_the_plan_says_so(sample_se
     _pool(sample_setup)
     path = sample_setup["records_root"] / "synthetic_carried.toml"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace('source = "decision:D0001"', 'source = "owner_words:w1"\npending = true'),
-                    encoding="utf-8")
     ts = _set(sample_setup, tmp_path)
     assert list(ts.plan)[0] == "pending_sources"
     assert ts.plan["pending_sources"] == [{"what": "carried synthetic pool pool1", "rests_on": "owner_words:w1"}]
-    path.write_text(text, encoding="utf-8")                                   # a session's decision as the source
+    path.write_text(text.replace('source = "owner_words:w1"', 'source = "decision:D0001"'),
+                    encoding="utf-8")                                         # a decision, not the owner's words
     with pytest.raises(trainset.TrainSetError, match="carried synthetic pool pool1 rests on no owner's words"):
         _set(sample_setup, tmp_path / "again")
 
 
-@unseen
 def test_a_card_approved_unseen_never_becomes_best(sample_setup, prepared):  # noqa: F811
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards, scoring
@@ -102,7 +96,6 @@ def test_a_card_approved_unseen_never_becomes_best(sample_setup, prepared):  # n
                                                          "card": "C0001"})
 
 
-@unseen
 def test_a_job_past_its_time_limit_is_failed(sample_setup):
     """queue: Every GPU job goes through one queue"""
     from ghtr import queue, release
@@ -129,7 +122,6 @@ def test_a_job_past_its_time_limit_is_failed(sample_setup):
     assert alive == ""                                        # the step's children are gone too
 
 
-@unseen
 @pytest.mark.parametrize("source, ok", [("owner_words:w1", True), ("decision:IMP-by-a-session", False)])
 def test_label_method_sources(sample_setup, tmp_path, source, ok):
     """labels: A labelling method comes with its whole list of changes"""

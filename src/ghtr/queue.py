@@ -227,11 +227,26 @@ def run_step(cfg, record, step, log, device):
                                    start_new_session=True)       # its own process group: a stop ends its children
         record.update({"pid": process.pid, "pid_started": process_started(process.pid), "step": step["name"]})
         save(cfg, "running", record)
-        return process.wait()
+        limit = record.get("time_limit_minutes")
+        if limit is None:
+            return process.wait()
+        left = max(0.0, record.setdefault("_deadline", time.monotonic() + float(limit) * 60) - time.monotonic())
+        try:
+            return process.wait(timeout=left)
+        except subprocess.TimeoutExpired:                    # the time limit: the step's whole process group ends
+            record["_time_limited"] = True
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                return process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                return process.wait()
 
 
 def judge(cfg, record, step, code, log):
     """-> (exit, reason) when the step ends the job, else None."""
+    if record.pop("_time_limited", False):
+        return code or 1, f"time limit {record['time_limit_minutes']} min"
     if (queue_home(cfg) / "stops" / record["name"]).exists():
         return code or 1, "stopped by ghtr queue stop"
     if code != 0:

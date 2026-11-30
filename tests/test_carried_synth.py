@@ -52,8 +52,12 @@ def _pool(sample_setup, groups=("handwriting",) * 17 + ("printed",) * 3 + ("hand
     (sample_setup["records_root"] / "synthetic_carried.toml").write_text(
         f'[pools.pool1]\npool_sha256 = "{hashlib.sha256(text.encode()).hexdigest()}"\n'
         f'drawn_sha1 = "{hashlib.sha1(chr(10).join(drawn).encode()).hexdigest()}"\n'
-        f'renderer = "{RENDERER}"\nretired_families = ["letters"]\nexception = "{words}"\nsource = "decision:D0001"\n',
+        f'renderer = "{RENDERER}"\nretired_families = ["letters"]\nexception = "{words}"\nsource = "owner_words:w1"\n'
+        'pending = true\n',
         encoding="utf-8")
+    words = sample_setup["records_root"] / "owner_words"
+    words.mkdir(exist_ok=True)
+    (words / "w1.txt").write_text("made-up owner words: carry it", encoding="utf-8")
     text = sample_setup["config"].read_text(encoding="utf-8")
     sample_setup["config"].write_text(text.replace("[inputs]\n", '[inputs]\n"synthetic_carried" = ["train", "read", "list"]\n'),
                                       encoding="utf-8")
@@ -89,7 +93,7 @@ def test_carried_rows_are_exactly_the_runs_draw(sample_setup, tmp_path):
     section = ts.plan["synthetic"]
     assert section["carried"] == {"pool": "pool1", "drawn": len(drawn), "drawn_sha1_matches_record": True,
                                   "exception": "made-up words: carry the pool for the first run",
-                                  "source": "decision:D0001"}
+                                  "source": "owner_words:w1"}
     assert section["validation"]["name"] == "pool1/undrawn" and section["validation"]["rows"] == 2
     assert section["shares"]["handwriting"] == pytest.approx(17 / 20)
 
