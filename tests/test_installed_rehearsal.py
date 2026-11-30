@@ -56,7 +56,6 @@ def test_installed_rehearsal_without_the_browser_fails_at_desk(installed, tmp_pa
     assert "playwright install chromium" in done.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_no_numpy_warning_on_the_command_line():
     """rehearsal: One rehearsal command, two levels"""
     import sys

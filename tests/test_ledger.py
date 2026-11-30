@@ -207,7 +207,7 @@ def test_cli_sync_reads_through_the_registry(sample_setup, tmp_path, capsys):
 
 
 def test_offset_times_are_ordered_in_utc(tmp_path):
-    """ledger: Every owner save is kept once, in order"""
+    """ledger: Save times are full moments, ordered in UTC"""
     from ghtr import ledger
 
     # As text "11:30+03:00" sorts after "09:00Z"; in UTC it is 08:30, the earlier save.
@@ -220,7 +220,7 @@ def test_offset_times_are_ordered_in_utc(tmp_path):
 
 
 def test_known_bad_incomplete_times_are_refused(tmp_path):
-    """ledger: Every owner save is kept once, in order"""
+    """ledger: Save times are full moments, ordered in UTC"""
     from ghtr import ledger
 
     for at in ["2026-01-07T09:00Z", "2026-01-07", "2026-01-07T09:00:00", "07.01.2026 09:00:00"]:
