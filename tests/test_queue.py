@@ -6,7 +6,8 @@ logs/<job>.log. A job file names its steps (each a command and the files it must
 card a training or reading job runs under, the files to freeze and the jobs it waits for. `queue.add(cfg, job)` adds it;
 `queue.work_once(cfg, gpu)` takes the oldest pending job that is not waiting, runs preflight, then each step in order;
 a step that exits non-zero, or exits 0 without writing its files, fails the job at that step. The log's first and last
-lines name the job, its GPU, its version and (last) its exit.
+lines name the job, its GPU, its version and (last) its exit. The hashes of the frozen files are taken when the job is
+added; a change while it waits fails its preflight, a change during a step fails the job after that step.
 """
 import json
 import sys
@@ -142,12 +143,29 @@ def test_freeze_watch_reports_change(sample_setup, tmp_path):
     cfg = _cfg(sample_setup)
     frozen = tmp_path / "settings.toml"
     frozen.write_text("steps = 20\n", encoding="utf-8")
-    queue.add(cfg, _job("j", [_step("edit", f"open({str(frozen)!r}, 'w').write('steps = 30\\n')")],
-                        freeze=[str(frozen)]))
+    queue.add(cfg, _job("j", [_step("edit", f"open({str(frozen)!r}, 'w').write('steps = 30\\n')"),
+                              _step("after", "pass")], freeze=[str(frozen)]))
     queue.work_once(cfg, "cpu")
-    [change] = _record(sample_setup, "done", "j")["frozen_changes"]
+    record = _record(sample_setup, "failed", "j")
+    assert record["reason"] == f"frozen file changed: {frozen}" and record["steps_run"] == ["edit"]
+    [change] = record["frozen_changes"]
     assert change["file"] == str(frozen) and change["before"] != change["after"] and len(change["after"]) == 64
     assert f"frozen file changed: {frozen}" in (_home(sample_setup) / "logs" / "j.log").read_text(encoding="utf-8")
+
+
+@NOT_BUILT
+def test_frozen_file_changed_while_pending(sample_setup, tmp_path):
+    """queue: Files a job uses are frozen while it runs"""
+    from ghtr import queue
+
+    cfg = _cfg(sample_setup)
+    frozen = tmp_path / "settings.toml"
+    frozen.write_text("steps = 20\n", encoding="utf-8")
+    queue.add(cfg, _job("j", [_step("only", "pass")], freeze=[str(frozen)]))
+    frozen.write_text("steps = 30\n", encoding="utf-8")
+    queue.work_once(cfg, "cpu")
+    record = _record(sample_setup, "failed", "j")
+    assert record["reason"] == f"preflight: frozen file changed: {frozen}" and record["steps_run"] == []
 
 
 # --- Own processes only ---------------------------------------------------------------------------------------------

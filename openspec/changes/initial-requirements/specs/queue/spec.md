@@ -27,15 +27,15 @@ Before a job starts, the queue SHALL run its preflight: the release check, the i
 - **THEN** it fails at preflight with "no approval"
 
 ### Requirement: Files a job uses are frozen while it runs
-The queue SHALL record the hash of every file a job will read at start, and SHALL report any change while the job runs or waits.
+The queue SHALL record the hash of every file a job will read when it is added; a change while the job waits SHALL fail its preflight, and a change during a step SHALL fail the job after that step, both naming the file and its two hashes.
 
 - **Source:** the project's standing rule (never change a file a running job uses); old spec "Frozen files".
 - **Mark:** **RIGHT**.
 - **Test:** `test_freeze_watch_reports_change`.
 
 #### Scenario: Known-bad: a configuration file edited mid-run
-- **WHEN** the freeze watch checks
-- **THEN** it reports the file and both hashes
+- **WHEN** the freeze watch checks after the step
+- **THEN** the job fails with "frozen file changed: <file>" and both hashes, and no later step runs
 
 ### Requirement: Only own processes are stopped
 A command that stops a process SHALL stop only processes it started, identified by the queue's own records, never by name or pattern.
