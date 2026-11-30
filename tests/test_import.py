@@ -333,3 +333,73 @@ def test_a_box_in_the_line_map_waits(setup):
                                      {"text": "made-up w"})]))
     acc = importing.dry_run(_cfg(setup), "box", NOW)
     assert acc["waiting"] == {importing.WAIT_BOX: 1} and acc["unexplained"] == 0
+
+
+dated = pytest.mark.xfail(strict=True, reason="tests-first: date-only old times (0.2.5)")
+TABLE_EX = TABLE.replace('[kinds]\n', '[kinds]\nexclusion = "flags"\n')
+CORNERS = [[1, 2], [9, 2], [9, 8], [1, 8]]
+
+
+@dated
+def test_a_date_only_row_takes_its_recording_bound(setup):
+    """ledger: The existing owner ledger is imported once, completely
+
+    A row the old ledger dated without a time takes, as its time, the time of the last full-time row before it in the
+    old chain (the old ledger had recorded that row before this one): a recording bound, marked as such, never the
+    moment the owner acted; the date given and where the bound comes from are kept beside it."""
+    from ghtr import importing
+
+    rows = _rows(extra=[("cutfix", "cutfix:cf1__d1__d1__p01__l03", "2026-01-06T09:00:00Z", {"corners": CORNERS}),
+                        ("exclusion", "exclusion:rd1__d1__d1__p01__l03", "2026-01-06", {"reason": "made-up: printed",
+                                                                                         "source": "x"})])
+    _register(setup, rows, TABLE_EX)
+    acc = importing.dry_run(_cfg(setup), "dated", NOW)
+    export = json.loads((setup["output_root"] / "import" / "dated" / "export.json").read_text(encoding="utf-8"))
+    [flag] = [e for e in export["collections"]["flags"] if e["fields"].get("reason") == "made-up: printed"]
+    assert flag["at"] == "2026-01-06T09:00:00Z"
+    assert flag["fields"]["at_given"] == "2026-01-06"
+    assert flag["fields"]["at_from"] == ("recorded in the old ledger after seq 10 at 2026-01-06T09:00:00Z; the old "
+                                         "record gave only a date")
+    assert flag["fields"]["at_kind"] == "the old ledger's recording time, not the moment the owner acted"
+    assert acc["date_only"] == [{"seq": 11, "bound_seq": 10, "at": "2026-01-06T09:00:00Z", "state": "carried"}]
+
+
+@dated
+def test_every_imported_save_keeps_its_old_seq(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    importing.dry_run(_cfg(setup), "seqs", NOW)
+    export = json.loads((setup["output_root"] / "import" / "seqs" / "export.json").read_text(encoding="utf-8"))
+    saves = [e for c in export["collections"].values() for e in c]
+    assert saves and all(isinstance(e["fields"].get("old_seq"), int) for e in saves)
+
+
+@dated
+def test_a_date_only_row_without_a_bound_or_contradicted_stops(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    first = [{"seq": 1, "kind": "exclusion", "key": "exclusion:rd1__d1__d1__p01__l03", "at": "2026-01-06", "payload": {}}]
+    with pytest.raises(importing.ImportStopped, match=r"^seq 1: a date-only time with no full time before it"):
+        importing.recording_bounds(first)
+    later = [{"seq": 10, "kind": "msg", "key": "msg:mb__002", "at": "2026-01-07T09:00:00Z", "payload": {}},
+             {"seq": 11, "kind": "exclusion", "key": "exclusion:rd1__d1__d1__p01__l03", "at": "2026-01-06", "payload": {}},
+             {"seq": 12, "kind": "answer", "key": "answer:rd1__d1__d1__p01__l03", "at": "2026-01-06T10:00:00Z",
+              "payload": {"text": "x"}}]
+    with pytest.raises(importing.ImportStopped, match=r"^seq 11: a later save on this line \(seq 12\) is earlier than "
+                                                      r"its recording bound"):
+        importing.recording_bounds(later)
+
+
+@dated
+def test_a_recording_time_never_starts_the_two_minute_carry():
+    """catalogue: A text belongs to the cut it was checked on"""
+    from ghtr import texts
+
+    answer = {"kind": "answer", "n": 1, "utc": "2026-01-06T09:00:00.000Z",
+              "fields": {"cut": "kaaaa", "text": "made-up", "at_kind": "the old ledger's recording time, not the moment "
+                                                                      "the owner acted"}}
+    fix = {"kind": "cut fix", "n": 2, "utc": "2026-01-06T09:01:00.000Z", "fields": {"corners": CORNERS}}
+    entries = texts.text_entries({"saves": [answer, fix]})
+    assert [e["checked_by"] for e in entries] == ["typed"]
