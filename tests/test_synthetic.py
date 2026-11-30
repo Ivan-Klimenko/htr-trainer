@@ -18,7 +18,6 @@ import pytest
 from conftest import SAMPLE_INPUTS, stamp_for, sync_exports, write_config
 
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 SANS = ("package:NotoSansGeorgian[wdth,wght].ttf", "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9")
 SERIF = ("package:NotoSerifGeorgian[wdth,wght].ttf", "a13a90c44a612ab80f79032d3edbbc7f6757f0c6b1613dba1a92f38077cccc57")
@@ -303,7 +302,6 @@ def test_known_bad_sheet_without_synthetic_rows(synth_card, monkeypatch):
 
 # --- The synthetic validation curve: logged when the card asks, never part of the choice -----------------------------
 
-@NOT_BUILT
 def test_synthetic_validation_curve_when_asked(synth_card):
     """training: Saved model and evaluation"""
     __import__("torch")

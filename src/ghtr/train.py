@@ -33,6 +33,16 @@ def trainset_folder(cfg, card):
     return existing_run(cfg, "trainsets", card.trainset)
 
 
+def curves(card):
+    return list(card.optional("curves") or [])
+
+
+def synthetic_validation_rows(cfg, card):
+    """The named synthetic validation draw, read only for a logged curve the card asks for."""
+    folder = trainset_folder(cfg, card)
+    return [dict(row, _folder=str(folder)) for row in read_manifest(folder, "synthetic_validation")]
+
+
 def validation_rows(cfg, card):
     """The validation rows of the card's training set, each with the folder its picture is in."""
     folder = trainset_folder(cfg, card)
@@ -66,7 +76,8 @@ def last(scores, checkpoints):
     return max(checkpoints)
 
 
-CHOICES = {"lowest validation loss": lowest_validation_loss, "last": last}
+CHOICES = {"lowest validation loss on real validation rows": lowest_validation_loss, "last": last}
+CURVES = ("synthetic validation",)        # extra logged curves a card may ask for; never part of the choice
 
 
 def choose(rule, scores, checkpoints):
@@ -101,7 +112,9 @@ def receipt(cfg, card):
             "plan_files": plan["files"], "split": plan["split"],
             "rows": {"real": len(rows), "synthetic": len(read_manifest(folder, "synthetic")),
                      "samples": sum(one_pass.values()), "repeats": repeats},
-            "validation_rows": len(validation_rows(cfg, card)), "masked_rows": sum(1 for r in rows if r["mask"]),
+            "validation_rows": len(validation_rows(cfg, card)),
+            "validation": {"read": ["real"] + (["synthetic"] if "synthetic validation" in curves(card) else []),
+                           "chooses": "real"}, "masked_rows": sum(1 for r in rows if r["mask"]),
             "label_sources": sources, "recipe": {k: card.value(k) for k in card.fields["recipe"]},
             "doubt_rule": card.value("doubt"), "processor": dict(models.SETTINGS[card.value("model")]),
             "charset": charset_of(cfg, card), "band": {str(k): list(v) for k, v in band.items()} if band else NO_BAND,
@@ -122,6 +135,14 @@ def check_receipt(cfg, card, got):
     if [got["rows"][k] for k in ("real", "synthetic", "samples", "repeats")] != \
             [plan[k] for k in ("real", "synthetic", "samples", "repeats")]:
         raise TrainingStopped(f"plan: the loader gives {got['rows']}, the plan says {plan}")
+    if "synthetic" in card.value("choose"):
+        raise TrainingStopped(f"card: choose {card.value('choose')!r}: the checkpoint is chosen on real validation rows "
+                              "only; synthetic validation is a logged curve")
+    for name in curves(card):
+        if name not in CURVES:
+            raise TrainingStopped(f"card: curve {name!r} is not a known curve (known: {', '.join(CURVES)})")
+    if "synthetic validation" in curves(card) and not synthetic_validation_rows(cfg, card):
+        raise TrainingStopped(f"card: curves asks for synthetic validation, but trainset {card.trainset} has none")
     if card.value("choose") not in CHOICES:
         raise TrainingStopped(f"card: choose {card.value('choose')!r} is not a known rule (known: "
                               f"{', '.join(sorted(CHOICES))})")
@@ -187,6 +208,7 @@ def start(cfg, card, folder):
 def loop(cfg, card, model, folder):
     """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out."""
     data, validation, band = trainset_folder(cfg, card), validation_rows(cfg, card), band_of(card)
+    synthetic = synthetic_validation_rows(cfg, card) if "synthetic validation" in curves(card) else []
     optimiser = torch.optim.Adam(model.net.parameters(), lr=card.value("lr"))
     checkpoints, curve = {}, []
     with (folder / "curve.jsonl").open("w", encoding="utf-8") as log:
@@ -199,6 +221,9 @@ def loop(cfg, card, model, folder):
             points = [{"step": step, "loss": round(loss.item(), 6)}]
             if step % card.value("val_every") == 0:
                 points.append({"step": step, "validation_loss": evaluate(model, validation)["validation_loss"]})
+                if synthetic:                                    # logged only; save() chooses on validation_loss
+                    points.append({"step": step,
+                                   "synthetic_validation_loss": evaluate(model, synthetic)["validation_loss"]})
                 if not (folder / "first_evaluation.json").exists():
                     write_json(folder / "first_evaluation.json", points[-1])
             for point in points:

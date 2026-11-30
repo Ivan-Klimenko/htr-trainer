@@ -18,7 +18,6 @@ import pytest
 from conftest import stamp_for, sync_exports
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def _cfg(sample_setup):
@@ -115,7 +114,6 @@ def test_environment_in_receipt(ready, monkeypatch):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
 
 
-@NOT_BUILT
 def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     """training: Saved model and evaluation"""
     result = _run(ready)
@@ -273,7 +271,6 @@ def test_validation_roles_come_from_the_build(ready):
     assert receipt["split"]["docV"]["role"] == "validation"              # the build's split, from the plan
 
 
-@NOT_BUILT
 def test_choice_rule_is_the_cards(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -286,7 +283,6 @@ def test_choice_rule_is_the_cards(ready):
     assert (result["chosen"], result["chosen_by"]) == (20, "last")
 
 
-@NOT_BUILT
 def test_known_bad_unknown_choice_rule(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -297,7 +293,6 @@ def test_known_bad_unknown_choice_rule(ready):
     assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
 
 
-@NOT_BUILT
 def test_choice_names_the_rows_it_chooses_on(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -307,7 +302,6 @@ def test_choice_names_the_rows_it_chooses_on(ready):
     assert receipt["validation"] == {"read": ["real"], "chooses": "real"}
 
 
-@NOT_BUILT
 def test_known_bad_choice_on_synthetic_validation(ready):
     """training: Saved model and evaluation"""
     from ghtr import train

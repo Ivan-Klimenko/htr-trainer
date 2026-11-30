@@ -44,6 +44,10 @@ A run SHALL keep its checkpoints at the card's steps and save the average the ca
 - **Mark:** **RIGHT**.
 - **Test:** `test_checkpoint_choice_never_uses_test`.
 
+#### Scenario: The rows the checkpoint is chosen on
+- **WHEN** a card names its choice rule
+- **THEN** the rule names real validation rows; a card choosing on synthetic validation is refused, and a synthetic validation curve is only logged
+
 #### Scenario: A test set passed as validation
 - **WHEN** the job starts
 - **THEN** the receipt refuses it
