@@ -1,0 +1,156 @@
+"""config: One configuration file names every root; The data root is read-only; Inputs are registered.
+
+The package reads its roots only from one configuration file, given by `--config` or the GHTR_CONFIG variable (no
+default); it writes only under <output root>/<command>/<run>; every folder it reads is listed in the file's [inputs]
+table with the uses allowed (train, test, read, list).
+"""
+import builtins
+import io
+import os
+import re
+import stat
+from pathlib import Path
+
+import pytest
+
+from conftest import write_config
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src" / "ghtr"
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+# A machine path in code: a home, user, mount or temp folder, a drive letter, or a path starting at "~/".
+MACHINE_PATH = re.compile(r"""["'](?:~/|/Users/|/home/|/mnt/|/Volumes/|/private/|/tmp/|/var/|/srv/|/data/|[A-Za-z]:\\)""")
+
+
+def machine_paths(folder):
+    """-> list of "<file>:<line>: <text>" for every machine path in the .py files under folder."""
+    out = []
+    for p in sorted(Path(folder).rglob("*.py")):
+        for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if MACHINE_PATH.search(line):
+                out.append(f"{p.relative_to(folder)}:{i}: {line.strip()}")
+    return out
+
+
+@NOT_BUILT
+def test_config_is_the_only_path_source():
+    """config: One configuration file names every root"""
+    assert SRC.is_dir(), "no package yet"
+    assert machine_paths(SRC) == []
+
+
+def test_known_bad_machine_path_in_code_is_found(tmp_path):
+    """config: One configuration file names every root"""
+    (tmp_path / "builder.py").write_text('OUT = "/home/someone/project/outputs"\n', encoding="utf-8")
+    (tmp_path / "clean.py").write_text("def f(root):\n    return root / 'lines'\n", encoding="utf-8")
+    assert machine_paths(tmp_path) == ['builder.py:1: OUT = "/home/someone/project/outputs"']
+
+
+@NOT_BUILT
+def test_missing_config_stops(tmp_path, monkeypatch, capsys):
+    """config: One configuration file names every root"""
+    from ghtr.cli import main
+
+    opened = []
+    real_open = io.open
+
+    def spy(f, *a, **k):
+        opened.append(str(f))
+        return real_open(f, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", spy)
+    monkeypatch.setattr(io, "open", spy)
+    monkeypatch.delenv("GHTR_CONFIG", raising=False)
+
+    assert main(["rehearse"]) == 2
+    assert "no configuration file given (--config or GHTR_CONFIG)" in capsys.readouterr().err
+
+    missing = tmp_path / "nowhere.toml"
+    assert main(["rehearse", "--config", str(missing)]) == 2
+    assert f"configuration file not found: {missing}" in capsys.readouterr().err
+    assert [f for f in opened if str(tmp_path) in f] == []
+
+
+@NOT_BUILT
+def test_config_from_environment(sample_setup, monkeypatch):
+    """config: One configuration file names every root"""
+    from ghtr.config import from_args
+
+    monkeypatch.setenv("GHTR_CONFIG", str(sample_setup["config"]))
+    cfg = from_args(None)
+    assert (cfg.data_root, cfg.output_root, cfg.model_root) == (
+        sample_setup["data_root"], sample_setup["output_root"], sample_setup["model_root"])
+
+
+def _make_read_only(folder):
+    for dp, dns, fns in os.walk(folder):
+        for f in fns:
+            os.chmod(Path(dp, f), stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+        os.chmod(dp, stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+
+
+def _make_writable(folder):
+    for dp, dns, fns in os.walk(folder):
+        os.chmod(dp, stat.S_IRWXU)
+        for f in fns:
+            os.chmod(Path(dp, f), stat.S_IRUSR | stat.S_IWUSR)
+
+
+def _files(folder):
+    return {p for p in Path(folder).rglob("*") if p.is_file()}
+
+
+@NOT_BUILT
+def test_no_write_under_data_root(sample_setup, tmp_path):
+    """config: The data root is read-only"""
+    from ghtr.cli import main
+
+    before = _files(tmp_path)
+    _make_read_only(sample_setup["data_root"])
+    try:
+        main(["rehearse", "--config", str(sample_setup["config"])])
+    finally:
+        _make_writable(sample_setup["data_root"])
+    new = _files(tmp_path) - before
+    runs = list((sample_setup["output_root"] / "rehearse").iterdir())
+    assert len(runs) == 1, runs
+    assert new and all(runs[0] in p.parents for p in new), sorted(map(str, new))
+    assert (runs[0] / "report.txt").exists()
+
+
+@NOT_BUILT
+def test_run_folder_inside_data_root_is_refused(sample_setup, tmp_path):
+    """config: The data root is read-only"""
+    from ghtr.config import ConfigError, load
+
+    bad = write_config(tmp_path / "bad.toml", sample_setup["data_root"], sample_setup["data_root"] / "out",
+                       sample_setup["model_root"], {})
+    with pytest.raises(ConfigError, match="output root is inside the data root"):
+        load(bad)
+
+
+@NOT_BUILT
+def test_unregistered_input_refused(sample_setup, tmp_path):
+    """config: Inputs are registered"""
+    from ghtr.config import load
+    from ghtr.roots import InputRefused, check_input
+
+    cfg = load(write_config(tmp_path / "c.toml", sample_setup["data_root"], sample_setup["output_root"],
+                            sample_setup["model_root"], {"lines": ["read", "list"]}))
+    assert check_input(cfg, "lines", "read") == sample_setup["data_root"] / "lines"
+    with pytest.raises(InputRefused, match=r"lines.*not listed for train"):
+        check_input(cfg, "lines", "train")
+    with pytest.raises(InputRefused, match=r"ledger.*not registered"):
+        check_input(cfg, "ledger", "read")
+
+
+@NOT_BUILT
+def test_unknown_use_refused(sample_setup):
+    """config: Inputs are registered"""
+    from ghtr.config import load
+    from ghtr.roots import InputRefused, check_input
+
+    cfg = load(sample_setup["config"])
+    with pytest.raises(InputRefused, match="unknown use 'write'"):
+        check_input(cfg, "lines", "write")

@@ -1,0 +1,42 @@
+"""Shared test helpers: the synthetic sample and a configuration file that points at a copy of it.
+
+The sample lives in tests/fixtures/sample (synthetic pictures with their render records, a hand-written ledger and desk
+export). Tests never use it in place: `sample_setup` copies it into a temporary data root and writes a configuration file
+naming that data root, an output root and a model root, all under the test's temporary folder.
+"""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLE = ROOT / "tests" / "fixtures" / "sample"
+
+# The input registry the sample is used with: folder (relative to the data root) -> allowed uses.
+SAMPLE_INPUTS = {
+    "ledger": ["read", "list"],
+    "desk_export": ["read", "list"],
+    "lines": ["train", "test", "read", "list"],
+}
+
+
+def write_config(path, data_root, output_root, model_root, inputs):
+    q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
+    rows = [f"data_root = {q(data_root)}", f"output_root = {q(output_root)}", f"model_root = {q(model_root)}", "", "[inputs]"]
+    rows += [f"{q(folder)} = {json.dumps(uses)}" for folder, uses in inputs.items()]
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def sample_setup(tmp_path):
+    """-> dict(config=, data_root=, output_root=, model_root=) with the sample copied into the data root."""
+    data_root = tmp_path / "data"
+    shutil.copytree(SAMPLE, data_root)
+    output_root = tmp_path / "out"
+    model_root = tmp_path / "models"
+    output_root.mkdir()
+    model_root.mkdir()
+    config = write_config(tmp_path / "ghtr.toml", data_root, output_root, model_root, SAMPLE_INPUTS)
+    return {"config": config, "data_root": data_root, "output_root": output_root, "model_root": model_root}
