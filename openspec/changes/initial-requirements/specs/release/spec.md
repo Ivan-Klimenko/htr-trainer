@@ -32,3 +32,15 @@ A job SHALL refuse to start from a working tree with uncommitted changes or from
 #### Scenario: Known-bad: a run started after a local edit
 - **WHEN** the job starts
 - **THEN** it stops before reading data
+
+### Requirement: The repository is public, so what may enter it is checked
+A guard SHALL fail a commit or a push on a tracked picture, font, model or archive outside an allowed list, a file above the size limit, an e-mail address, a home or server path, a host name or address, an old-project document number, or Georgian text not in the allowed set.
+
+- **Source:** the owner's repository (2026-11-30, public); research session review 2026-11-30; added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_repo_is_clean`, `test_known_bad_text`.
+
+#### Scenario: Known-bad: an owner-typed line pasted into a test
+- **WHEN** the guard runs before a commit or a push
+- **THEN** it fails and names the line; real data, exports, score tables with real lines and the difference list stay in the records and output roots, outside the repository
+
