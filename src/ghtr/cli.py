@@ -180,6 +180,40 @@ def cmd_pages_register(args):
     return 0
 
 
+def cmd_layouts_derive(args):
+    """Each listed page's layout from the output of the one cut root its rows name; conflicts and unused cuts listed."""
+    from . import layouts
+    from .roots import check_input
+
+    cfg = from_args(args.config)
+    folder = check_input(cfg, "layout", "read")
+    rows = [json.loads(x) for x in Path(args.listing).read_text(encoding="utf-8").splitlines() if x.strip()]
+    for row in rows:
+        target = Path(row["name"]).with_suffix(".json")
+        if (folder / target).exists():
+            print(f"layouts derive: {target.as_posix()} exists; a layout is written once (nothing written)")
+            return 1
+    report = Path(args.report)
+    report.mkdir(parents=True, exist_ok=False)
+    written, conflicts, unused = 0, [], []
+    for row in rows:
+        got = layouts.layout_for_page(row["name"], set(row["named"]),
+                                      {root: Path(f) for root, f in row["outputs"].items()}, row["cutters"])
+        if got["conflict"]:
+            conflicts.append({"page": row["name"], "conflict": got["conflict"]})
+            continue
+        target = folder / Path(row["name"]).with_suffix(".json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(got["layout"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        written += 1
+        unused += [{"page": row["name"], **u} for u in got["not_used"]]
+    for name, items in (("conflicts.jsonl", conflicts), ("not_used.jsonl", unused)):
+        (report / name).write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items), encoding="utf-8")
+    print(f"layouts derive: {written} written, {len(conflicts)} conflict{'s' if len(conflicts) != 1 else ''}, "
+          f"{len(unused)} other cut{'s' if len(unused) != 1 else ''} not used")
+    return 0
+
+
 def cmd_base_register(args):
     from . import models
 
@@ -428,6 +462,13 @@ def parser():
     pr.add_argument("listing", help="a JSON-lines file: doc, name, path (and copy_of for an exact copy)")
     pr.add_argument("--config")
     pr.set_defaults(run=cmd_pages_register)
+    ly = sub.add_parser("layouts", help="layouts from the cutter's page outputs").add_subparsers(dest="layouts_command",
+                                                                                               required=True)
+    ld = ly.add_parser("derive", help="write each listed page's layout from the one cut root its rows name")
+    ld.add_argument("listing", help="a JSON-lines file: name, named (roots), outputs (root -> file), cutters (root -> version)")
+    ld.add_argument("--report", required=True, help="a new folder for conflicts.jsonl and not_used.jsonl")
+    ld.add_argument("--config")
+    ld.set_defaults(run=cmd_layouts_derive)
     bs = sub.add_parser("base", help="the real model's base").add_subparsers(dest="base_command", required=True)
     br = bs.add_parser("register", help="hash a base once and register it by name under the model root")
     br.add_argument("name")

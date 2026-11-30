@@ -132,10 +132,6 @@ def test_the_sample_is_the_same_picture_on_every_machine():
                                                         features.version("zlib") else "pixels"), p.name
 
 
-derive_c2 = pytest.mark.xfail(strict=True, reason="tests-first: ghtr layouts derive (0.2.2)")
-
-
-@derive_c2
 def test_layouts_derive_command(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here
 
