@@ -16,6 +16,7 @@ import pytest
 
 from conftest import SAMPLE_INPUTS, cut_id, layout_box, stamp_for, sync_exports, write_config
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 1}, "label_method": "arbiter/1",
           "arbiter_masks": False}
@@ -340,3 +341,42 @@ def test_receipt_states_the_labels(labels_setup):
     receipt = train.receipt(cfg, cards.load(cfg, "C0001"))
     assert receipt["labels"] == {"method": "arbiter/1", "arbiter_masks": True, "machine_rows": 1,
                                  "rows_with_doubt": 1, "rows_doubt_masked": 1}
+
+
+# --- Readings that match no line are listed, not only counted ---------------------------------------------------------
+
+@NOT_BUILT
+def test_readings_without_a_line_are_listed(labels_setup, tmp_path):
+    """labels: Order of truth for a training label"""
+    from ghtr import catalogue
+
+    stray = _row("docZ/p9/l01", cut="k111111111111")
+    labels_setup["put"]([_row(), stray])
+    cat, _ = _catalogue(labels_setup)
+    assert cat.record["machine_labels"]["without_a_line"] == [
+        {"line": "docZ/p9/l01", "method": "arbiter/1", "cut": "k111111111111"}]
+    folder = tmp_path / "built"
+    folder.mkdir()
+    catalogue.write(folder, cat)
+    listed = [json.loads(x) for x in (folder / "machine_without_a_line.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert listed == cat.record["machine_labels"]["without_a_line"]
+
+
+@NOT_BUILT
+def test_cli_says_readings_without_a_line_first(labels_setup, capsys):
+    """labels: Order of truth for a training label"""
+    from datetime import datetime, timezone
+
+    from ghtr.cli import main
+
+    labels_setup["put"]([_row(), _row("docZ/p9/l01", cut="k111111111111")])
+    cfg = str(labels_setup["config"])
+    for name in EXPORTS:
+        assert main(["ledger", "sync", name, "--config", cfg]) == 0
+    stamp = stamp_for(labels_setup["records_root"] / "ledger", labels_setup["data_root"] / "desk_stamp",
+                      datetime.now(timezone.utc))
+    capsys.readouterr()
+    assert main(["catalogue", "build", "--stamp", stamp.name, "--config", cfg]) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("1 machine reading matches no catalogue line: listed in ")
+    assert first.endswith("machine_without_a_line.jsonl")
