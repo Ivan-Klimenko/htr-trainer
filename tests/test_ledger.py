@@ -13,9 +13,11 @@ The two later ledger requirements (a fresh desk stamp, saves after a build) come
 """
 import json
 import shutil
+import socket
 
 import pytest
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
 
@@ -63,8 +65,8 @@ def test_overwritten_and_repeated_saves_are_kept_once(exports, tmp_path):
     first = segment_files(home)
     added = ledger.sync(home, exports / "export_2.json")
     assert [(r["key"], r["at"]) for r in added] == [
-        ("sample/docA/p1/l04", "2026-01-06T08:00:00Z"), ("sample/docA/p1/l04", "2026-01-06T08:10:00Z"),
-        ("sample/docB/p1/l01", "2026-01-06T08:20:00Z"), ("sample/docA/p1/l01", "2026-01-06T08:30:00Z")]
+        ("read/docA/p1/l04", "2026-01-06T08:00:00Z"), ("read/docA/p1/l04", "2026-01-06T08:10:00Z"),
+        ("script/docC", "2026-01-06T08:20:00Z"), ("read/docA/p1/l01", "2026-01-06T08:30:00Z")]
     assert [r["source"] for r in added][:1] == ["export_2.json:answers_log"]
     records = ledger.read(home)
     assert len(records) == 13 and [r["n"] for r in records] == list(range(1, 14))
@@ -79,8 +81,8 @@ def test_two_saves_on_one_line_later_is_current(exports, tmp_path):
     ledger.sync(home, exports / "export_1.json")
     ledger.sync(home, exports / "export_2.json")
     current = ledger.current(ledger.read(home))
-    assert current[("answer", "sample/docA/p1/l04")]["fields"]["text"] == "ერთი, ორი, სამი, ოთხი"
-    assert current[("answer", "sample/docA/p1/l01")]["at"] == "2026-01-06T08:30:00Z"
+    assert current[("answer", "read/docA/p1/l04")]["fields"]["text"] == "ერთი, ორი, სამი, ოთხი"
+    assert current[("answer", "read/docA/p1/l01")]["at"] == "2026-01-06T08:30:00Z"
 
 
 def test_same_export_twice_adds_nothing(exports, tmp_path):
@@ -241,3 +243,74 @@ def test_known_bad_second_sync_finds_the_lock(exports, tmp_path):
             ledger.sync(home, exports / "export_2.json")
     assert segment_files(home) == before
     assert len(ledger.sync(home, exports / "export_2.json")) == 4      # the lock is gone once its holder ends
+
+
+@NOT_BUILT
+def test_known_bad_empty_segment_folder(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    (home / "000002").mkdir()
+    with pytest.raises(ledger.ChainBroken, match="000002: no records file"):
+        ledger.read(home)
+
+
+@NOT_BUILT
+def test_known_bad_records_file_cut_mid_line(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+    records = home / "000001" / "records.jsonl"
+    records.write_bytes(records.read_bytes()[:-40])
+    with pytest.raises(ledger.ChainBroken, match=r"000001: line 9 is not a whole record"):
+        ledger.read(home)
+
+
+@NOT_BUILT
+def test_unfinished_segment_is_never_read(exports, tmp_path, monkeypatch):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    ledger.sync(home, exports / "export_1.json")
+
+    def die(*args, **kwargs):
+        raise OSError("planted: the sync dies before its segment is in place")
+
+    monkeypatch.setattr(ledger, "put_in_place", die)
+    with pytest.raises(OSError, match="planted"):
+        ledger.sync(home, exports / "export_2.json")
+    monkeypatch.undo()
+    assert len(ledger.read(home)) == 9                      # the half-written segment is not a segment
+    assert len(ledger.sync(home, exports / "export_2.json")) == 4
+
+
+@NOT_BUILT
+def test_known_bad_segment_meta_that_disagrees(exports, tmp_path):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    _synced_twice(exports, home)
+    meta_path = home / "000002" / "segment.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["count"] = 3
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(ledger.ChainBroken, match=r"000002/segment.json disagrees with its records: count 3, records 4"):
+        ledger.check(home)
+
+
+@NOT_BUILT
+def test_lock_names_its_host(exports, tmp_path):
+    """ledger: One sync at a time"""
+    from ghtr import ledger
+
+    home = tmp_path / "ledger"
+    with ledger.lock(home):
+        assert socket.gethostname() in (home / ".lock").read_text(encoding="utf-8")
+        with pytest.raises(ledger.LedgerLocked, match=f"host {socket.gethostname()}"):
+            ledger.sync(home, exports / "export_1.json")

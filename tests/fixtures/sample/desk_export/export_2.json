@@ -3,37 +3,41 @@
  "collections": {
   "answers": [
    {
-    "key": "sample/docA/p1/l01",
+    "key": "read/docA/p1/l01",
     "at": "2026-01-06T08:30:00Z",
     "fields": {
-     "text": "გამარჯობა, ჩემო მეგობარო"
+     "text": "გამარჯობა, ჩემო მეგობარო",
+     "cut": "c1"
     }
    },
    {
-    "key": "sample/docA/p1/l02",
+    "key": "read/docA/p1/l02",
     "at": "2026-01-05T09:01:00Z",
     "fields": {
-     "text": "დღეს კარგი ამინდია"
+     "text": "დღეს კარგი ამინდია",
+     "cut": "c1"
     }
    },
    {
-    "key": "sample/docB/p1/l01",
+    "key": "read/docB/p1/l01",
     "at": "2026-01-05T09:02:00Z",
     "fields": {
-     "text": "წერილი ⁇ სახლიდან"
+     "text": "წერილი ⁇ სახლიდან",
+     "cut": "c1"
     }
    },
    {
-    "key": "sample/docA/p1/l04",
+    "key": "read/docA/p1/l04",
     "at": "2026-01-06T08:10:00Z",
     "fields": {
-     "text": "ერთი, ორი, სამი, ოთხი"
+     "text": "ერთი, ორი, სამი, ოთხი",
+     "cut": "c1"
     }
    }
   ],
   "cuts": [
    {
-    "key": "sample/docA/p1/l02",
+    "key": "cutfix/docA/p1/l02",
     "at": "2026-01-05T09:03:00Z",
     "fields": {
      "box": [
@@ -47,7 +51,7 @@
   ],
   "tags": [
    {
-    "key": "sample/docB",
+    "key": "doctag/docB",
     "at": "2026-01-05T09:04:00Z",
     "fields": {
      "tag": "script",
@@ -57,7 +61,7 @@
   ],
   "flags": [
    {
-    "key": "sample/docA/p1/l03",
+    "key": "read/docA/p1/l03",
     "at": "2026-01-05T09:05:00Z",
     "fields": {
      "flag": "no text"
@@ -66,7 +70,7 @@
   ],
   "notes": [
    {
-    "key": "sample/docB/p1/l01",
+    "key": "read/docB/p1/l01",
     "at": "2026-01-05T09:06:00Z",
     "fields": {
      "note": "the second word is hard to read"
@@ -75,7 +79,7 @@
   ],
   "messages": [
    {
-    "key": "sample/msg/001",
+    "key": "msg/001",
     "at": "2026-01-05T09:07:00Z",
     "fields": {
      "text": "please check the cut of line 2"
@@ -84,14 +88,14 @@
   ],
   "taps": [
    {
-    "key": "sample/docA/p1/l01",
+    "key": "script/docA",
     "at": "2026-01-05T09:08:00Z",
     "fields": {
      "choice": "yes"
     }
    },
    {
-    "key": "sample/docB/p1/l01",
+    "key": "script/docC",
     "at": "2026-01-06T08:20:00Z",
     "fields": {
      "choice": "no"
@@ -100,17 +104,19 @@
   ],
   "answers_log": [
    {
-    "key": "sample/docA/p1/l01",
+    "key": "read/docA/p1/l01",
     "at": "2026-01-05T09:00:00Z",
     "fields": {
-     "text": "გამარჯობა ჩემო მეგობარო"
+     "text": "გამარჯობა ჩემო მეგობარო",
+     "cut": "c1"
     }
    },
    {
-    "key": "sample/docA/p1/l04",
+    "key": "read/docA/p1/l04",
     "at": "2026-01-06T08:00:00Z",
     "fields": {
-     "text": "ერთი, ორი, სამი"
+     "text": "ერთი, ორი, სამი",
+     "cut": "c1"
     }
    }
   ]
