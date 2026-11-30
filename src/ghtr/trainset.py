@@ -16,7 +16,7 @@ from datetime import timezone
 from pathlib import Path
 
 from . import __version__, script
-from .catalogue import FLAGS, flags
+from .texts import FLAGS, flags
 from .cuts import PICTURE_KIND, crop
 from .loader import read_manifest, read_pass
 from .pages import NEAR_COPY_BITS, dhash, distance
