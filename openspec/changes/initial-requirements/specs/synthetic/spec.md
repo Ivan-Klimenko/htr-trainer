@@ -31,11 +31,15 @@ Every glyph of a synthetic line SHALL come from its font; a missing character SH
 - **THEN** the renderer refuses it
 
 ### Requirement: 85 / 15 font groups
-A training set SHALL draw 85 % of its synthetic lines from handwriting fonts and 15 % from printed-looking fonts (±1 point), with the legacy handwriting fonts at 58 % of handwriting lines (±2 points).
+A training set SHALL draw 85 % of its synthetic lines from handwriting fonts and 15 % from printed-looking fonts (±1 point); the legacy fonts' share of handwriting lines SHALL be the card's, within the card's stated tolerance.
 
-- **Source:** owner 2026-11-29 "85% of handwriting font and …" [S26]; register `synth_legacy_share_kept`.
+- **Source:** owner 2026-11-29 [S26] (85 / 15); register `synth_legacy_share_kept` (owner A3).
 - **Mark:** **RIGHT**.
 - **Test:** `test_synthetic_shares`.
+
+#### Scenario: The legacy share is a card value
+- **WHEN** a card draws synthetic lines
+- **THEN** it states the legacy share and its tolerance; the owner kept the legacy fonts at "about 58 %", no cap (2026-11-29, A3), so today's cards say 0.58
 
 #### Scenario: Known-bad: a 70 / 30 pool
 - **WHEN** the training-set check runs
