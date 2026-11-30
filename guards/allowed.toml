@@ -553,3 +553,11 @@ why = "a planted known-bad example in a test (made-up numbers)"
 path = "tests/test_public_repo.py"
 sha256 = "d182d7797bbcfe8820e4e1b249d295565f62e4b3e5d59137171cec68f33a898e"
 why = "a planted known-bad example in a test (made-up numbers)"
+
+[[georgian]]
+sha256 = "5c3077687d8d5c06fcc6ab781722425a90a2e2410e868f106322b2a94c8831d7"
+why = "a planted string in a test (the first six letters)"
+
+[[georgian]]
+sha256 = "3c7945ef84a056f31517d33bc0023cb81d4101c770b54ece5d1664034ff98d1c"
+why = "a planted string in a test (one letter changed)"

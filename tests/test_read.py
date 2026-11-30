@@ -16,7 +16,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import stamp_for, sync_exports
-LATER_SOUPS = pytest.mark.xfail(strict=True, reason="later link: soups")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 
@@ -86,10 +85,7 @@ def test_known_bad_version_of_another_picture_kind(trained):
         _read(trained)
 
 
-@LATER_SOUPS
-def test_averaged_model_view_from_its_members():
-    """reading: Read the way the model trained"""
-    raise NotImplementedError("an averaged model's view comes from its members: any V2 member means V2")
+# An averaged model's view: tests/test_soups.py::test_averaged_model_view_from_its_members
 
 
 # --- No 160 px reads; no default kind -------------------------------------------------------------------------------
