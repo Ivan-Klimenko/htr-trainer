@@ -204,6 +204,20 @@ def test_writer_cap_counts_machine_rows():
     assert all(o in kept for o in owner)                                  # owner-typed lines are never capped
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: rows without a writer are not capped (0.2.10)")
+def test_rows_without_a_writer_are_counted_not_capped_as_one_writer():
+    """training-set: The per-writer cap
+
+    A machine row whose writer is not known is not one writer called "unknown": the cap cannot apply to it, so it is
+    kept and counted (the approved run's matched rows have no writer: 25,128 of 26,910)."""
+    from ghtr import trainset
+
+    machine = [{"id": f"m{i}", "label": f"m{i}", "doc": "d", "writer": None, "label_source": "base"} for i in range(400)]
+    kept, out = trainset.cap_writers(machine, 300)
+    assert len(kept) == 400 and out == []
+    assert trainset.without_writer(machine) == 400
+
+
 def test_never_train_removes_machine_rows(labels_setup):
     """training-set: The old never-train list"""
     labels_setup["put"]([_row()])
