@@ -37,12 +37,25 @@ def entry(data, outline, box=None):
     return out
 
 
+def decoder_of(fmt):
+    """What read the page and wrote its crops: crop bytes are promised per machine (machine roles), so the record names
+    the decoder (Pillow, and libjpeg for a JPEG page) and the PNG encoder (Pillow's zlib)."""
+    import PIL
+    from PIL import features
+
+    out = {"format": fmt, "pillow": PIL.__version__, "png_zlib": features.version("zlib")}
+    if fmt == "JPEG":
+        out["libjpeg"] = features.version("libjpeg_turbo")
+    return out
+
+
 def make(page_png, outline, band):
-    """{"T": …, "V2": … or None, "note"?}; raises PictureError when the outline gives no picture on this page."""
+    """{"T": …, "V2": … or None, "note"?, "decoder"}; raises PictureError when the outline gives no picture on this
+    page."""
     with Image.open(io.BytesIO(page_png)) as image:
-        size = image.size
+        size, fmt = image.size, image.format
     check_box(box_of(outline), size)
-    made = {"T": entry(crop(page_png, outline), outline)}
+    made = {"T": entry(crop(page_png, outline), outline), "decoder": decoder_of(fmt)}
     if band is None:
         made["V2"], made["note"] = None, "no taller picture"
         return made
@@ -58,6 +71,8 @@ def summary(made):
     out = {k: ({x: v for x, v in made[k].items() if x != "bytes"} if made[k] else None) for k in ("T", "V2")}
     if "note" in made:
         out["note"] = made["note"]
+    if "decoder" in made:
+        out["decoder"] = made["decoder"]
     return out
 
 

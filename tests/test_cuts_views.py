@@ -81,7 +81,7 @@ def test_catalogue_lines_carry_their_pictures(sample_setup, home):
     layout.write_text(json.dumps(data), encoding="utf-8")
     cat = _catalogue(sample_setup, home)
     l01, l02 = _line(cat, "docA/p1/l01"), _line(cat, "docA/p1/l02")
-    assert set(l01["pictures"]) == {"T", "V2"} and len(l01["pictures"]["V2"]["sha256"]) == 64
+    assert set(l01["pictures"]) == {"T", "V2", "decoder"} and len(l01["pictures"]["V2"]["sha256"]) == 64
     assert l02["pictures"]["V2"] is None and l02["pictures"]["note"] == "no taller picture"
 
 

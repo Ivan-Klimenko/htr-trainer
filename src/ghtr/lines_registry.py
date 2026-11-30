@@ -49,9 +49,28 @@ def match(registered, layout_lines):
             used.add(name)
     return pairs, [r for r in registered if r["id"] not in pairs]
 
+def page_stem(name):
+    """A page name without its picture suffix (.png, .jpg): the key form's first two parts."""
+    return name.rsplit(".", 1)[0]
+
+
+def with_kind(line, layout):
+    """The line's kind from the cutter and the rule that applies to it (a kind removes nothing without a decided rule)."""
+    from .layouts import kind_rule
+
+    kind = layout.get("kinds", {}).get(line["line"])
+    line["kind"] = kind
+    if kind is None:
+        line["kind_rule"] = None
+    else:
+        rule = kind_rule(kind)
+        line["kind_rule"] = rule["action"] + (f": {rule['why']}" if rule["action"] != "keep" else "")
+    return line
+
+
 def make_line(line_id, page_hash, page, name, cuts, split, band):
     return {"id": line_id, "page": page_hash, "page_names": page["names"], "doc": page["doc"], "line": name,
-            "label": f"{page['names'][0].removesuffix('.png')}/{name}", "role": split.role(page["doc"]),
+            "label": f"{page_stem(page['names'][0])}/{name}", "role": split.role(page["doc"]),
             "cuts": cuts, "current_cut": cuts[-1]["cut"], "band": band, "saves": [], "texts": [], "text": None,
             "starting_text": None, "unmatched": False, "machine": []}
 
@@ -71,7 +90,7 @@ def page_lines(page_hash, page, layout, registered, cutters, split):
             line_id = f"{page_hash}:{cut_id(outline)}"
             lines[line_id] = make_line(line_id, page_hash, page, name, [layout_cut(outline, layout["cutter"], "layout")],
                                        split, layout["bands"].get(name))
-        return lines, unmatched, change
+        return {i: with_kind(x, layout) for i, x in lines.items()}, unmatched, change
     history = {r["id"]: [layout_cut(o, c, "earlier cutter") for o, c in r["history"]] for r in registered["lines"]}
     if not applied:
         for r in registered["lines"]:
@@ -80,7 +99,7 @@ def page_lines(page_hash, page, layout, registered, cutters, split):
         pairs, _ = match(registered["lines"], layout["lines"])
         for r in registered["lines"]:
             lines[r["id"]]["next_outline"] = layout["lines"].get(pairs.get(r["id"]))
-        return lines, unmatched, change
+        return {i: with_kind(x, layout) for i, x in lines.items()}, unmatched, change
     pairs, missing = match(registered["lines"], layout["lines"])
     names = {name: line_id for line_id, name in pairs.items()}
     for name, outline in sorted(layout["lines"].items()):
@@ -92,7 +111,7 @@ def page_lines(page_hash, page, layout, registered, cutters, split):
         line = make_line(r["id"], page_hash, page, r["name"], history[r["id"]], split, r.get("band"))
         line["unmatched"] = True
         unmatched.append(line)
-    return lines, unmatched, change
+    return {i: with_kind(x, layout) for i, x in lines.items()}, unmatched, change
 
 def new_lines(pages, layouts, split, registry, cutters, keep):
     """line id -> line record, the key form "doc/page/line" of every page name -> line id, and per document the
@@ -108,7 +127,7 @@ def new_lines(pages, layouts, split, registry, cutters, keep):
         for line in list(made.values()) + unmatched:
             if line["id"] in lines:
                 for page_name in page["names"]:
-                    by_key.setdefault(f"{page_name.removesuffix('.png')}/{line['line']}", line["id"])
+                    by_key.setdefault(f"{page_stem(page_name)}/{line['line']}", line["id"])
     vanished = [(pages[h], r) for h, registered in registry.items() if h in layouts
                 for r in registered["lines"] if r["id"] not in lines]
     return lines, by_key, changes, vanished
@@ -133,7 +152,7 @@ def stop_if_owner_lines_vanished(vanished, routed):
     """A registered line the new build does not hold stops it when the owner saved anything on it."""
     saved = set(routed.lines) | set(routed.test_lines)
     for page, r in vanished:
-        keys = [f"{name.removesuffix('.png')}/{r['name']}" for name in page["names"]]
+        keys = [f"{page_stem(name)}/{r['name']}" for name in page["names"]]
         if any(k in saved for k in keys):
             raise BuildStopped(f"an owner-labelled line vanished: {keys[0]}")
 

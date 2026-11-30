@@ -19,6 +19,13 @@ def _sha256(path):
     return h.hexdigest()
 
 
+def picture_format(path):
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return image.format
+
+
 def register_pages(cfg, entries):
     """Hash each page where it lies and write the pages manifest (written once per input folder); -> its rows. The same
     picture under two names is refused unless the second names the first as its exact copy (copy_of)."""
@@ -27,7 +34,7 @@ def register_pages(cfg, entries):
     for entry in entries:
         stat = os.stat(entry["path"])
         row = {"doc": entry["doc"], "name": entry["name"], "path": str(entry["path"]), "bytes": stat.st_size,
-               "mtime_ns": stat.st_mtime_ns, "sha256": _sha256(entry["path"])}
+               "mtime_ns": stat.st_mtime_ns, "sha256": _sha256(entry["path"]), "format": picture_format(entry["path"])}
         if entry.get("copy_of"):
             row["copy_of"] = entry["copy_of"]
         first = by_hash.get(row["sha256"])
@@ -130,7 +137,8 @@ def read_layout(cfg, pages):
                 data = json.loads(path.read_text(encoding="utf-8"))
                 if not data.get("cutter"):
                     raise BuildStopped(f"{Path(name).with_suffix('.json')} names no cutter version")
-                found[name] = {"cutter": data["cutter"], "lines": data["lines"], "bands": data.get("bands", {})}
+                found[name] = {"cutter": data["cutter"], "lines": data["lines"], "bands": data.get("bands", {}),
+                               "kinds": data.get("kinds", {})}
         names = sorted(found)
         for name in names[1:]:
             if found[name] != found[names[0]]:

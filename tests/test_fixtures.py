@@ -32,8 +32,17 @@ def fixture_problems(folder, render=None):
         if not rec.exists():
             out.append(f"{p.name}: no render record")
             continue
-        if render is not None and render(json.loads(rec.read_text(encoding="utf-8"))) != p.read_bytes():
-            out.append(f"{p.name}: re-render differs")
+        if render is not None:
+            from ghtr.render import RenderError, same_picture
+
+            try:
+                record = json.loads(rec.read_text(encoding="utf-8"))
+                if render is same_picture:
+                    same_picture(record, p.read_bytes())
+                elif render(record) != p.read_bytes():
+                    out.append(f"{p.name}: re-render differs")
+            except RenderError:
+                out.append(f"{p.name}: re-render differs")
     for rec in sorted(Path(folder).rglob("*.render.json")):
         if not rec.with_name(rec.name.removesuffix(".render.json")).exists():
             out.append(f"{rec.name}: no picture")
@@ -42,10 +51,10 @@ def fixture_problems(folder, render=None):
 
 def test_fixtures_are_synthetic():
     """rehearsal: Sample data is synthetic or hand-written"""
-    from ghtr.render import render
+    from ghtr.render import same_picture
 
     assert pictures(FIXTURES / "data"), "the sample has no pictures"
-    assert fixture_problems(FIXTURES, render) == []
+    assert fixture_problems(FIXTURES, same_picture) == []      # pixels everywhere, bytes where the encoder is this machine's
 
 
 def test_known_bad_picture_without_record_is_refused(tmp_path):

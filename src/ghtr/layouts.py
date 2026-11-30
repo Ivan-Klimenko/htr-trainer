@@ -30,3 +30,35 @@ def from_page_output(path, cutter):
         kinds[line["id"]] = line.get("kind")
     return {"cutter": cutter, "source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()},
             "lines": lines, "kinds": kinds}
+
+
+NOT_USED = "another cut of this page, not used"
+KIND_RULES = {"handwritten": {"action": "keep", "why": "the lines the cutter reads as handwriting"}}   # decided rules
+
+
+def kind_rule(kind):
+    """What a line kind does: a decided rule, or keep the line flagged (a kind removes nothing without a decided rule)."""
+    return KIND_RULES.get(kind) or {"action": "keep, flagged", "why": f"no decided rule for the kind {kind}"}
+
+
+def root_of_stem(stem, roots):
+    """A chain row's stem -> (cut root, page key, line id); a stem whose prefix has no cut root stops the import."""
+    prefix, _, rest = stem.partition("__")
+    if prefix not in roots:
+        raise LayoutError(f"{stem}: the stem prefix {prefix} has no cut root")
+    page_key, _, line = rest.rpartition("__")
+    return prefix, page_key, line
+
+
+def layout_for_page(name, named, outputs, cutters):
+    """One page's layout: the output of the one root the rows name for it; two named roots, or a named root without an
+    output, is a conflict listed for the page; the other roots' outputs are listed as not used."""
+    named = sorted(named)
+    if len(named) != 1:
+        return {"layout": None, "conflict": f"{name}: the rows name two cut roots for one page ({', '.join(named)})",
+                "not_used": []}
+    root = named[0]
+    if root not in outputs:
+        return {"layout": None, "conflict": f"{name}: the named root {root} has no output for this page", "not_used": []}
+    not_used = [{"root": r, "file": str(f), "why": NOT_USED} for r, f in sorted(outputs.items()) if r != root]
+    return {"layout": from_page_output(outputs[root], cutters[root]), "conflict": None, "not_used": not_used}

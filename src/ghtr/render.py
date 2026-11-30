@@ -21,6 +21,27 @@ LAYOUTS = ("basic", "raqm")      # the text layout engine: raqm applies the font
 ENGINES = {"basic": ImageFont.Layout.BASIC, "raqm": ImageFont.Layout.RAQM}
 
 
+def encoder_record():
+    """The PNG encoder of this machine: the same picture may be a different file where the encoder differs."""
+    import PIL
+
+    return {"pillow": PIL.__version__, "png_zlib": features.version("zlib")}
+
+
+def same_picture(record, data):
+    """How a picture matches its record's re-render: "bytes" where the record's encoder is this machine's, "pixels"
+    where only the pixels can be promised; a mismatch is refused."""
+    made = render(record)
+    if (record.get("encoder") or {}).get("png_zlib") == features.version("zlib"):
+        if made != data:
+            raise RenderError("the re-render differs in bytes, with the same encoder")
+        return "bytes"
+    with Image.open(io.BytesIO(made)) as a, Image.open(io.BytesIO(data)) as b:
+        if (a.mode, a.size, a.tobytes()) != (b.mode, b.size, b.tobytes()):
+            raise RenderError("the re-render differs in pixels")
+    return "pixels"
+
+
 def layout_record(engine):
     """What a render record says about its layout: the engine and the versions of the libraries that shape the text
     (byte-identity is promised per engine and versions)."""

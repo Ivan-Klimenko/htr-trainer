@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-c2_more = pytest.mark.xfail(strict=True, reason="tests-first: c2 layouts across roots, decoders, kinds (0.2.2)")
+
 PAGE_V1 = {"format": "page_v1", "key": "x__p01", "size": [400, 300], "sheets": [], "objects": [],
            "lines": [{"id": "l1", "kind": "handwritten", "extent": [[10, 10], [390, 12], [389, 40], [9, 38]]},
                      {"id": "l2", "kind": "stamp", "extent": [[10, 50], [390, 50], [390, 80], [10, 80]]}]}
@@ -29,7 +29,6 @@ def _outputs(tmp_path):
     return out
 
 
-@c2_more
 def test_one_layout_per_page_from_the_root_the_rows_name(tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr import layouts
@@ -46,7 +45,6 @@ def test_one_layout_per_page_from_the_root_the_rows_name(tmp_path):
     assert none["layout"] is None and none["conflict"] == "docA/p1.jpg: the named root rp has no output for this page"
 
 
-@c2_more
 def test_every_stem_prefix_has_a_root(tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr import layouts
@@ -57,7 +55,6 @@ def test_every_stem_prefix_has_a_root(tmp_path):
         layouts.root_of_stem("kw1__9__f0p001__l3", roots)
 
 
-@c2_more
 def test_a_kind_without_a_decided_rule_keeps_its_lines_flagged(sample_setup, tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     from datetime import datetime, timedelta, timezone
@@ -81,7 +78,6 @@ def test_a_kind_without_a_decided_rule_keeps_its_lines_flagged(sample_setup, tmp
     assert (line["kind"], line["kind_rule"]) == ("stamp", "keep, flagged: no decided rule for the kind stamp")
 
 
-@c2_more
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG"])
 def test_a_picture_record_names_its_decoder_and_encoder(fmt):
     """cuts-and-views: One outline per line, two pictures"""
@@ -102,7 +98,6 @@ def test_a_picture_record_names_its_decoder_and_encoder(fmt):
     assert pictures.summary(made)["decoder"] == want
 
 
-@c2_more
 def test_pages_register_command(sample_setup, tmp_path, capsys):
     """catalogue: One record per physical line"""
     from PIL import Image
@@ -118,7 +113,6 @@ def test_pages_register_command(sample_setup, tmp_path, capsys):
     assert "pages register: 1 page (1 JPEG), manifest written" in capsys.readouterr().out
 
 
-@c2_more
 def test_the_sample_is_the_same_picture_on_every_machine():
     """rehearsal: Sample data is synthetic or hand-written
 

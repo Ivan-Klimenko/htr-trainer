@@ -170,6 +170,16 @@ def cmd_rehearse(args):
     return code
 
 
+def cmd_pages_register(args):
+    from . import pages_layout
+
+    entries = [json.loads(x) for x in Path(args.listing).read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = pages_layout.register_pages(from_args(args.config), entries)
+    jpeg = sum(1 for r in rows if r["format"] == "JPEG")
+    print(f"pages register: {len(rows)} page{'s' if len(rows) != 1 else ''} ({jpeg} JPEG), manifest written")
+    return 0
+
+
 def cmd_base_register(args):
     from . import models
 
@@ -413,6 +423,11 @@ def parser():
     r.add_argument("--base", help="level 2 on the sample: the registered base's record (from ghtr base register)")
     r.add_argument("--work", help="where the temporary machine is made (default: the system's temporary folder)")
     r.set_defaults(run=cmd_rehearse)
+    pg = sub.add_parser("pages", help="real pages, where they lie").add_subparsers(dest="pages_command", required=True)
+    pr = pg.add_parser("register", help="hash the listed pages where they lie into the pages manifest (written once)")
+    pr.add_argument("listing", help="a JSON-lines file: doc, name, path (and copy_of for an exact copy)")
+    pr.add_argument("--config")
+    pr.set_defaults(run=cmd_pages_register)
     bs = sub.add_parser("base", help="the real model's base").add_subparsers(dest="base_command", required=True)
     br = bs.add_parser("register", help="hash a base once and register it by name under the model root")
     br.add_argument("name")
