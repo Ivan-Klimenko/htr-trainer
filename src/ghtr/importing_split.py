@@ -19,7 +19,9 @@ from .roots import existing_run, records_home, run_folder, write_record
 ORDER = (("test_version", "test"), ("teacher_pages", "teacher test"), ("sealed_pages", "test"),
          ("validation_docs", "validation"), ("dev_docs", "development"), ("dev_pages", "development"),
          ("training_mix", "training"), ("teacher_training", "teacher training"))
-SCRIPTS = {"German": "Latin", "English": "Latin", "French": "Latin", "Russian": "Cyrillic"}
+SCRIPTS = {"German": "Latin", "English": "Latin", "French": "Latin", "Russian": "Cyrillic", "Latin": "Latin",
+           "Cyrillic": "Cyrillic", "other": "other"}
+TEST_CLASS = ("test", "teacher test")      # two tests' memberships of one document are a note, not a conflict
 UNPLACED = ("no old record gives this document a role; held out until the owner decides (written by the import, "
             "not an owner decision)")
 
@@ -57,7 +59,7 @@ def dry_run(cfg, name, now):
     output root; -> the summary."""
     found = inputs(cfg)
     data = {key: read_record(path) for key, path in found.items() if key != "owner_ledger"}
-    roles, conflicts, decisions = {}, [], {}
+    roles, conflicts, notes, decisions = {}, [], [], {}
     for record, role in ORDER:
         if record not in data:
             continue
@@ -65,8 +67,9 @@ def dry_run(cfg, name, now):
         for doc in docs_of(record, data[record]):
             if doc in roles:
                 if roles[doc]["role"] != role:
-                    conflicts.append({"doc": doc, "kept": roles[doc]["role"], "also": role,
-                                      "why": f"in the {label(roles[doc]['record'])} and in the {label(record)}"})
+                    entry = {"doc": doc, "kept": roles[doc]["role"], "also": role,
+                             "why": f"in the {label(roles[doc]['record'])} and in the {label(record)}"}
+                    (notes if roles[doc]["role"] in TEST_CLASS and role in TEST_CLASS else conflicts).append(entry)
                 continue
             roles[doc] = {"role": role, "record": record}
     tags = {}
@@ -87,6 +90,11 @@ def dry_run(cfg, name, now):
             conflicts.append({"doc": doc, "kept": roles[doc]["role"], "also": old,
                               "why": "the old catalogue gives another role (a cross-check, not a source)"})
     per_record = {record: len(docs_of(record, data[record])) for record, _ in ORDER if record in data}
+    for record, _ in ORDER:
+        own = [d for d in docs_of(record, data.get(record, [])) if roles.get(d, {}).get("record") == record]
+        if record in data and per_record[record] and not own:
+            notes.append({"record": label(record), "why": f"the {label(record)} adds no documents of its own: all its "
+                                                          f"{per_record[record]} have a higher role"})
     proposals = tag_proposals(data, tags, roles, seen_rows)
     rows = data.get("test_version", [])
     draw = [r["line"] for r in rows if r.get("part") == "teacher"]
@@ -110,7 +118,7 @@ def dry_run(cfg, name, now):
     with_texts = [(doc, seen_rows.get(doc, {})) for doc in no_record if seen_rows.get(doc, {}).get("owner_texts")]
     summary = {"roles": counts(roles), "conflicts": conflicts, "no_record": no_record, "draw": draw, "veto": veto,
                "tags": {doc: t["script"] for doc, t in tags.items()}, "leak": leak, "unplaced_with_texts": with_texts,
-               "per_record": per_record, "proposals": proposals}
+               "per_record": per_record, "proposals": proposals, "notes": notes}
     (folder / "owner.txt").write_text(owner_text(summary), encoding="utf-8")
     return summary
 
@@ -164,13 +172,18 @@ def owner_text(summary):
     lines.append(f"teacher draw: {len(summary['draw'])} rows; veto set: {len(summary['veto'])} rows")
     if summary["proposals"]:
         p = summary["proposals"]
+        placed = [x for x in p if x["role"] not in (None, "excluded")]
         lines.append(f"tag proposals by the old tagger, not yet yours: {len(p)} documents, "
-                     f"{sum(x['lines'] for x in p)} lines, {sum(x['owner_texts'] for x in p)} with your text; until "
-                     "you tap them they stay in the Georgian sets their records place them in")
+                     f"{sum(x['lines'] for x in p)} lines, {sum(x['owner_texts'] for x in p)} with your text; "
+                     f"{len(placed)} of them have a role, so only those stay in the Georgian sets until you tap them; "
+                     f"the other {len(p) - len(placed)} are in no set now (no record places them), and a tag matters "
+                     "only if they are given a role")
         lines += [f"  proposal: {x['doc']} {x['proposed']} (role {x['role']}; new function on your texts: "
                   f"{x['new_function'] or 'no texts'})" for x in p]
     lines.append("tags: " + (", ".join(f"{doc} {script}" for doc, script in summary["tags"].items()) or "none"))
     lines += [f"conflict: {c['doc']} kept {c['kept']}, also {c['also']} ({c['why']})" for c in summary["conflicts"]]
+    lines += [f"note: {n['doc']} is {n['kept']} and also {n['also']} ({n['why']})" if "doc" in n else f"note: {n['why']}"
+              for n in summary["notes"]]
     if summary["no_record"]:
         lines.append("documents no old record places (held out until you decide): " + ", ".join(summary["no_record"]))
     return "\n".join(lines) + "\n"

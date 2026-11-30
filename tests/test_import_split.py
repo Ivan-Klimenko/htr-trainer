@@ -192,3 +192,19 @@ def test_two_development_records_and_tag_proposals(setup):
     assert "t2" not in tags and tomllib_split["t2"]["role"] == "training"
     owner = (folder / "owner.txt").read_text(encoding="utf-8")
     assert "tag proposals by the old tagger, not yet yours: 1 documents" in owner
+
+
+def test_two_tests_are_a_note_and_an_empty_record_is_said(setup):
+    """catalogue: The split is a records file changed only by decisions"""
+    from ghtr import importing_split
+
+    folder = setup["data_root"] / "import"
+    (folder / "sealed_pages.json").write_text(json.dumps(["s1", "d4"]), encoding="utf-8")   # a teacher page sealed too
+    manifest = (folder / "import.toml").read_text(encoding="utf-8")
+    old = hashlib.sha256(json.dumps(["s1"]).encode()).hexdigest()
+    new = hashlib.sha256(json.dumps(["s1", "d4"]).encode()).hexdigest()
+    (folder / "import.toml").write_text(manifest.replace(old, new), encoding="utf-8")
+    out = importing_split.dry_run(_cfg(setup), "split2", NOW)
+    assert {"doc": "d4", "kept": "teacher test", "also": "test",
+            "why": "in the teacher pages and in the sealed page test"} in out["notes"]
+    assert not [c for c in out["conflicts"] if c["doc"] == "d4"]
