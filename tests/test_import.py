@@ -205,16 +205,51 @@ def test_import_writes_nothing_under_the_repository(setup):
     assert stray.stray(before, stray.tree_state(root)) == []
 
 
-def test_labels_typed_by_a_person_are_owner_texts(setup):
+def test_label_store_rows_are_traced(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
 
-    rows = _rows(extra=[("label_store", "label:rd1__d1__d1__p01__l07", "2026-01-06T10:00:00Z",
-                         {"label": "made-up typed label", "by": "human:audit", "why": ""})])
-    _register(setup, rows, TABLE.replace('[kinds_listed]\nlabel_store = "machine labels: they come with the machine-label '
-                                         'files, not as owner saves"\n', '[kinds_listed]\n').replace(
-        'msg = "messages"\n', 'msg = "messages"\nlabel_store = "answers"\n'))
+    rows = _rows(extra=[("label_store", "label:rd1__d1__d1__p01__l01", "2026-01-06T10:00:00Z",
+                         {"label": "made-up text one", "by": "human:audit", "why": ""}),
+                        ("label_store", "label:rd1__d1__d1__p01__l07", "2026-01-06T10:01:00Z",
+                         {"label": "made-up typed label", "by": "human:check", "why": "x→y"})])
+    _register(setup, rows)
     acc = importing.dry_run(_cfg(setup), "labels", NOW)
-    assert acc["texts"] == {"in": 6, "carried": 3, "listed": 3}            # the person-typed label is an owner text
-    export = json.loads((setup["output_root"] / "import" / "labels" / "export.json").read_text(encoding="utf-8"))
-    assert "made-up typed label" in [e["fields"].get("text") for e in export["collections"]["answers"]]
+    assert acc["texts"] == {"in": 5, "carried": 2, "listed": 3}            # label rows are never owner texts alone
+    assert acc["listed"][importing.LABEL_CARRIED] == 1                     # the owner's own answer carries it
+    assert acc["listed"][importing.LABEL_NOT_SHOWN] == 1 and acc["to_confirm"] == 1
+    confirm = (setup["output_root"] / "import" / "labels" / "confirm.jsonl").read_text(encoding="utf-8")
+    assert json.loads(confirm)["label"] == "made-up typed label"
+
+
+def _store(setup, corrections, cutfixes=()):
+    folder = setup["data_root"] / "import" / "desk_store"
+    for name, docs in (("corrections", corrections), ("cutfixes", cutfixes)):
+        (folder / name).mkdir(parents=True, exist_ok=True)
+        for stem, data in docs:
+            (folder / name / f"{stem}.json").write_text(json.dumps({"stem": stem, **data}), encoding="utf-8")
+    from ghtr.importing import tree_digest
+
+    manifest = setup["data_root"] / "import" / "import.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + '\n[files.desk_store]\npath = "desk_store"\n'
+                        f'sha256 = "{tree_digest(folder)}"\ncopied_from = "a made-up desk store"\n'
+                        'copied_at = "2026-01-09T08:00:00Z"\n', encoding="utf-8")
+
+
+def test_store_check_by_line(setup):
+    """ledger: The existing owner ledger is imported once, completely"""
+    from ghtr import importing
+
+    rows = _rows(extra=[("answer", "answer:rd1__d1__d1__p01__l02", "2026-01-06T09:00:00Z",
+                         {"text": "made-up text two, saved again"})])
+    _register(setup, rows)
+    _store(setup, [("rd1__d1__d1__p01__l01", {"text": "made-up text one"}),
+                   ("rd1__d1__d1__p01__l02", {"text": "made-up text two, saved again"}),   # re-saved: the latest
+                   ("zz7__d1__d1__p01__l04", {"text": "made-up text four"}),               # never carried
+                   ("rd1__d1__d1__p01__l09", {"text": ""})],                               # no text: not counted
+           cutfixes=[("cf1__d1__d1__p01__l02", {"corners": []})])
+    acc = importing.dry_run(_cfg(setup), "store", NOW)
+    assert acc["store"]["corrections"] == {"store": 3, "carried": 2, "missing": ["zz7__d1__d1__p01__l04"],
+                                           "saved_more_than_once": 1}
+    assert acc["store"]["cutfixes"] == {"store": 1, "carried": 1, "missing": []}
+    assert acc["unexplained"] == 1                                         # a store line not carried is unexplained

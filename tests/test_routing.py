@@ -22,6 +22,7 @@ EXAMPLES = {
     "doctag/docB": {"target": "document", "card": "doctag", "about": "docB"},
     "script/docC": {"target": "card question", "card": "script", "about": "docC"},
     "msg/001": {"target": "card question", "card": "msg", "about": "001"},
+    "oldcard/qa1/q01": {"target": "card question", "card": "oldcard", "about": "qa1/q01"},
 }
 UNROUTED = {
     "newcard/docA/p1/l01": "no route for card 'newcard'",

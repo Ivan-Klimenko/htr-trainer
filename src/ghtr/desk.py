@@ -62,15 +62,16 @@ def check_kinds(kinds):
 
 
 def check_routes(kinds):
-    """Every button's save has a route, and every route can be produced by a button."""
+    """Every button's save has a route, and every route can be produced by a button (or names what writes it, as the
+    import's route for the old desk's card answers does)."""
     rules = routing.load_rules()
     for name, kind in kinds.items():
         for button in kind["buttons"]:
             if kind["card"] not in rules:
                 raise DeskError(f"button {button['label']!r} of {name} writes {kind['card']}/…, which has no route")
     made = {kind["card"] for kind in kinds.values()}
-    for card in rules:
-        if card not in made:
+    for card, rule in rules.items():
+        if card not in made and not rule.get("written_by"):
             raise DeskError(f"route {card}: no button writes it")
 
 

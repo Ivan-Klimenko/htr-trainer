@@ -20,12 +20,16 @@ import hashlib
 import json
 import re
 import tomllib
+from pathlib import Path
 
 from . import ledger, routing
 from .roots import check_input, existing_run, records_home, run_folder
 
 OLD_CUT_FIELDS = ("for_cut_at", "box", "corners", "corners_before", "a_rect", "page", "frame", "status", "note")
 DUPLICATE = "the same save twice in the old ledger"
+LABEL_CARRIED = "the owner's desk answer on this line carries the same text"
+LABEL_NOT_SHOWN = "typed by a person, origin not shown as the owner's (on the owner's list to confirm)"
+STORE_KINDS = {"corrections": "answer", "cutfixes": "cutfix", "linetags": "tag", "cutflags": "flag"}
 
 
 class ImportStopped(Exception):
@@ -41,7 +45,7 @@ def inputs(cfg):
     out = {}
     for name, row in sorted(manifest.items()):
         path = folder / row["path"]
-        found = hashlib.sha256(path.read_bytes()).hexdigest()
+        found = tree_digest(path) if path.is_dir() else hashlib.sha256(path.read_bytes()).hexdigest()
         if found != row["sha256"]:
             raise ImportStopped(f"import/{row['path']}: sha256 {found} is not the one recorded when it was copied")
         for field in ("copied_from", "copied_at"):
@@ -49,6 +53,14 @@ def inputs(cfg):
                 raise ImportStopped(f"import/{row['path']}: {field} is not recorded")
         out[name] = path
     return out
+
+
+def tree_digest(folder):
+    """sha256 of a folder copy: every file's relative path and sha256, in path order."""
+    h = hashlib.sha256()
+    for path in sorted(p for p in Path(folder).rglob("*") if p.is_file()):
+        h.update(f"{path.relative_to(folder).as_posix()}\t{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return h.hexdigest()
 
 
 def old_rows(path):
@@ -79,6 +91,18 @@ def stem_of(key):
     return stem.split("__", 1)[0], stem
 
 
+def label_store_reason(row, answers):
+    """A label-store row is never an owner text by itself: either the owner's own desk answer on the line carries the
+    same text (carried there), or nothing shows the owner behind it (listed, and on the owner's list to confirm)."""
+    _, stem = stem_of(row["key"])
+    label = (row["payload"].get("label") or "").strip()
+    if label and label in answers.get(stem, set()):
+        return LABEL_CARRIED
+    if str(row["payload"].get("by", "")).startswith("human"):
+        return LABEL_NOT_SHOWN
+    return None
+
+
 def translate(row, table, rules):
     """-> (collection, new key, fields) or (None, reason, None)."""
     kind = row["kind"]
@@ -93,6 +117,7 @@ def translate(row, table, rules):
     entry = table.get("families", {}).get(family)
     if entry is None:
         return None, f"no translation for family {family}", None
+    collection = entry.get("collection", collection)          # e.g. a question card's answers are records (taps)
     found = entry["pattern"].match(stem)
     if not found:
         return None, f"stem of family {family} does not match its pattern", None
@@ -122,29 +147,36 @@ def fields_of(row, collection):
 # --- The dry run ------------------------------------------------------------------------------------------------------
 
 def typed_text(row):
-    """An owner's typed text: an answer's text, or a label typed by a person into the label store."""
-    payload = row["payload"]
-    if row["kind"] == "answer":
-        return bool((payload.get("text") or "").strip())
-    if row["kind"] == "label_store":
-        return str(payload.get("by", "")).startswith("human") and bool((payload.get("label") or "").strip())
-    return False
+    """An owner's typed text: an answer's text (a label-store row is traced separately, see label_store_reason)."""
+    return row["kind"] == "answer" and bool((row["payload"].get("text") or "").strip())
 
 
 def dry_run(cfg, name, now):
     """Translate the registered old ledger; write the export, the listed rows and the accounting under the output root;
     -> the accounting."""
-    rows = old_rows(inputs(cfg)["owner_ledger"])
+    found_inputs = inputs(cfg)
+    rows = old_rows(found_inputs["owner_ledger"])
     table, rules = load_table(cfg), routing.load_rules()
-    collections, listed, seen = {}, [], set()
+    collections, listed, seen, confirm = {}, [], set(), []
+    answers = {}
+    for row in rows:
+        if typed_text(row):
+            answers.setdefault(stem_of(row["key"])[1], set()).add(row["payload"]["text"].strip())
     by_kind, texts = {}, {"in": 0, "carried": 0, "listed": 0}
     for row in rows:
         acc = by_kind.setdefault(row["kind"], {"read": 0, "carried": 0, "listed": {}})
         acc["read"] += 1
         texts["in"] += typed_text(row)
         identity = json.dumps([row["kind"], row["key"], row["at"], row["payload"]], sort_keys=True, ensure_ascii=False)
+        traced = label_store_reason(row, answers) if row["kind"] == "label_store" else None
         if identity in seen:
             collection, why = None, DUPLICATE
+        elif traced:
+            seen.add(identity)
+            collection, why = None, traced
+            if traced == LABEL_NOT_SHOWN:
+                confirm.append({"seq": row["seq"], "key": row["key"], "label": row["payload"].get("label"),
+                                "by": row["payload"].get("by"), "why": row["payload"].get("why")})
         else:
             seen.add(identity)
             collection, why, fields = translate(row, table, rules)
@@ -165,16 +197,60 @@ def dry_run(cfg, name, now):
                   "listed": dict(sorted(reasons.items())), "by_kind": dict(sorted(by_kind.items())),
                   "unexplained": len(rows) - carried - len(listed) + (texts["in"] - texts["carried"] - texts["listed"]),
                   "old_ledger": {"rows": len(rows), "last_seq": rows[-1]["seq"] if rows else 0,
-                                 "last_h": rows[-1]["h"] if rows else None}}
+                                 "last_h": rows[-1]["h"] if rows else None},
+                  "to_confirm": len(confirm),
+                  "store": store_check(found_inputs.get("desk_store"), rows, listed)}
+    accounting["unexplained"] += sum(len(x["missing"]) for x in accounting["store"].values())
     export = {"exported_at": rows[-1]["at"] if rows else now.isoformat(), "collections": dict(sorted(collections.items()))}
     folder = run_folder(cfg, "import", name)
     files = {"export.json": json.dumps(export, ensure_ascii=False, indent=1) + "\n",
              "listed.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in listed),
              "accounting.json": json.dumps(accounting, ensure_ascii=False, indent=1) + "\n",
-             "accounting.txt": summary(accounting)}
+             "accounting.txt": summary(accounting),
+             "confirm.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in confirm)}
     for file, text in files.items():
         (folder / file).write_text(text, encoding="utf-8")
     return accounting
+
+
+def store_check(folder, rows, listed):
+    """The desk's own store of the same day, line by line: every line with a current owner text has a carried answer
+    with that text on its stem; every cut fix, line tag and flag has a carried row of its kind. The ledger may hold
+    more lines (history), never fewer."""
+    if folder is None:
+        return {}
+    not_carried = {x["seq"] for x in listed}
+    carried, latest = set(), {}
+    for row in sorted(rows, key=lambda r: (r["at"], r["seq"])):
+        if row["seq"] not in not_carried:
+            stem = stem_of(row["key"])[1]
+            carried.add((row["kind"], stem))
+            if typed_text(row):
+                latest.setdefault(stem, []).append(row["payload"]["text"].strip())
+    out = {}
+    for collection, kind in STORE_KINDS.items():
+        docs = sorted(Path(folder, collection).glob("*.json")) if Path(folder, collection).is_dir() else []
+        lines, missing, resaved = 0, [], 0
+        for doc in docs:
+            data = json.loads(doc.read_text(encoding="utf-8"))
+            stem = data.get("stem") or doc.stem
+            if kind == "answer":
+                text = (data.get("text") or "").strip()
+                if not text:
+                    continue
+                lines += 1
+                texts = latest.get(stem, [])
+                resaved += len(texts) > 1
+                if not texts or texts[-1] != text:            # the store's current text is the latest carried one
+                    missing.append(stem)
+            else:
+                lines += 1
+                if (kind, stem) not in carried:
+                    missing.append(stem)
+        out[collection] = {"store": lines, "carried": lines - len(missing), "missing": sorted(missing)}
+        if kind == "answer":
+            out[collection]["saved_more_than_once"] = resaved
+    return out
 
 
 def summary(acc):
@@ -183,6 +259,10 @@ def summary(acc):
     lines = [f"texts: {t['in']} in, {t['carried']} carried, {t['listed']} listed",
              f"saves: {s['in']} in, {s['carried']} carried, {s['listed']} listed"]
     lines += [f"listed: {why}: {n}" for why, n in acc["listed"].items()]
+    lines.append(f"to confirm (typed by a person, origin not shown as the owner's): {acc['to_confirm']}")
+    for name, row in acc["store"].items():
+        lines.append(f"desk store {name}: {row['store']} lines, {row['carried']} carried, missing "
+                     f"{len(row['missing'])}" + (f": {', '.join(row['missing'])}" if row["missing"] else ""))
     lines.append(f"unexplained: {acc['unexplained']}")
     return "\n".join(lines) + "\n"
 

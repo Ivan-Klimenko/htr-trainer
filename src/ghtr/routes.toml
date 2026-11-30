@@ -28,3 +28,9 @@ parts = ["doc"]
 [msg]
 target = "card question"
 parts = ["id"]
+
+# Answers to the old desk's question cards, imported as records (spec ledger): kept, never applied as labels.
+[oldcard]
+target = "card question"
+parts = ["family", "item"]
+written_by = "the import"     # no desk button writes this route; only the one-time import does
