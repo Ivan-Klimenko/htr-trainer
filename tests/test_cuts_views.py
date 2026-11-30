@@ -1,0 +1,240 @@
+"""cuts-and-views: One outline per line, two pictures; The owner's cut fix wins everywhere, and fails loudly; Old-cutter
+pictures are refused, with one exception; A turned cut is flagged; The cutter is applied, not trained here.
+catalogue: One record per physical line (re-cutting a page).
+
+`pictures.make(page_png, outline, band)` gives the line's standard picture T (the page cut to the outline's bounding
+box) and its taller picture V2 (the outline's width, the cutter's band of the line for its height), each with the
+outline it was made from and its sha256; with no band there is no V2, said so. The layout names its cutter version and
+may give each line its band; the cutter versions are a records file (current, retired, and the documents the owner
+checked and re-cut by hand, each with its source). A cut's orientation is the order of its corners as given
+(top-left, top-right, bottom-right, bottom-left of the writing); a cut turned by more than 45 degrees is flagged and kept
+off the reading cards. Line identities live in a records file (the line registry): a page cut again keeps the ids of
+the lines whose boxes overlap (intersection over union at least 0.5).
+"""
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from conftest import L02_FIX, add_saves, cut_id, layout_box, stamp_for, sync_exports
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
+
+
+def _cfg(sample_setup):
+    from ghtr.config import load
+
+    return load(sample_setup["config"])
+
+
+@pytest.fixture
+def home(sample_setup, tmp_path):
+    return sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+
+
+def _catalogue(sample_setup, home):
+    from ghtr import catalogue
+
+    return catalogue.build(_cfg(sample_setup), home, stamp_for(home, home.parent, NOW - timedelta(minutes=30)), NOW)
+
+
+def _line(cat, label):
+    [line] = [x for x in cat.lines.values() if x["label"] == label]
+    return line
+
+
+def _page(sample_setup, name="docA/p1.png"):
+    return (sample_setup["data_root"] / "pages" / name).read_bytes()
+
+
+# --- Two pictures from one outline --------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_two_pictures_from_one_outline(sample_setup):
+    """cuts-and-views: One outline per line, two pictures"""
+    import hashlib
+
+    from ghtr import pictures
+    from ghtr.cuts import crop
+
+    made = pictures.make(_page(sample_setup), layout_box("l02"), band=[60, 145])
+    assert made["T"]["bytes"] == crop(_page(sample_setup), layout_box("l02"))
+    assert made["T"]["outline"] == made["V2"]["outline"] == layout_box("l02")
+    assert made["V2"]["box"] == [20, 60, 620, 145]                        # the outline's width, the band's height
+    for kind in ("T", "V2"):
+        assert made[kind]["sha256"] == hashlib.sha256(made[kind]["bytes"]).hexdigest()
+
+
+@NOT_BUILT
+def test_no_band_no_taller_picture(sample_setup):
+    """cuts-and-views: One outline per line, two pictures"""
+    from ghtr import pictures
+
+    made = pictures.make(_page(sample_setup), layout_box("l02"), band=None)
+    assert made["V2"] is None and made["note"] == "no taller picture"
+
+
+@NOT_BUILT
+def test_catalogue_lines_carry_their_pictures(sample_setup, home):
+    """cuts-and-views: One outline per line, two pictures"""
+    layout = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    data["bands"] = {"l01": [10, 80]}
+    layout.write_text(json.dumps(data), encoding="utf-8")
+    cat = _catalogue(sample_setup, home)
+    l01, l02 = _line(cat, "docA/p1/l01"), _line(cat, "docA/p1/l02")
+    assert set(l01["pictures"]) == {"T", "V2"} and len(l01["pictures"]["V2"]["sha256"]) == 64
+    assert l02["pictures"]["V2"] is None and l02["pictures"]["note"] == "no taller picture"
+
+
+# --- The owner's cut fix wins everywhere ------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_cut_fix_used_everywhere(sample_setup, home):
+    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly"""
+    from ghtr import desk, testset, trainset
+    from ghtr.cuts import crop
+
+    cfg, cat = _cfg(sample_setup), _catalogue(sample_setup, home)
+    l02 = _line(cat, "docA/p1/l02")
+    fixed = crop(_page(sample_setup), L02_FIX)
+    assert l02["pictures"]["T"]["outline"] == L02_FIX
+    ts = trainset.build(cfg, cat, "ts", {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}, NOW)
+    assert ts.pictures[next(r["picture"] for r in ts.rows if r["label"] == "docA/p1/l02")] == fixed
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
+    built = desk.build(cfg, cat, tests_home, hints)
+    card = built.cards["read/docA/p1/l02"]
+    assert built.pictures[card["picture"]] == fixed
+
+
+@NOT_BUILT
+def test_missing_fix_picture_fails(sample_setup, home):
+    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly"""
+    from ghtr import catalogue
+
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docA/p1/l01", "2026-01-08T09:30:00Z",
+                                                         {"box": [700, 10, 800, 60]})], "outside")
+    with pytest.raises(catalogue.BuildStopped, match=r"docA/p1/l01: the picture of its cut cannot be made"):
+        _catalogue(sample_setup, home)
+
+
+# --- Old-cutter pictures ----------------------------------------------------------------------------------------------
+
+def _retire_sample_cutter(sample_setup, hand_checked=()):
+    rows = ['current = "sample-cutter/2"', 'retired = ["sample-cutter/1"]', ""]
+    for doc in hand_checked:
+        rows += [f"[hand_checked.{doc}]", 'source = "decision:D0001"', ""]
+    (sample_setup["records_root"] / "cutters.toml").write_text("\n".join(rows), encoding="utf-8")
+
+
+@NOT_BUILT
+def test_old_cut_refused(sample_setup, home):
+    """cuts-and-views: Old-cutter pictures are refused, with one exception"""
+    from ghtr import trainset
+
+    _retire_sample_cutter(sample_setup)
+    cat = _catalogue(sample_setup, home)
+    with pytest.raises(trainset.TrainSetError, match=r"docA/p1/l01: a training row on an old-cutter picture"):
+        trainset.build(_cfg(sample_setup), cat, "ts", {"writer_cap": 300, "weights": {"confirmed": 6,
+                                                                                    "unconfirmed": 2}}, NOW)
+
+
+@NOT_BUILT
+def test_owners_hand_cut_is_not_old_cutter(sample_setup, home):
+    """cuts-and-views: Old-cutter pictures are refused, with one exception"""
+    _retire_sample_cutter(sample_setup)
+    cat = _catalogue(sample_setup, home)
+    assert _line(cat, "docA/p1/l02")["old_cutter"] is False               # its current cut is the owner's fix
+    assert _line(cat, "docA/p1/l01")["old_cutter"] is True
+
+
+@NOT_BUILT
+def test_hand_checked_archive_test_lines_stay(sample_setup, home):
+    """cuts-and-views: Old-cutter pictures are refused, with one exception"""
+    from ghtr import testset
+
+    tests_home = sample_setup["records_root"] / "tests"
+    _retire_sample_cutter(sample_setup)
+    with pytest.raises(testset.TestSetError, match=r"docT/p1/l01: a test line on an old-cutter picture"):
+        testset.build(_cfg(sample_setup), _catalogue(sample_setup, home), NOW, tests_home)
+    _retire_sample_cutter(sample_setup, hand_checked=["docT"])
+    v = testset.build(_cfg(sample_setup), _catalogue(sample_setup, home), NOW, tests_home)
+    assert [r["label"] for r in v.lines] == ["docT/p1/l01"]
+
+
+# --- A turned cut -----------------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_turned_cut_flagged(sample_setup, home):
+    """cuts-and-views: A turned cut is flagged"""
+    from ghtr import desk, testset
+
+    upside_down = [[620, 72], [20, 72], [20, 22], [620, 22]]               # the writing's top-left given at the bottom-right
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docB/p1/l01", "2026-01-08T09:30:00Z",
+                                                         {"corners": upside_down})], "turned")
+    cat = _catalogue(sample_setup, home)
+    line = _line(cat, "docB/p1/l01")
+    assert line["turned"] == 180
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(_cfg(sample_setup), cat, NOW, tests_home))
+    hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
+    built = desk.build(_cfg(sample_setup), cat, tests_home, hints)
+    assert "read/docB/p1/l01" not in built.cards                          # not shown for reading
+    assert built.cards["cutfix/docB/p1/l01"]["mark"] == "!"
+    assert built.cards["cutfix/docB/p1/l01"]["action"] == "the cut is stored turned 180 degrees; fix or confirm it"
+
+
+@NOT_BUILT
+def test_slightly_slanted_cut_is_not_turned(sample_setup, home):
+    """cuts-and-views: A turned cut is flagged"""
+    slanted = [[20, 30], [620, 10], [622, 60], [22, 80]]
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docB/p1/l01", "2026-01-08T09:30:00Z",
+                                                         {"corners": slanted})], "slant")
+    assert _line(_catalogue(sample_setup, home), "docB/p1/l01")["turned"] == 0
+
+
+# --- The cutter's version ---------------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_cutter_version_recorded(sample_setup, home):
+    """cuts-and-views: The cutter is applied, not trained here"""
+    from ghtr import catalogue
+
+    cat = _catalogue(sample_setup, home)
+    assert _line(cat, "docA/p1/l01")["cutter"] == "sample-cutter/1"
+    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    del data["cutter"]
+    layout.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(catalogue.BuildStopped, match=r"docB/p1\.json names no cutter version"):
+        _catalogue(sample_setup, home)
+
+
+# --- Re-cutting a page keeps line identities (formerly a later-link test) -----------------------------------------------
+
+@NOT_BUILT
+def test_recut_page_keeps_line_ids(sample_setup, home):
+    """catalogue: One record per physical line"""
+    from ghtr import catalogue
+
+    cfg = _cfg(sample_setup)
+    first = _catalogue(sample_setup, home)
+    catalogue.register_lines(cfg, first)
+    ids = {x["label"]: x["id"] for x in first.lines.values() if x["doc"] == "docA"}
+    layout = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    moved = {name: [b[0] + 3, b[1] + 3, b[2] + 3, b[3] + 3] for name, b in data["lines"].items() if name != "l05"}
+    moved["l06"] = [20, 330, 620, 338]                                    # a new line the old cut did not have
+    data["lines"], data["cutter"] = moved, "sample-cutter/2"
+    layout.write_text(json.dumps(data), encoding="utf-8")
+    second = _catalogue(sample_setup, home)
+    for label in ("docA/p1/l01", "docA/p1/l02", "docA/p1/l03", "docA/p1/l04"):
+        assert _line(second, label)["id"] == ids[label]                   # matched by place: same id, same history
+    assert _line(second, "docA/p1/l06")["id"] not in ids.values()         # a new box is a new line
+    assert second.record["lines_without_match"] == [ids["docA/p1/l05"]]   # an old line without a match is listed
+    assert _line(second, "docA/p1/l01")["starting_text"]["text"] == "გამარჯობა, ჩემო მეგობარო"   # its history followed:
+    assert _line(second, "docA/p1/l02")["text"] is not None             # a new picture asks a check; an owner fix stays

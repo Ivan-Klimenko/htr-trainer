@@ -169,17 +169,7 @@ def test_line_id_is_its_place(sample_setup, home):
     assert l02["id"] == _line(cat, "docA", "p1", "l02")["id"]             # the cut fix did not change the line's id
 
 
-LATER = pytest.mark.xfail(strict=True, reason="later link: re-cutting a page")
-
-
-@LATER
-def test_recut_page_keeps_line_ids(sample_setup, home):
-    """catalogue: One record per physical line"""
-    from ghtr import catalogue
-
-    # A new cutter version moves every box by 3 pixels and adds one line: matched lines (intersection over union >= 0.5)
-    # keep their ids and history, the new box is a new line, an old line without a match is listed, none is renamed.
-    raise NotImplementedError(catalogue)
+# Re-cutting a page: tests/test_cuts_views.py::test_recut_page_keeps_line_ids
 
 
 def test_late_earlier_cut_fix_renames_nothing(sample_setup, home):
