@@ -19,7 +19,6 @@ import pytest
 
 from conftest import cut_id
 
-straight = pytest.mark.xfail(strict=True, reason="tests-first: straightened pictures (0.2.8)")
 
 WHITE, INK, RED = (255, 255, 255), (0, 0, 0), (255, 0, 0)
 
@@ -55,7 +54,6 @@ def _slanted_page():
 FRAME = _rect(200, 150, 300, 30, 6)
 
 
-@straight
 def test_a_slanted_line_comes_out_level_without_its_neighbour():
     """cuts-and-views: One outline per line, two pictures"""
     from PIL import Image
@@ -74,7 +72,6 @@ def test_a_slanted_line_comes_out_level_without_its_neighbour():
     assert max(rows) - min(rows) <= 12                                       # the bar is level: 8 px tall, not slanted
 
 
-@straight
 @pytest.mark.parametrize("past", [10, 30])
 def test_an_outline_past_the_page_repeats_the_edge(past):
     """cuts-and-views: One outline per line, two pictures"""
@@ -91,7 +88,6 @@ def test_an_outline_past_the_page_repeats_the_edge(past):
     assert t.size == (round(300 * 1.10), 40 + past)
 
 
-@straight
 def test_the_ends_and_the_taller_picture():
     """cuts-and-views: One outline per line, two pictures"""
     from PIL import Image
@@ -104,8 +100,8 @@ def test_the_ends_and_the_taller_picture():
     body = 30 / 2.3
     tall = 30 + 2 * body / 4
     v2 = Image.open(io.BytesIO(made["V2"]["bytes"]))
-    stored = max(160, round(160 * tall / 30))
-    assert v2.height == stored and abs(v2.width - round(300 * 1.10 * stored / tall)) <= 1
+    stored = max(160, round(160 * round(tall) / 30))          # the old builder divides the rounded crop heights
+    assert v2.height == stored and abs(v2.width - round(300 * 1.10 * stored / round(tall))) <= 1
     assert made["V2"]["kind"] == "V2/2"
     rule = made["T"]["rule"]
     assert rule == {"warp": "affine from the frame's tl, tr, bl", "ends": 0.05, "edge": "repeated",
@@ -129,7 +125,6 @@ def _bilinear(image, x, y):
     return out
 
 
-@straight
 def test_the_same_region_as_a_reference_transform():
     """cuts-and-views: One outline per line, two pictures
 
@@ -157,7 +152,6 @@ def test_the_same_region_as_a_reference_transform():
     assert worst <= 8
 
 
-@straight
 def test_corners_in_another_order_give_the_same_picture_and_cut():
     """cuts-and-views: One outline per line, two pictures
 
@@ -177,7 +171,6 @@ def test_corners_in_another_order_give_the_same_picture_and_cut():
     assert other["T"]["rule"]["frame"] == "corners re-ordered to the cutter's baseline"
 
 
-@straight
 @pytest.mark.parametrize("deg, want", [(180, 180), (90, 90)])
 def test_a_baseline_not_upright_gives_a_turned_frame(deg, want):
     """cuts-and-views: One outline per line, two pictures"""
@@ -204,8 +197,8 @@ def _geometry_setup(sample_setup, tmp_path, tamper=False):
     data = sample_setup["data_root"]
     lines = [{"id": "l01", "baseline": [[20, 62], [620, 62]], "body": 21.7, "extent": [[20, 20], [620, 20], [620, 70],
                                                                                          [20, 70]]},
-             {"id": "l02", "baseline": [[620, 122], [20, 122]], "body": 21.7, "extent": [[20, 80], [620, 80], [620, 130],
-                                                                                           [20, 130]]}]
+             {"id": "l04", "baseline": [[620, 242], [20, 242]], "body": 21.7, "extent": [[20, 200], [620, 200], [620, 250],
+                                                                                           [20, 250]]}]   # l02 has an owner fix
     source = _cutter_output(tmp_path, lines)
     layout_path = data / "layout" / "docA" / "p1.json"
     layout = json.loads(layout_path.read_text(encoding="utf-8"))
@@ -217,7 +210,6 @@ def _geometry_setup(sample_setup, tmp_path, tamper=False):
                                       encoding="utf-8")
 
 
-@straight
 def test_layouts_geometry_command(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr.cli import main
@@ -227,7 +219,7 @@ def test_layouts_geometry_command(sample_setup, tmp_path, capsys):
     assert main(args) == 0
     written = json.loads((sample_setup["data_root"] / "line_geometry" / "docA" / "p1.json").read_text(encoding="utf-8"))
     assert written["lines"] == {"l01": {"baseline": [[20, 62], [620, 62]], "body": 21.7},
-                                "l02": {"baseline": [[620, 122], [20, 122]], "body": 21.7}}
+                                "l04": {"baseline": [[620, 242], [20, 242]], "body": 21.7}}
     out = capsys.readouterr().out
     assert "layouts geometry: 1 page written, 2 lines with geometry, 3 lines without (corners as given)" in out
     assert "layouts without a recorded cutter output: 3" in out
@@ -235,7 +227,6 @@ def test_layouts_geometry_command(sample_setup, tmp_path, capsys):
     assert "docA/p1.json exists; line geometry is written once" in capsys.readouterr().out
 
 
-@straight
 def test_layouts_geometry_checks_the_cutter_output(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr.cli import main
@@ -262,7 +253,6 @@ def _catalogue(sample_setup, tmp_path):
     return cfg, catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now), now
 
 
-@straight
 def test_with_line_geometry_the_catalogue_makes_straight_pictures(sample_setup, tmp_path):
     """cuts-and-views: One outline per line, two pictures"""
     from ghtr.cli import main
@@ -274,11 +264,11 @@ def test_with_line_geometry_the_catalogue_makes_straight_pictures(sample_setup, 
     assert by_label["docA/p1/l01"]["pictures"]["T"]["kind"] == "T/2"
     assert by_label["docA/p1/l01"]["pictures"]["T"]["rule"]["frame"] == "corners re-ordered to the cutter's baseline"
     assert by_label["docB/p1/l01"]["pictures"]["T"]["rule"]["frame"] == "corners as given"
-    assert by_label["docA/p1/l02"]["turned"] == 180                  # its baseline runs right to left
+    assert by_label["docA/p1/l04"]["turned"] == 180                  # its baseline runs right to left
+    assert by_label["docA/p1/l02"]["pictures"]["T"]["rule"]["frame"] == "corners as given"   # the owner's fix
     assert cat.record["straight_pictures"] == {"with geometry": 2, "corners as given": len(cat.lines) - 2}
 
 
-@straight
 def test_lines_not_upright_leave_training_counted(sample_setup, tmp_path):
     """cuts-and-views: One outline per line, two pictures"""
     from ghtr import cards, trainset
@@ -290,10 +280,9 @@ def test_lines_not_upright_leave_training_counted(sample_setup, tmp_path):
     card = cards.load(cfg, "C0001")
     ts = trainset.build(cfg, cat, card.trainset, card.trainset_params(), now)
     assert ts.plan["exclusions"]["the cutter's writing direction is not upright: for a look"] == 1
-    assert not any(r["label"] == "docA/p1/l02" for r in ts.rows)
+    assert not any(r["label"] == "docA/p1/l04" for r in ts.rows)
 
 
-@straight
 @pytest.mark.parametrize("kind", ["T/2", "V2/2"])
 def test_training_rows_and_test_versions_are_made_in_the_named_kind(sample_setup, tmp_path, kind):
     """cuts-and-views: One outline per line, two pictures"""
@@ -318,7 +307,6 @@ def test_training_rows_and_test_versions_are_made_in_the_named_kind(sample_setup
     assert version.record["picture_kind"] == kind
 
 
-@straight
 def test_the_model_side_knows_the_straight_views():
     """cuts-and-views: One outline per line, two pictures"""
     from ghtr import adapter

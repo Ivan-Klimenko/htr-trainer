@@ -8,7 +8,8 @@ import tomllib
 
 from .cuts import cut_id
 from .empty import is_empty
-from .pictures import PictureError, box_of, make, summary, turned
+from .pictures import (PictureError, baseline_of, box_of, make, make_straight, summary, summary_straight, turned,
+                       writing_frame)
 from .roots import records_home, write_record
 from .split import check_source
 from .stops import BuildStopped
@@ -159,7 +160,7 @@ def stop_if_owner_lines_vanished(vanished, routed):
 def current_entry(line):
     return next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
 
-def settle_cut(line, cutters, page_bytes):
+def settle_cut(line, cutters, page_bytes, straight=False):
     """After the texts: an unmatched line's text on a cutter cut goes to a check; the old-cutter mark, the turned
     angle and the pictures of the current cut."""
     current = current_entry(line)
@@ -168,10 +169,16 @@ def settle_cut(line, cutters, page_bytes):
         line["text"] = None
     line["old_cutter"] = current["by"] in ("layout", "earlier cutter") and current["cutter"] in cutters["retired"]
     line["cutter"] = next((c["cutter"] for c in reversed(line["cuts"]) if c["cutter"]), None)
-    line["turned"] = turned(current["outline"])
     try:
-        made = make(page_bytes(line), current["outline"], line.get("band"))
-        line["pictures"] = summary(made)
+        if straight:                                 # T/2, V2/2: the line straightened from its frame
+            baseline = baseline_of(line, line["current_cut"])
+            made = make_straight(page_bytes(line), current["outline"], baseline)
+            line["turned"] = turned(writing_frame(current["outline"], baseline))
+            line["pictures"] = summary_straight(made)
+        else:
+            line["turned"] = turned(current["outline"])
+            made = make(page_bytes(line), current["outline"], line.get("band"))
+            line["pictures"] = summary(made)
         line["empty_candidate"] = is_empty(made["T"]["bytes"])
     except PictureError as e:
         raise BuildStopped(f"{line['label']}: the picture of its cut cannot be made ({e})") from None

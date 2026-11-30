@@ -135,6 +135,35 @@ def load_page_map(cfg):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_geometry(cfg, lines):
+    """With the line_geometry input registered: each line's cutter baseline and body onto the line (from
+    line_geometry/<page>.json), -> how many lines have it; None without the input (pictures T/1, V2/1)."""
+    if "line_geometry" not in cfg.inputs:
+        return None
+    from .roots import check_input
+
+    folder, files, found = check_input(cfg, "line_geometry", "read"), {}, 0
+    for line in lines.values():
+        name = line["page_names"][0].rsplit(".", 1)[0]
+        if name not in files:
+            path = folder / f"{name}.json"
+            files[name] = json.loads(path.read_text(encoding="utf-8"))["lines"] if path.is_file() else {}
+        geo = files[name].get(line["line"])
+        if geo:
+            line["baseline"], line["body"] = geo["baseline"], geo["body"]
+            found += 1
+    return found
+
+
+def straight_counts(lines, geometry):
+    if geometry is None:
+        return {}
+    given = sum(1 for x in lines.values() if x["pictures"]["T"]["rule"]["frame"] == "corners as given")
+    far = sorted(x["label"] for x in lines.values() if x["pictures"]["edge"]["far"])
+    return {"straight_pictures": {"with geometry": len(lines) - given, "corners as given": given},
+            "outline_far_past_the_page": far}
+
+
 def page_sizer(page_bytes):
     """line -> (width, height) of its page, each page measured once."""
     import io
@@ -176,9 +205,10 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
                     {"line": r["key"], "key": r["key"], "why": LEDGER_ONLY})
     page_bytes = page_reader(cfg)
     page_size = page_sizer(page_bytes)
+    geometry = load_geometry(cfg, lines)
     for line in lines.values():
         settle_texts(line, conflicts, page_size)
-        settle_cut(line, cutters, page_bytes)
+        settle_cut(line, cutters, page_bytes, straight=geometry is not None)
         settle_state(line)
     count_applied(lines, accounting)
     record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
@@ -191,7 +221,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
               "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"]),
               "machine_labels": machine, "tag_proposals": propose_tags(lines),
               "empty_picture_candidates": sorted(x["label"] for x in lines.values() if x.get("empty_candidate")),
-              "not_checkable": not_checkable, "not_placed_documents": not_placed_documents,
+              "not_checkable": not_checkable, **straight_counts(lines, geometry), "not_placed_documents": not_placed_documents,
               "owner_texts": owner_text_counts(lines, conflicts, sum(
                   1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
     return Catalogue(pages, lines, conflicts, accounting, record)

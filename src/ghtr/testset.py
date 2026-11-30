@@ -14,7 +14,8 @@ from datetime import timezone
 from pathlib import Path
 
 from . import release
-from .cuts import PICTURE_KIND, crop
+from .cuts import PICTURE_KIND
+from .pictures import baseline_of, line_picture
 from .pages_layout import page_store
 from .roots import records_home, write_record
 from .script import script_of
@@ -145,9 +146,10 @@ def complete(home, name):
 def check_pictures(cfg, home, name):
     """Every picture of a version is the crop of its page by its cut."""
     pages = page_store(cfg)
-    rows, _ = read_version(home, name)
+    rows, record = read_version(home, name)
+    kind = record.get("picture_kind", PICTURE_KIND)
     for row in rows:
-        made = crop((pages / row["page"]).read_bytes(), row["outline"])
+        made = line_picture((pages / row["page"]).read_bytes(), row["outline"], kind, row.get("baseline"))
         if (Path(home) / name / row["picture"]).read_bytes() != made:
             raise TestSetError(f"{row['label']}: the picture is not the crop of its cut")
 
@@ -214,14 +216,17 @@ def outline_of(line, cut):
     return next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
 
 
-def make_row(line, set_name, text, cut, pages, why=None):
+def make_row(line, set_name, text, cut, pages, why=None, kind=PICTURE_KIND):
     page_name = line["page_names"][0]
     outline = outline_of(line, cut)
-    picture = crop((pages / page_name).read_bytes(), outline)
+    baseline = baseline_of(line, cut)
+    picture = line_picture((pages / page_name).read_bytes(), outline, kind, baseline)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "set": set_name, "text": text, "cut": cut,
            "script": script_of(text), "page": page_name, "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest()}
+    if baseline is not None:
+        row["baseline"] = baseline
     if set_name == "old-style":
         row["note"] = OLD_STYLE_NOTE
     if why:
@@ -233,7 +238,7 @@ def left(line, state, reason):
     return {"id": line["id"], "label": line["label"], "state": state, "reason": reason}
 
 
-def place(line, draw, tags, pages):
+def place(line, draw, tags, pages, kind=PICTURE_KIND):
     """-> ("row", row, picture) or ("left", entry, None) for one test line."""
     if not line.get("reason"):
         raise TestSetError(f"{line['label']}: left out without a reason")
@@ -243,7 +248,7 @@ def place(line, draw, tags, pages):
         text, cut = owner_text(line)
         if text is None:
             return "left", left(line, "old-style kept", "This old-style line has no owner text yet."), None
-        return ("row", *make_row(line, "old-style", text, cut, pages))
+        return ("row", *make_row(line, "old-style", text, cut, pages, kind=kind))
     if line["state"] != "in test":
         return "left", left(line, line["state"], line["reason"]), None
     if line["role"] == "teacher test" and line["id"] not in draw:
@@ -251,9 +256,9 @@ def place(line, draw, tags, pages):
     tag = tags.get(line["doc"])
     if tag and tag["script"] != "Georgian":
         why = f"document tagged {tag['script']} ({tag['source']})"
-        return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why))
+        return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why, kind=kind))
     set_name = "headline" if script_of(line["text"]) in ("Georgian", "none") else "foreign"
-    return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages))
+    return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages, kind=kind))
 
 
 def check_headline(previous, rows, left_out, catalogue):
@@ -280,7 +285,7 @@ def latest(home):
     return {"rows": rows, "record": record}
 
 
-def build(cfg, catalogue, now, home):
+def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
     """A new version from a catalogue build; not registered until `register`."""
     previous = latest(home)
     pages = page_store(cfg)
@@ -293,7 +298,7 @@ def build(cfg, catalogue, now, home):
     for line in test_lines:
         if line.get("old_cutter") and line["doc"] not in hand_checked:
             raise TestSetError(f"{line['label']}: a test line on an old-cutter picture")
-        kind, item, picture = place(line, draw, tags, pages)
+        kind, item, picture = place(line, draw, tags, pages, picture_kind)
         if kind == "row":
             rows.append(item)
             pictures[item["picture"]] = picture
@@ -306,7 +311,7 @@ def build(cfg, catalogue, now, home):
               "package": release.stamp(), "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
-              "teacher_draw": draw, "picture_kind": PICTURE_KIND,
+              "teacher_draw": draw, "picture_kind": picture_kind,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
                                        for i in draw if i not in catalogue.lines]}

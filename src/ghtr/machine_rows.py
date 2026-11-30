@@ -5,7 +5,8 @@ import hashlib
 from collections import Counter
 
 from . import script
-from .cuts import crop
+from .cuts import PICTURE_KIND
+from .pictures import baseline_of, line_picture
 from .real_rows import mask_of
 from .trainset_base import TrainSetError
 
@@ -40,11 +41,13 @@ def machine_mask(doubt, text, masks_on):
 
 def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask):
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
-    picture = crop((pages_dir / line["page_names"][0]).read_bytes(), outline)
+    baseline = baseline_of(line, line["current_cut"])
+    picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline,
+                           params.get("picture_kind", PICTURE_KIND), baseline)
     doubt = reading["doubt"] if reading["kind"] == "arbiter" else []
     mask = sorted(mask_of(reading["text"]) + mask_rule(doubt, reading["text"], params["arbiter_masks"]))
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": reading["text"],
-           "cut": line["current_cut"], "page": line["page_names"][0], "outline": outline,
+           "cut": line["current_cut"], "page": line["page_names"][0], "outline": outline, "baseline": baseline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": reading["kind"],
            "method": reading["method"], "writer": reading["writer"], "doubt": doubt,

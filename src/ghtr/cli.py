@@ -259,6 +259,51 @@ def cmd_desk_stamp(args):
     return 0
 
 
+def cmd_layouts_geometry(args):
+    """Line geometry (the cutter's baseline and body per line) beside each layout that records its cutter output, from
+    that very output (its sha256 checked); written once."""
+    import hashlib
+
+    from .roots import check_input
+
+    cfg = from_args(args.config)
+    layouts, out = check_input(cfg, "layout", "read"), check_input(cfg, "line_geometry", "read")
+    pages, without_source, problems = {}, 0, []
+    for path in sorted(layouts.rglob("*.json")):
+        name = path.relative_to(layouts).as_posix()
+        layout = json.loads(path.read_text(encoding="utf-8"))
+        source = layout.get("source")
+        if not source:
+            without_source += 1
+            continue
+        if (out / name).exists():
+            print(f"layouts geometry: {name} exists; line geometry is written once (nothing written)")
+            return 1
+        data = Path(source["file"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != source["sha256"]:
+            problems.append(f"{name[:-5]}: the cutter output is not the one the layout records")
+            continue
+        found = {str(x.get("id")): x for x in json.loads(data.decode("utf-8"))["lines"]}
+        lines = {k: {"baseline": found[k]["baseline"], "body": found[k]["body"]}
+                 for k in layout["lines"] if k in found and found[k].get("baseline") and found[k].get("body")}
+        pages[name] = {"source": source, "lines": lines, "without": len(layout["lines"]) - len(lines)}
+    if problems:
+        for problem in problems:
+            print(f"layouts geometry: {problem}")
+        print("layouts geometry: nothing written")
+        return 1
+    for name, page in pages.items():
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"source": page["source"], "lines": page["lines"]}, ensure_ascii=False, indent=1)
+                          + "\n", encoding="utf-8")
+    n, with_geo = len(pages), sum(len(p["lines"]) for p in pages.values())
+    print(f"layouts geometry: {n} page{'s' if n != 1 else ''} written, {with_geo} lines with geometry, "
+          f"{sum(p['without'] for p in pages.values())} lines without (corners as given)")
+    print(f"layouts without a recorded cutter output: {without_source}")
+    return 0
+
+
 def cmd_layouts_derive(args):
     """Each listed page's layout from the output of the one cut root its rows name; conflicts and unused cuts listed."""
     from . import layouts
@@ -576,6 +621,9 @@ def parser():
     ld.add_argument("--report", required=True, help="a new folder for conflicts.jsonl and not_used.jsonl")
     ld.add_argument("--config")
     ld.set_defaults(run=cmd_layouts_derive)
+    lgeo = ly.add_parser("geometry", help="the cutter's baseline and body per line, beside each layout (written once)")
+    lgeo.add_argument("--config")
+    lgeo.set_defaults(run=cmd_layouts_geometry)
     bs = sub.add_parser("base", help="the real model's base").add_subparsers(dest="base_command", required=True)
     br = bs.add_parser("register", help="hash a base once and register it by name under the model root")
     br.add_argument("name")

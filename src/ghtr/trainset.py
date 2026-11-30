@@ -15,6 +15,7 @@ from .loader import read_manifest
 from .machine_rows import (cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
                            machine_outcome, machine_plan, make_machine_row, readings)
 
+from .cuts import PICTURE_KIND
 from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .pages_layout import page_store
@@ -29,6 +30,7 @@ __all__ = ["KEPT_OUT", "NO_TEXT", "TrainSetError", "TrainingSet", "build", "cap_
 
 
 WAITING_OWNER = "page holds owner text not yet placed"
+NOT_UPRIGHT = "the cutter's writing direction is not upright: for a look"
 
 
 def waiting_owner_pages(cfg):
@@ -57,6 +59,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         if waiting and set(line["page_names"]) & waiting:   # B2: no machine label beside an owner text not placed
             reasons[line["id"]] = WAITING_OWNER
             continue
+        if line.get("turned"):                             # the cutter's direction, or a turned cut: a look first
+            reasons[line["id"]] = NOT_UPRIGHT
+            continue
         if line.get("old_cutter"):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
         has_readings = bool(readings(line, method))
@@ -77,7 +82,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         if reading is not None:
             row, picture = make_machine_row(line, reading, params, pages_dir, machine_mask)
         else:
-            row, picture = make_row(line, params["weights"], pages_dir)
+            row, picture = make_row(line, params["weights"], pages_dir, params.get("picture_kind", PICTURE_KIND))
         (rows if line["role"] == "training" else validation).append(row)
         pictures[row["picture"]] = picture
         if empty_on and line.get("empty_candidate") and owner_typed(line):    # the owner's text beats the check

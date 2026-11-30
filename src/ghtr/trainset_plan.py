@@ -70,7 +70,7 @@ def make_plan(name, params, now, catalogue, rows, validation, reasons, never, re
             "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
             "synthetic": section or {"rows": 0, "draw": None, "note": "the card draws no synthetic lines"},
-            "split": catalogue.record["split"], "picture_kind": PICTURE_KIND,
+            "split": catalogue.record["split"], "picture_kind": params.get("picture_kind", PICTURE_KIND),
             "files": {"rows.jsonl": hashlib.sha256(manifest_bytes(rows)).hexdigest(),
                       "validation.jsonl": hashlib.sha256(manifest_bytes(validation)).hexdigest(),
                       "synthetic.jsonl": hashlib.sha256(manifest_bytes(synthetic)).hexdigest(),

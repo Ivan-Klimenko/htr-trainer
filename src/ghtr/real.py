@@ -74,7 +74,7 @@ class Inputs:
     def picture(self, image):
         """The one picture the model sees, for the trainer and the reader alike."""
         image = image.convert("RGB")
-        if self.settings["view"] == "T/1":
+        if self.settings["view"] in ("T/1", "T/2"):
             height = self.settings["line_height"]
             width = round(image.width * height / image.height)
             width = max(self.settings["min_width"], min(self.settings["max_width"], width))

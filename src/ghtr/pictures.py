@@ -85,3 +85,146 @@ def turned(outline):
     angle = math.degrees(math.atan2(y1 - y0, x1 - x0)) % 360
     nearest = round(angle / 90) * 90 % 360
     return 0 if min(angle, 360 - angle) <= 45 else nearest
+
+
+# --- Straightened pictures T/2 and V2/2 (requirement change of 2026-12-01) --------------------------------------------
+
+STRAIGHT = {"T": "T/2", "V2": "V2/2"}
+ENDS = 0.05                     # of the width at each end (old builder: scripts/284 crop "frame", lpad 0.05)
+BODY_PER_HEIGHT = 1 / 2.3       # body = frame height / 2.3, measured equal to the cutter's body (ratio 1.000 +- 0.001)
+V2_EXTRA = 0.25                 # bodies above and below for the taller picture (old builder: hpad = body / (2 h))
+STORED_HEIGHT = 160             # the taller picture is stored at max(160, 160 x its height / T height) (old builder)
+FAR_PX = 20                     # a frame reaching further past the page is flagged for a look, kept
+T_RULE = {"warp": "affine from the frame's tl, tr, bl", "ends": ENDS, "edge": "repeated", "resample": "bilinear"}
+V2_RULE = {"body": "frame height / 2.3 (measured equal to the cutter's body)", "extra": "a quarter body above and below",
+           "stored_height": "max(160, round(160 x V2 height / T height))"}
+
+
+def _four(outline):
+    if len(outline) == 4 and all(isinstance(v, (int, float)) for v in outline):
+        x0, y0, x1, y1 = outline
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    return [[float(x), float(y)] for x, y in outline]
+
+
+def _angle(a, b):
+    return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+
+
+def writing_frame(outline, baseline=None):
+    """The outline's corners as tl, tr, br, bl of the writing: with the cutter's baseline, the clockwise cycle turned so
+    its first edge runs with the baseline; without one, the corners as given."""
+    points = _four(outline)
+    if not baseline:
+        return points
+    area = sum(points[i][0] * points[(i + 1) % 4][1] - points[(i + 1) % 4][0] * points[i][1] for i in range(4))
+    if area < 0:
+        points = [points[0], points[3], points[2], points[1]]
+    want = _angle(baseline[0], baseline[-1])
+    off = lambda k: abs((_angle(points[k], points[(k + 1) % 4]) - want + 180) % 360 - 180)   # noqa: E731
+    k = min(range(4), key=off)
+    return points[k:] + points[:k]
+
+
+def _sampled(frame, above, below):
+    """The page region a picture samples: the frame with its ends and extra height, as tl, tr, bl and the size."""
+    tl, tr, _, bl = frame
+    width, height = math.dist(tl, tr), math.dist(tl, bl)
+    ux, uy = (tr[0] - tl[0]) / width, (tr[1] - tl[1]) / width
+    nx, ny = (bl[0] - tl[0]) / height, (bl[1] - tl[1]) / height
+    e = ENDS * width
+    a = [tl[0] - e * ux - above * nx, tl[1] - e * uy - above * ny]
+    b = [tr[0] + e * ux - above * nx, tr[1] + e * uy - above * ny]
+    c = [tl[0] - e * ux + (height + below) * nx, tl[1] - e * uy + (height + below) * ny]
+    return a, b, c, width * (1 + 2 * ENDS), height + above + below
+
+
+def _edge_extended(image, margin):
+    """The page with its edge pixels repeated `margin` pixels outward on every side."""
+    from PIL import Image
+
+    w, h = image.size
+    out = Image.new(image.mode, (w + 2 * margin, h + 2 * margin))
+    out.paste(image, (margin, margin))
+    if margin:
+        out.paste(image.crop((0, 0, 1, h)).resize((margin, h)), (0, margin))
+        out.paste(image.crop((w - 1, 0, w, h)).resize((margin, h)), (w + margin, margin))
+        full = w + 2 * margin
+        out.paste(out.crop((0, margin, full, margin + 1)).resize((full, margin)), (0, 0))
+        out.paste(out.crop((0, h + margin - 1, full, h + margin)).resize((full, margin)), (0, h + margin))
+    return out
+
+
+def _warp(image, region):
+    """The region (tl, tr, bl, width, height) warped upright, the edge repeated; -> (picture, how far it reaches past)."""
+    from PIL import Image
+
+    a, b, c, width, height = region
+    d = [b[0] + c[0] - a[0], b[1] + c[1] - a[1]]
+    w, h = image.size
+    past = max(max(-x, x - w, -y, y - h, 0) for x, y in (a, b, c, d))
+    margin = int(math.ceil(past)) + 2 if past > 0 else 0
+    source = _edge_extended(image, margin)
+    out_w, out_h = max(1, round(width)), max(1, round(height))
+    coeffs = ((b[0] - a[0]) / out_w, (c[0] - a[0]) / out_h, a[0] + margin,
+              (b[1] - a[1]) / out_w, (c[1] - a[1]) / out_h, a[1] + margin)
+    return source.transform((out_w, out_h), Image.AFFINE, coeffs, resample=Image.BILINEAR), past
+
+
+def _png_bytes(image):
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=False, compress_level=6)
+    return out.getvalue()
+
+
+def make_straight(page_bytes, outline, baseline=None):
+    """{"T", "V2", "edge", "decoder"}: the line straightened from its frame (T/2) and the taller picture (V2/2) stored
+    at the old builder's height rule; the edge record says how far the frame reaches past the page."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(page_bytes)) as opened:
+        fmt = opened.format
+        image = opened.convert("RGB")
+    frame = writing_frame(outline, baseline)
+    if math.dist(frame[0], frame[1]) < 1 or math.dist(frame[0], frame[3]) < 1:
+        raise PictureError(f"an empty outline {outline}")
+    source = "corners re-ordered to the cutter's baseline" if baseline else "corners as given"
+    t_image, past = _warp(image, _sampled(frame, 0, 0))
+    height = math.dist(frame[0], frame[3])
+    extra = V2_EXTRA * height * BODY_PER_HEIGHT
+    v_image, past_v = _warp(image, _sampled(frame, extra, extra))
+    stored = max(STORED_HEIGHT, round(STORED_HEIGHT * v_image.height / t_image.height))
+    v_image = v_image.resize((max(1, round(v_image.width * stored / v_image.height)), stored), Image.LANCZOS)
+    rule = {**T_RULE, "frame": source}
+    t_bytes, v_bytes = _png_bytes(t_image), _png_bytes(v_image)
+    far = past                                       # the frame with its ends; V2's extra height is by design
+    return {"T": {"kind": STRAIGHT["T"], "bytes": t_bytes, "sha256": hashlib.sha256(t_bytes).hexdigest(),
+                  "outline": outline, "frame": frame, "size": list(t_image.size), "rule": rule},
+            "V2": {"kind": STRAIGHT["V2"], "bytes": v_bytes, "sha256": hashlib.sha256(v_bytes).hexdigest(),
+                   "outline": outline, "frame": frame, "size": list(v_image.size), "rule": {**rule, **V2_RULE}},
+            "edge": {"extends_px": round(far, 1) if far % 1 else int(far), "far": far > FAR_PX,
+                     "v2_extends_px": round(past_v, 1)},
+            "decoder": decoder_of(fmt)}
+
+
+def line_picture(page_bytes, outline, kind, baseline=None):
+    """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened)."""
+    if kind == "T/1":
+        return crop(page_bytes, outline)
+    if kind in ("T/2", "V2/2"):
+        return make_straight(page_bytes, outline, baseline)["T" if kind == "T/2" else "V2"]["bytes"]
+    raise PictureError(f"no picture kind {kind!r} (T/1, T/2, V2/2)")
+
+
+def baseline_of(line, cut):
+    """The cutter's baseline for a cut of a line: only the layout's own cut has one (an owner's fix is in writing
+    order as saved)."""
+    entry = next((c for c in line["cuts"] if c["cut"] == cut), None)
+    return line.get("baseline") if entry is not None and entry["by"] == "layout" else None
+
+
+def summary_straight(made):
+    """The straightened pictures as a catalogue line records them (no bytes)."""
+    out = {k: {x: v for x, v in made[k].items() if x != "bytes"} for k in ("T", "V2")}
+    out["edge"], out["decoder"] = made["edge"], made["decoder"]
+    return out

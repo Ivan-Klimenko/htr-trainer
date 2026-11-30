@@ -7,7 +7,8 @@ import unicodedata
 from pathlib import Path
 
 from . import script
-from .cuts import crop
+from .cuts import PICTURE_KIND
+from .pictures import baseline_of, line_picture
 from .pages import NEAR_COPY_BITS, dhash, distance
 from .split import check_source
 from .texts import FLAGS, flags
@@ -120,14 +121,15 @@ def exclusion(line, tags):
     return None
 
 
-def make_row(line, weights, pages_dir):
+def make_row(line, weights, pages_dir, kind=PICTURE_KIND):
     if line["text"] is not None:
         text, cut, weight_name = line["text"], line["current_cut"], "confirmed"
     else:
         text, cut, weight_name = line["starting_text"]["text"], line["starting_text"]["cut"], "unconfirmed"
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
-    picture = crop((pages_dir / line["page_names"][0]).read_bytes(), outline)
-    row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut,
+    baseline = baseline_of(line, cut)
+    picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+    row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut, "baseline": baseline,
            "page": line["page_names"][0], "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": "owner",

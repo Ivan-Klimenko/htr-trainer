@@ -74,6 +74,8 @@ class Card:
         for name in ("label_method", "arbiter_masks"):
             if self.optional(name) is not None:
                 params[name] = self.value(name)
+        if self.optional("view") is not None:            # the training set is made in the model's view
+            params["picture_kind"] = self.value("view")
         if self.optional("synthetic"):
             params["synthetic"] = {**self.value("synthetic"), "seed": self.value("seed"), "package": self.id}
         return params
