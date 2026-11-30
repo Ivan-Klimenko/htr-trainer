@@ -50,6 +50,43 @@ def cmd_setup(args):
     return 0
 
 
+def cmd_backup(args):
+    from . import backup
+
+    cfg = from_args(args.config)
+    now = datetime.now(timezone.utc)
+    if args.status:
+        print(backup.status(cfg, now))
+        return 0
+    if bool(args.remote) == bool(args.to_folder):
+        raise SystemExit("backup: give one of --remote NAME (rclone, the Mac) or --to-folder PATH")
+    remote = backup.RcloneRemote(args.remote) if args.remote else backup.FolderRemote(args.to_folder)
+    done = backup.run(cfg, remote, now)
+    print(f"backup {done['date']}: {len(done['uploaded'])} archives uploaded; "
+          f"{len(done['moved'])} stale folders moved to {backup.REMOVING}")
+    return 0
+
+
+def cmd_removal(args):
+    from . import removals
+
+    cfg = from_args(args.config)
+    now = datetime.now(timezone.utc)
+    if args.step == "list":
+        made = removals.propose(cfg, args.id, args.paths, args.losses, now)
+        for item in made["items"]:
+            print(f"{item['path']}: {item['bytes']} bytes")
+        print(f"removal {args.id}: {len(made['items'])} items listed; losses: {args.losses}; waiting for the owner's yes")
+    elif args.step == "yes":
+        removals.approve(cfg, args.id, args.words, args.via)
+        print(f"removal {args.id}: the owner's yes recorded")
+    else:
+        done = removals.apply(cfg, args.id, now)
+        print(f"removal {args.id}: {len(done['moved'])} moved to {removals.TARGET}, {len(done['skipped'])} skipped, "
+              f"verified {done['verified']}")
+    return 0
+
+
 def cmd_version(args):
     print(__version__)
     return 0
@@ -268,6 +305,21 @@ def parser():
     sub.add_parser("version", help="print the installed package version").set_defaults(run=cmd_version)
     sub.add_parser("setup", help="make this copy ready: enable the hooks, check the browser").set_defaults(
         run=cmd_setup)
+    bk = sub.add_parser("backup", help="archive what may leave the machines to the private Drive (never deletes)")
+    bk.add_argument("--remote", help="the rclone remote, e.g. NAME:folder (the Mac)")
+    bk.add_argument("--to-folder", help="a folder standing in for the remote")
+    bk.add_argument("--status", action="store_true", help="print the backup's age")
+    bk.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    bk.set_defaults(run=cmd_backup)
+    rm = sub.add_parser("removal", help="list, the owner's yes, apply (rename into _to_delete, verify)")
+    rm.add_argument("step", choices=["list", "yes", "apply"])
+    rm.add_argument("--id", required=True)
+    rm.add_argument("--losses", default="", help="list: what would be lost")
+    rm.add_argument("--words", help="yes: the owner's words")
+    rm.add_argument("--via", default="the owner, to this session", help="yes: who relayed the words")
+    rm.add_argument("paths", nargs="*", help="list: the paths")
+    rm.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    rm.set_defaults(run=cmd_removal)
     r = sub.add_parser("rehearse", help="run the whole chain on the sample, link by link")
     r.add_argument("--config", help="a configuration file (level 2); without one: the package's own sample")
     r.set_defaults(run=cmd_rehearse)

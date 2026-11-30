@@ -35,9 +35,18 @@ def against(reference_rows, rows, reasons):
             "removed": sorted(({"label": before[i]["label"],
                                 "reason": reasons.get(i, "no longer a training line of the catalogue")}
                                for i in before.keys() - after.keys()), key=lambda x: x["label"]),
-            "changed": sorted(({"label": after[i]["label"], "from": before[i]["text"], "to": after[i]["text"]}
-                               for i in before.keys() & after.keys() if before[i]["text"] != after[i]["text"]),
-                              key=lambda x: x["label"])}
+            "changed": sorted((changed_row(before[i], after[i]) for i in before.keys() & after.keys()
+                               if (before[i]["text"], before[i].get("label_source"))
+                               != (after[i]["text"], after[i].get("label_source"))), key=lambda x: x["label"])}
+
+
+def changed_row(before, after):
+    """A row's change: its text, and its label's source when that changed too (two labels are compared only with
+    their sources)."""
+    out = {"label": after["label"], "from": before["text"], "to": after["text"]}
+    if before.get("label_source") != after.get("label_source"):
+        out["source"] = f"{before.get('label_source')} → {after.get('label_source')}"
+    return out
 
 
 def manifest_bytes(rows):

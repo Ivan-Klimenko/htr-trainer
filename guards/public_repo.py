@@ -31,6 +31,7 @@ TEXT_RULES = [
     ("a document number", re.compile(r"\b[a-z][a-z0-9]*__\d{4,}|(?i:\b(?:doc(?:ument)?s?|pages?|fonds?|delo|opis)\b)"
                                      r"[^0-9\n]{0,12}(?<![\d.])[1-9]\d{4,6}(?!\d)")),
 ]
+MADE_UP_NUMBERS = {"12345", "67890", "123456"}    # the only document numbers a planted example may use
 EXAMPLES = {     # each rule's planted example: the guard's own positive controls (tests/test_public_repo.py)
     "an e-mail address": "write to someone@example.org",
     "a home or server path": 'ROOT = "/home/someone/project"',

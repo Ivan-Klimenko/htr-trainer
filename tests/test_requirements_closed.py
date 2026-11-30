@@ -9,13 +9,12 @@ import re
 import subprocess
 from pathlib import Path
 
-import pytest
+
 
 import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 LATER = {("ledger", "The existing owner ledger is imported once, completely"): "(c) the one-time import",
          ("routing", "Old desk keys are translated by a table that is data"): "(c) the one-time import",
          ("release", "One numbered release on both machines"): "(d) the release",
@@ -49,7 +48,6 @@ def test_every_test_names_a_requirement():
     assert wrong == []
 
 
-@NOT_BUILT
 def test_every_requirement_has_a_test():
     """release: Every requirement has a passing test"""
     found = named_tests()

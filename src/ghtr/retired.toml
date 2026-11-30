@@ -1,0 +1,86 @@
+# Mechanisms the owner retired (spec housekeeping): each with the owner's words, their source and the test that fails
+# if the mechanism comes back. Read by tests/test_housekeeping.py.
+
+[[mechanisms]]
+name = "letter_made_synthetic"
+words = "it should be only generated …"
+source = "owner 2026-11-29 [S25]"
+check = "test_only_our_renderer"
+
+[[mechanisms]]
+name = "glyph_mixing"
+words = "we should remove glyph mixing"
+source = "owner 2026-11-29"
+check = "test_one_font_per_line"
+
+[[mechanisms]]
+name = "english_in_main_model"
+words = "We need main Georgian model …"
+source = "owner 2026-11-28 [S30]"
+check = "test_main_set_georgian_only"
+
+[[mechanisms]]
+name = "duplicate_answer_cards"
+words = "I spend time for that rows twice"
+source = "owner 2026-11-28"
+check = "test_one_card_per_line"
+
+[[mechanisms]]
+name = "per_card_mechanics"
+words = "all of subsection have the …"
+source = "owner 2026-11-29 [S8]"
+check = "test_templates"
+
+[[mechanisms]]
+name = "read_only_views"
+words = "all of subsection have the …"
+source = "owner 2026-11-29 [S8]"
+check = "test_one_card_per_line"
+
+[[mechanisms]]
+name = "retire_stale_word_cards"
+words = "Also please remove the section …"
+source = "owner 2026-11-29 [S12]"
+check = "test_templates"
+
+[[mechanisms]]
+name = "hidden_hints"
+words = "hints shown openly, by the best model, on the current picture"
+source = "owner 2026-11-30 (approved requirements, desk)"
+check = "test_hints_shown_openly_on_the_current_picture"
+
+[[mechanisms]]
+name = "old_hint_versions"
+words = "hints shown openly, by the best model, on the current picture"
+source = "owner 2026-11-30 (approved requirements, desk)"
+check = "test_hint_of_an_earlier_cut_is_refreshed"
+
+[[mechanisms]]
+name = "masked_neighbours"
+words = "Yes, I agree with your recommendations (Q6)"
+source = "owner 2026-11-30, Q6"
+check = "test_two_pictures_from_one_outline"
+
+[[mechanisms]]
+name = "old_style_in_headline"
+words = "the old-style test beside the modern headline"
+source = "owner 2026-11-28 (\"1. Yes 2. yes, please\")"
+check = "test_old_style_line_is_kept_apart"
+
+[[mechanisms]]
+name = "foreign_lines_in_georgian_test"
+words = "5 Russian lines to the kept foreign set"
+source = "owner 2026-11-28 (\"1. Yes 2. yes, please\")"
+check = "test_foreign_line_goes_to_the_foreign_set"
+
+[[mechanisms]]
+name = "pre_geo_view_scoring"
+words = "the official score first"
+source = "owner 2026-11-17"
+check = "test_scoring_table"
+
+[[mechanisms]]
+name = "old_ruler"
+words = "Yes, I agree with your recommendations (Q7)"
+source = "owner 2026-11-30, Q7"
+check = "test_never_train_list_rule"

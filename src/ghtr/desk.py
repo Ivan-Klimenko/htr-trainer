@@ -124,6 +124,12 @@ def hint_of(line, hints):
     return {"text": None, "shown": True, "status": "being refreshed"}
 
 
+def refresh_queue(lines, hints):
+    """The lines whose hint was made on another cut than their current one: shown "being refreshed", and queued for a
+    new hint (the build's refresh list)."""
+    return sorted(line["label"] for line in lines.values() if hint_of(line, hints).get("status") == "being refreshed")
+
+
 def prefill_of(line, hint):
     """Never an agent's reading: the owner's earlier text, or the machine reader's hint, each with its source."""
     if line["text"] is not None:
@@ -270,8 +276,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
         outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
         pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = crop((pages / line["page_names"][0]).read_bytes(),
                                                                          outline)
-        if hint_of(line, hints).get("status"):
-            refresh.append(line["label"])
+    refresh = refresh_queue({x["id"]: x for x in built_lines}, hints)
     for doc in sorted({p["doc"] for p in catalogue.pages.values()}):
         for kind in ("doctag", "script"):
             cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,

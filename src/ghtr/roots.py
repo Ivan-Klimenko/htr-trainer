@@ -140,6 +140,25 @@ def create_record(path, data):
     return Path(path)
 
 
+BACKUP_ROOTS = {"records": "records_root", "output": "output_root", "model": "model_root", "data": "data_root"}
+
+
+def backup_source(cfg, root, folder):
+    """A folder the backup archives (read only): <root>/<folder> for a named root, or None when the root is unknown."""
+    name = BACKUP_ROOTS.get(root)
+    return Path(getattr(cfg, name)) / folder if name else None
+
+
+def owning_root(cfg, path):
+    """The data, output or model root a path lies under (not the root itself), or None: where a removal renames it."""
+    path = Path(path).resolve()
+    for name in ("data_root", "output_root", "model_root"):
+        root = Path(getattr(cfg, name)).resolve()
+        if path.is_relative_to(root) and path != root:
+            return root
+    return None
+
+
 def append_record(path, data):
     """Grow a log that only grows: check that its bytes so far are the ones the last entry left (their sha256 is kept
     beside it in "<name>.sha256"), append `data`, flush, fsync, then record the new digest. A log whose earlier bytes

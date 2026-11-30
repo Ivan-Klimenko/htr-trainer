@@ -20,7 +20,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 8, 12, 0, tzinfo=timezone.utc)
 
 
@@ -53,7 +52,6 @@ def test_every_lesson_mapped():
 
 # --- Retired mechanisms stay retired ----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_retired_mechanisms_checked():
     """housekeeping: Retired mechanisms stay retired"""
     rows = tomllib.loads(files("ghtr").joinpath("retired.toml").read_text(encoding="utf-8"))["mechanisms"]
@@ -72,9 +70,9 @@ def _backup_setup(sample_setup, never=""):
     (sample_setup["records_root"] / "ledger").mkdir(exist_ok=True)
     (sample_setup["records_root"] / "ledger" / "000001").mkdir(exist_ok=True)
     (sample_setup["records_root"] / "ledger" / "000001" / "records.jsonl").write_text("{}\n", encoding="utf-8")
+    (sample_setup["records_root"] / "tests").mkdir(exist_ok=True)
 
 
-@NOT_BUILT
 def test_backup_plan_never_deletes(sample_setup, tmp_path):
     """housekeeping: Drive backup as one command"""
     from ghtr import backup
@@ -92,7 +90,6 @@ def test_backup_plan_never_deletes(sample_setup, tmp_path):
     assert set(backup.RcloneRemote.VERBS) <= {"copyto", "moveto", "lsf"}    # the real remote cannot delete either
 
 
-@NOT_BUILT
 def test_backup_status_shows_its_age(sample_setup, tmp_path):
     """housekeeping: Drive backup as one command"""
     from ghtr import backup
@@ -104,7 +101,6 @@ def test_backup_status_shows_its_age(sample_setup, tmp_path):
     assert backup.status(cfg, NOW) == "backup: 30 h old (2 archives, 2026-01-07)"
 
 
-@NOT_BUILT
 def test_backup_plan_lists_only_allowed(sample_setup, tmp_path):
     """housekeeping: What may leave the machines"""
     from ghtr import backup
@@ -129,7 +125,6 @@ def _files(sample_setup):
     return [folder / "a.txt", folder / "b.txt"]
 
 
-@NOT_BUILT
 def test_removal_protocol(sample_setup):
     """housekeeping: Nothing is removed without a list and the owner's yes"""
     from ghtr import removals
@@ -146,7 +141,6 @@ def test_removal_protocol(sample_setup):
     assert target.read_text(encoding="utf-8") == "a.txt\n" and not paths[0].exists()   # renamed, never deleted
 
 
-@NOT_BUILT
 def test_removal_skips_an_item_changed_after_the_list(sample_setup):
     """housekeeping: Nothing is removed without a list and the owner's yes"""
     from ghtr import removals
@@ -159,7 +153,6 @@ def test_removal_skips_an_item_changed_after_the_list(sample_setup):
     assert done["skipped"] == [{"path": str(paths[1]), "why": "changed after the list"}] and paths[1].exists()
 
 
-@NOT_BUILT
 def test_removal_waits_for_running_jobs(sample_setup):
     """housekeeping: Nothing is removed without a list and the owner's yes"""
     from ghtr import removals
@@ -186,7 +179,6 @@ def test_no_delete_in_the_backup_or_the_removals():
 
 # --- Three lessons without a test until now ---------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_reference_difference_compares_label_sources(sample_setup, tmp_path):
     """training-set: What changed against the reference"""
     from ghtr import trainset_plan
@@ -197,7 +189,6 @@ def test_reference_difference_compares_label_sources(sample_setup, tmp_path):
     assert diff["changed"] == [{"label": "doc/p/l1", "from": "ა", "to": "ა", "source": "owner → arbiter"}]
 
 
-@NOT_BUILT
 def test_hint_of_an_earlier_cut_is_refreshed():
     """desk: Hints shown openly, by the best model, on the current picture"""
     from ghtr import desk
@@ -208,7 +199,6 @@ def test_hint_of_an_earlier_cut_is_refreshed():
     assert desk.refresh_queue({"x": line}, {"x": {"cut": "kold000000000"}}) == ["doc/p/l1"]
 
 
-@NOT_BUILT
 def test_planted_numbers_are_made_up():
     """release: The repository is public, so what may enter it is checked"""
     import importlib.util
