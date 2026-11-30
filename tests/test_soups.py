@@ -62,8 +62,11 @@ def test_averaged_model_view_from_its_members():
     """reading: Read the way the model trained"""
     from ghtr import soups
 
-    assert soups.view_of(["T/1", "T/1"]) == "T/1"
-    assert soups.view_of(["T/1", "V2/1"]) == "V2/1"                         # any V2 member means V2
+    assert soups.view_of(["T/1", "T/1"]) == "T/1"                          # same-view members: automatic
+    with pytest.raises(soups.SoupError, match=r"members trained on different pictures: T/1, V2/1; the round states "
+                                              r"the view"):
+        soups.view_of(["T/1", "V2/1"])                                     # no rule decides a mixed soup's view
+    assert soups.view_of(["T/1", "V2/1"], stated={"view": "V2/1", "why": "made-up reason for the test"}) == "V2/1"
 
 
 # --- A round is fixed before any read ---------------------------------------------------------------------------------
@@ -81,6 +84,8 @@ def test_soup_round_fixed_before_reads(ready):
     note = soups.read_note(cfg, "R1", "A")
     assert (note["n"], note["late"]) == (2, False)
     assert note["warning"] == "the best of 2 candidates reads lower on fresh lines"
+    assert note["count_says"] == ("of 2 candidates in this project; earlier choices on these lines not yet "
+                                  "imported")                              # the registry's history comes with (c)
     late = soups.read_note(cfg, "R1", "C")                                  # not in the round when it was fixed
     assert (late["n"], late["late"]) == (3, True)
     assert soups.read_note(cfg, "R1", "A")["n"] == 3                        # every later read-out counts C too
@@ -119,14 +124,27 @@ def test_soup_call_rule():
 
 
 @NOT_BUILT
-def test_selection_set_never_chooses_when_wide():
+def test_veto_set_never_chooses_when_wide():
     """soups: Better only against each of the top three"""
     from ghtr import soups
 
     top = {"m1": [_model(0.6, seed=1)], "m2": [_model(0.6, seed=2)], "m3": [_model(0.6, seed=3)]}
-    selection = {"candidate": [_model(0.9, docs=3, per_doc=2, seed=5)], "best": [_model(0.6, docs=3, per_doc=2,
-                                                                                         seed=6)]}
-    out = soups.call([_model(0.6, seed=1)], top, selection=selection)
-    assert out["call"] == "level"                                           # a wide selection set cannot make it better
-    assert out["selection"]["used_to_choose"] is False
-    assert "wider than the differences it would decide" in out["selection"]["why"]
+    veto = {"candidate": [_model(0.9, docs=3, per_doc=2, seed=5)], "best": [_model(0.6, docs=3, per_doc=2, seed=6)]}
+    out = soups.call([_model(0.6, seed=1)], top, veto=veto)
+    assert out["call"] == "level"                                           # better on the veto set gains nothing
+    assert out["veto"]["used_to_choose"] is False
+    assert "wider than the differences it would decide" in out["veto"]["why"]
+
+
+@NOT_BUILT
+def test_veto_set_vetoes():
+    """soups: Better only against each of the top three"""
+    from ghtr import soups
+
+    top = {"m1": [_model(0.6, seed=1)], "m2": [_model(0.6, seed=2)], "m3": [_model(0.6, seed=3)]}
+    veto = {"candidate": [_model(0.2, docs=12, per_doc=8, seed=7)], "best": [_model(0.95, docs=12, per_doc=8, seed=8)]}
+    out = soups.call([_model(0.98, seed=4)], top, veto=veto)
+    assert out["call"] == "better, vetoed" and out["best"] is False         # never becomes the best model
+    assert set(out["veto"]) == {"verdict", "lines", "used_to_choose", "why"}  # its verdict and count, never its lines
+    assert out["veto"]["verdict"] == "worse" and out["veto"]["lines"] == 96
+    assert "l0" not in json.dumps(out["veto"])
