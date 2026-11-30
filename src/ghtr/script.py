@@ -40,6 +40,14 @@ def without_numerals(text):
     return WORD.sub(numeral, text)
 
 
+OLD_LETTERS = "ჱჲჳჴჵ"     # not folded (owner 2026-11-30); a line holding one goes to the owner's check
+
+
+def old_letters(text):
+    """The old letters a text holds, in a fixed order, joined by "/" ("" when none)."""
+    return "/".join(ch for ch in OLD_LETTERS if ch in text)
+
+
 def to_mkhedruli(ch):
     """A Mtavruli capital's Mkhedruli letter (any other character unchanged)."""
     code = ord(ch)

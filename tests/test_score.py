@@ -56,9 +56,7 @@ TABLE = [
 ]
 
 
-@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", [
-    pytest.param(*row, marks=pytest.mark.xfail(strict=True, reason="not built yet")) if "old letter" in row[5] else row
-    for row in TABLE], ids=[r[5] for r in TABLE])
+@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", TABLE, ids=[r[5] for r in TABLE])
 def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
@@ -67,7 +65,6 @@ def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
     assert (got["Georgian"], got["Latin"], got["Cyrillic"]) == (georgian, latin, cyrillic), why
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_fold_rule():
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring
@@ -312,7 +309,6 @@ def test_doubt_absorption_is_counted():
     assert scoring.line_errors("ა ⁇ ბ ⁇ გ", "ა xy ბ z გ")["absorbed"] == (3, 2)
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_readout_shows_fold_and_absorption(two_reads):
     """scoring: Mtavruli and the old letters fold"""
     from ghtr import scoring

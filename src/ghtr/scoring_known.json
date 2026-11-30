@@ -139,7 +139,7 @@
   "reference": "ჴელი",
   "reading": "ხელი",
   "georgian": [
-   0,
+   1,
    4
   ],
   "latin": [
@@ -150,7 +150,7 @@
    0,
    0
   ],
-  "why": "an old letter folds (Q17)"
+  "why": "an old letter is scored as itself (owner 2026-11-30)"
  },
  {
   "reference": "  ორი   სამი ",

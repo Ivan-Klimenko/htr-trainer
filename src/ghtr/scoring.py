@@ -3,7 +3,7 @@ version's headline, the paired interval over documents (and seeds), the read-out
 
 The Georgian view: NFC; punctuation (Unicode P*) removed, ⁇ kept; digits and everything in S* (№, +, =, currency
 signs) scored as Georgian-document content; "№", "N", "No" before a number become one "№"; ჶ is ფ (ჷ, ჸ stay); Mtavruli
-and the five old letters fold (ჳ→ვ, ჲ→ი, ჱ→ე, ჵ→ო, ჴ→ხ: the project's evaluation notes, to be confirmed by the owner);
+folds to Mkhedruli (Q17); the five old letters ჱ ჲ ჳ ჴ ჵ are scored as themselves (owner 2026-11-30: no fold);
 whitespace trimmed and collapsed. Spaces next to a digit, № or ⁇ cost nothing
 and are not counted; a space inside a foreign phrase belongs to that foreign bucket; a ⁇ in the reference matches any
 reading there at no cost.
@@ -26,8 +26,7 @@ DRAWS = 4000          # bootstrap draws, a named value (spec scoring)
 SEED = 0              # bootstrap seed, a named value
 CARRY = 0.8           # "a few lines carry most of a difference": this share of it
 NUMBER_SIGN = re.compile(r"(?:№|\bNo\.?|\bN\.?)\s*(?=\d)")
-OLD_LETTERS = {"ჳ": "ვ", "ჲ": "ი", "ჱ": "ე", "ჵ": "ო", "ჴ": "ხ", "ჶ": "ფ"}
-FOLD_RULES = ("ჳ", "ჲ", "ჱ", "ჵ", "ჴ")
+SAME_LETTER = {"ჶ": "ფ"}        # an owner decision; ჷ and ჸ stay themselves, and so do the five old letters
 
 
 class ScoreError(Exception):
@@ -37,8 +36,8 @@ class ScoreError(Exception):
 # --- The Georgian view ----------------------------------------------------------------------------------------------
 
 def fold(ch):
-    """Mtavruli and the five old letters (and ჶ) to their Mkhedruli forms."""
-    return OLD_LETTERS.get(ch, to_mkhedruli(ch))
+    """Mtavruli to Mkhedruli, and ჶ to ფ."""
+    return SAME_LETTER.get(ch, to_mkhedruli(ch))
 
 
 def view(text):
@@ -277,11 +276,9 @@ def rows_of(cfg, folder, version_rows):
 
 
 def fold_counts(version, version_rows):
-    """How many headline reference characters each fold rule touches on this test."""
+    """How many headline reference characters the Mtavruli fold touches on this test."""
     texts = "".join(unicodedata.normalize("NFC", r["text"]) for r in version_rows if r["set"] == "headline")
-    mtavruli = sum(1 for ch in texts if is_mtavruli(ch))
-    rest = ", ".join(f"{ch}→{OLD_LETTERS[ch]} {texts.count(ch)}" for ch in FOLD_RULES)
-    return f"fold on {version}: Mtavruli {mtavruli}, {rest} reference characters"
+    return f"fold on {version}: Mtavruli {sum(1 for ch in texts if is_mtavruli(ch))} reference characters"
 
 
 def held_out(record):

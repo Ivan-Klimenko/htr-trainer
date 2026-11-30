@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import __version__, ledger, routing
 from .cuts import cut_id
+from .script import old_letters
 from .roots import check_input, records_home
 from .split import TEST_ROLES, check_change, from_record, load
 
@@ -186,6 +187,9 @@ def test_state(line):
     for value, row in FLAGS.items():
         if value in flags(line):
             return row["state"], row["reason"]
+    text = line["text"] if line["text"] is not None else (line["starting_text"] or {}).get("text", "")
+    if old_letters(text):
+        return "needs a check", f"old letter {old_letters(text)} in a modern-set line."
     if line["text"] is not None and set(line["text"]) <= UNREADABLE:
         return "unreadable", "The owner could read no letter of this line on its current cut."
     if line["text"] is not None:

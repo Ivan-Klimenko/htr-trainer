@@ -432,7 +432,6 @@ def test_known_bad_manifest_changed_since_the_build(sample_setup, ledger_home):
 
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_old_letter_in_a_training_line_is_left_out_with_its_reason(sample_setup, ledger_home):
     """training-set: Main model is Georgian only; languages are their own recipe"""
     _plant(sample_setup, ledger_home, "answers", "read/docA/p1/l01", {"text": "შჳლი", "cut": cut_id(layout_box("l01"))},
