@@ -12,7 +12,10 @@ dependencies = [
 ghtr = "ghtr.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "playwright==1.65.2",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]
