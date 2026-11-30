@@ -269,3 +269,32 @@ def test_a_document_named_only_by_the_teachers_rows_is_teacher_test(setup):
     _, folder = _run(setup)
     rows = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
     assert rows["w3"] == {"role": "teacher test", "source": "decision:IMP-test_version"}
+
+
+split_cli = pytest.mark.xfail(strict=True, reason="tests-first: split-apply takes the owner's lists (0.2.5)")
+
+
+@split_cli
+def test_split_apply_command_takes_the_owners_lists(setup, tmp_path):
+    """catalogue: Documents held by the owner
+
+    The command gives the same records as the function: the owner's lists each with its sha256, and the two parts of
+    the words each from its own file (the imported lists; the documents no record places)."""
+    from ghtr.cli import main
+    from test_held import _lists
+
+    _run(setup)
+    lists = _lists(setup, ["u9"], [])
+    imported = tmp_path / "imported.txt"
+    imported.write_text("made-up words: the imported lists, approved unseen", encoding="utf-8")
+    placed = tmp_path / "placed.txt"
+    placed.write_text("made-up words: hold u9", encoding="utf-8")
+    assert main(["import", "split-apply", "split1", "--words-file", str(imported), "--lists-words-file", str(placed),
+                 "--held", f"{lists['held'][0]}:{lists['held'][1]}", "--training",
+                 f"{lists['training'][0]}:{lists['training'][1]}", "--via", "the test", "--config",
+                 str(setup["config"])]) == 0
+    rows = tomllib.loads((setup["records_root"] / "split.toml").read_text(encoding="utf-8"))["documents"]
+    assert rows["u9"] == {"role": "held", "source": "decision:IMP-owner_held"}
+    decision = json.loads((setup["records_root"] / "decisions" / "IMP-owner_held.json").read_text(encoding="utf-8"))
+    assert "made-up words: hold u9" in decision["approved"]["words"]
+    assert "made-up words: the imported lists, approved unseen" in decision["approved"]["words"]
