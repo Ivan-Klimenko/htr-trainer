@@ -17,7 +17,6 @@ from conftest import write_config
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "ghtr"
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 # A machine path in code: a home, user, mount or temp folder, a drive letter, or a path starting at "~/".
 MACHINE_PATH = re.compile(r"""["'](?:~/|/Users/|/home/|/mnt/|/Volumes/|/private/|/tmp/|/var/|/srv/|/data/|[A-Za-z]:\\)""")
@@ -33,7 +32,6 @@ def machine_paths(folder):
     return out
 
 
-@NOT_BUILT
 def test_config_is_the_only_path_source():
     """config: One configuration file names every root"""
     assert SRC.is_dir(), "no package yet"
@@ -47,7 +45,6 @@ def test_known_bad_machine_path_in_code_is_found(tmp_path):
     assert machine_paths(tmp_path) == ['builder.py:1: OUT = "/home/someone/project/outputs"']
 
 
-@NOT_BUILT
 def test_missing_config_stops(tmp_path, monkeypatch, capsys):
     """config: One configuration file names every root"""
     from ghtr.cli import main
@@ -72,7 +69,6 @@ def test_missing_config_stops(tmp_path, monkeypatch, capsys):
     assert [f for f in opened if str(tmp_path) in f] == []
 
 
-@NOT_BUILT
 def test_config_from_environment(sample_setup, monkeypatch):
     """config: One configuration file names every root"""
     from ghtr.config import from_args
@@ -101,7 +97,6 @@ def _files(folder):
     return {p for p in Path(folder).rglob("*") if p.is_file()}
 
 
-@NOT_BUILT
 def test_no_write_under_data_root(sample_setup, tmp_path):
     """config: The data root is read-only"""
     from ghtr.cli import main
@@ -119,7 +114,6 @@ def test_no_write_under_data_root(sample_setup, tmp_path):
     assert (runs[0] / "report.txt").exists()
 
 
-@NOT_BUILT
 def test_run_folder_inside_data_root_is_refused(sample_setup, tmp_path):
     """config: The data root is read-only"""
     from ghtr.config import ConfigError, load
@@ -130,7 +124,6 @@ def test_run_folder_inside_data_root_is_refused(sample_setup, tmp_path):
         load(bad)
 
 
-@NOT_BUILT
 def test_unregistered_input_refused(sample_setup, tmp_path):
     """config: Inputs are registered"""
     from ghtr.config import load
@@ -145,7 +138,6 @@ def test_unregistered_input_refused(sample_setup, tmp_path):
         check_input(cfg, "ledger", "read")
 
 
-@NOT_BUILT
 def test_unknown_use_refused(sample_setup):
     """config: Inputs are registered"""
     from ghtr.config import load
@@ -154,3 +146,50 @@ def test_unknown_use_refused(sample_setup):
     cfg = load(sample_setup["config"])
     with pytest.raises(InputRefused, match="unknown use 'write'"):
         check_input(cfg, "lines", "write")
+
+
+# The single doors: only config (which defines the roots) and roots (which hands out folders) may name a root.
+DOORS = {"config.py", "roots.py"}
+ROOT_NAME = re.compile(r"\b(data_root|output_root)\b")
+
+
+def root_users(folder):
+    """-> list of "<file>:<line>: <root name>" for every module other than the doors that names a root."""
+    out = []
+    for p in sorted(Path(folder).rglob("*.py")):
+        if p.name in DOORS:
+            continue
+        for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for m in ROOT_NAME.finditer(line):
+                out.append(f"{p.relative_to(folder)}:{i}: {m.group(1)}")
+    return out
+
+
+def test_every_read_goes_through_check_input():
+    """config: Inputs are registered"""
+    assert [u for u in root_users(SRC) if u.endswith("data_root")] == []
+
+
+def test_every_write_goes_through_run_folder():
+    """config: The data root is read-only"""
+    assert [u for u in root_users(SRC) if u.endswith("output_root")] == []
+
+
+def test_known_bad_module_joining_a_root_is_found(tmp_path):
+    """config: Inputs are registered"""
+    (tmp_path / "builder.py").write_text(
+        "def lines(cfg):\n    return cfg.data_root / 'lines'\n\n\ndef out(cfg):\n    return cfg.output_root / 'x'\n",
+        encoding="utf-8")
+    (tmp_path / "roots.py").write_text("def check_input(cfg, f, u):\n    return cfg.data_root / f\n", encoding="utf-8")
+    assert root_users(tmp_path) == ["builder.py:2: data_root", "builder.py:6: output_root"]
+
+
+def test_input_outside_data_root_refused(sample_setup, tmp_path):
+    """config: Inputs are registered"""
+    from ghtr.config import ConfigError, load
+
+    for folder in ["../elsewhere", str(tmp_path)]:
+        bad = write_config(tmp_path / "bad.toml", sample_setup["data_root"], sample_setup["output_root"],
+                           sample_setup["model_root"], {folder: ["read"]})
+        with pytest.raises(ConfigError, match="is not a folder under the data root"):
+            load(bad)

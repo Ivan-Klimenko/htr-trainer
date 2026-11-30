@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+WAITS_FOR_FONT = pytest.mark.xfail(strict=True, reason="waits for the font (the owner's word on the download)")
 
 
 def pictures(folder):
@@ -36,7 +36,7 @@ def fixture_problems(folder, render=None):
     return out
 
 
-@NOT_BUILT
+@WAITS_FOR_FONT
 def test_fixtures_are_synthetic():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -51,7 +51,7 @@ def test_known_bad_picture_without_record_is_refused(tmp_path):
     assert fixture_problems(tmp_path) == ["archive_crop.png: no render record"]
 
 
-@NOT_BUILT
+@WAITS_FOR_FONT
 def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -65,7 +65,7 @@ def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     assert fixture_problems(tmp_path, render) == [f"{real.name}: re-render differs"]
 
 
-@NOT_BUILT
+@WAITS_FOR_FONT
 def test_known_bad_font_with_other_md5_is_refused():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import FontMismatch, render
