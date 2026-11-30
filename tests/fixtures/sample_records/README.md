@@ -6,4 +6,5 @@ sample:
 - `split.toml`: the documents that are not plain training, each with its source;
 - `decisions/`: the decision records those sources name;
 - `cards/`: experiment cards;
-- `approvals/`: the owner's approval of a card (their words and the card's sha256 at approval).
+- approvals are not sample data: the owner approves a card after seeing its sheet (the tests and the rehearsal
+  write a made-up approval into their own records copy).

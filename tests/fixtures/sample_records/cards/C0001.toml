@@ -20,6 +20,9 @@ model = "tiny-sample"
 seed = 1
 steps = 20
 
+[evaluation]
+test = "current"
+
 [sources]
 trainset = "the card's own name"
 writer_cap = "owner 2026-11-30, Q14"

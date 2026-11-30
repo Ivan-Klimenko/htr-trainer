@@ -11,6 +11,14 @@ A training or reading job SHALL run only under an experiment card the owner appr
 - **WHEN** a card is written
 - **THEN** it has: purpose and what each outcome leads to; data (sources, counts, weights, shares, exclusions); recipe; what differs from the reference package, one line per difference; duration and stop conditions; bars and predictions written before the run; cost
 
+#### Scenario: What the owner approved
+- **WHEN** a card is approved
+- **THEN** the approval holds the card's sha256 and its sample sheet's, made before it; preflight refuses a missing sheet, a sheet or card changed since, a training set built from another version of the card, and a test version that is not current unless the card says why
+
+#### Scenario: Known-bad: a computed difference the card does not list
+- **WHEN** a card names a reference card
+- **THEN** every value that differs and every row change of its training set (added, removed by reason, changed) must be in its differences, or preflight refuses and names it
+
 #### Scenario: Known-bad: a training job with no approval record
 - **WHEN** it is queued
 - **THEN** preflight refuses it
