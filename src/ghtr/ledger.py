@@ -10,12 +10,12 @@ import json
 import os
 import re
 import socket
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .roots import create_record, write_record
 
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
@@ -24,7 +24,7 @@ GENESIS = "0" * 64
 SEGMENT_NAME = re.compile(r"^\d{6}$")
 FULL_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$")
 LOCK_NAME = ".lock"
-TEMP_PREFIX = ".segment-being-written-"
+TEMP_MARK = "being-written-"           # a folder a write left unfinished (roots.write_record's temporary name)
 
 
 class ExportError(Exception):
@@ -93,13 +93,12 @@ def lock(home):
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     path = home / LOCK_NAME
+    holder = f"host {socket.gethostname()} pid {os.getpid()} since {datetime.now(timezone.utc).isoformat()}\n"
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        create_record(path, holder.encode("utf-8"))
     except FileExistsError:
         raise LedgerLocked(f"ledger is locked: {path} ({path.read_text(encoding='utf-8').strip()}); "
                            "if no sync is running on that host, remove that file by hand") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(f"host {socket.gethostname()} pid {os.getpid()} since {datetime.now(timezone.utc).isoformat()}\n")
     try:
         yield
     finally:
@@ -154,7 +153,8 @@ def read(home):
 def unfinished(home):
     """Folders left by a sync that died before its segment was in place (never read; listed for a person)."""
     home = Path(home)
-    return sorted(p.name for p in home.iterdir() if p.is_dir() and p.name.startswith(TEMP_PREFIX)) if home.is_dir() else []
+    return sorted(p.name for p in home.iterdir() if p.is_dir() and p.name.startswith(".") and TEMP_MARK in p.name) \
+        if home.is_dir() else []
 
 
 def head(records):
@@ -204,16 +204,9 @@ def sync(home, export_path):
         return write_segment(Path(home), records, new, export_path.name)
 
 
-def write_durably(path, text):
-    with path.open("w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-
-
-def put_in_place(temporary, final):
-    """The last step of a sync: the finished segment gets its number."""
-    os.rename(temporary, final)
+def put_in_place(final, files):
+    """The last step of a sync: the finished segment, written whole under a temporary name, gets its number."""
+    write_record(final, files)
 
 
 def write_segment(home, records, saves, export_name):
@@ -226,12 +219,10 @@ def write_segment(home, records, saves, export_name):
         added.append(record)
     existing = segments(home)
     final = home / f"{int(existing[-1].name) + 1 if existing else 1:06d}"
-    temporary = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX, dir=home))
-    write_durably(temporary / "records.jsonl", "".join(canonical(r) + "\n" for r in added))
     meta = {"export": export_name, "synced_at": datetime.now(timezone.utc).isoformat(), "first": added[0]["n"],
             "count": len(added), "head_before": head(records), "head_after": prev, "version": __version__}
-    write_durably(temporary / "segment.json", json.dumps(meta, indent=1) + "\n")
-    put_in_place(temporary, final)
+    put_in_place(final, {"records.jsonl": "".join(canonical(r) + "\n" for r in added).encode("utf-8"),
+                         "segment.json": (json.dumps(meta, indent=1) + "\n").encode("utf-8")})
     return added
 
 

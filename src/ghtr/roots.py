@@ -4,7 +4,9 @@ Every data folder a command reads is obtained from `check_input` (or `input_fold
 registry); every folder a command writes into is obtained from `run_folder`, or, for records that only grow, from
 `records_home`. No other module builds a path from a root; a test scans the package for that.
 """
+import os
 import shutil
+import tempfile
 from dataclasses import replace
 from datetime import timezone
 from pathlib import Path
@@ -87,3 +89,47 @@ def sandbox(cfg, folder):
         elif source.is_file():
             shutil.copy2(source, folder / "records" / name)
     return replace(cfg, records_root=folder / "records", output_root=folder / "output")
+
+
+def queue_home(cfg):
+    """The queue's folder under the output root (pending, running, done, failed, held, logs)."""
+    return cfg.output_root / "queue"
+
+
+def write_record(path, data):
+    """The one way to write under the records root: bytes to a file, or {relative path: bytes} to a new folder; written
+    under a temporary name in the same folder, flushed, synced, then renamed into place."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, dict):
+        temporary = Path(tempfile.mkdtemp(prefix=f".{path.name}.being-written-", dir=path.parent))
+        for rel, content in data.items():
+            (temporary / rel).parent.mkdir(parents=True, exist_ok=True)
+            with open(temporary / rel, "wb") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+        os.rename(temporary, path)
+        return path
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.being-written-", dir=path.parent)
+    os.close(fd)
+    try:
+        with open(temporary, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return path
+
+
+def create_record(path, data):
+    """Create a record file that must not exist yet (a lock); FileExistsError if it does."""
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    return Path(path)

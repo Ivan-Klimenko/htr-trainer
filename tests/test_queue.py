@@ -16,7 +16,6 @@ import time
 
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 PY = sys.executable
 
 
@@ -47,7 +46,6 @@ def _record(sample_setup, state, name):
 
 # --- One queue ------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_queue_runs_job_and_records_exit(sample_setup, tmp_path):
     """queue: Every GPU job goes through one queue"""
     from ghtr import __version__, queue
@@ -63,7 +61,6 @@ def test_queue_runs_job_and_records_exit(sample_setup, tmp_path):
     assert log[-1] == f"job j1 gpu cpu version {__version__} exit 0"
 
 
-@NOT_BUILT
 def test_failed_step_fails_the_job_and_the_next_starts(sample_setup):
     """queue: Every GPU job goes through one queue"""
     from ghtr import queue
@@ -79,7 +76,6 @@ def test_failed_step_fails_the_job_and_the_next_starts(sample_setup):
     assert queue.status(cfg)["done"] == ["good"]
 
 
-@NOT_BUILT
 def test_rehearsal_runs_job_end_to_end(sample_setup, tmp_path):
     """rehearsal: The rehearsal runs the queued job itself"""
     from ghtr import queue
@@ -96,7 +92,6 @@ def test_rehearsal_runs_job_end_to_end(sample_setup, tmp_path):
     assert record["steps_run"] == ["train", "read"]
 
 
-@NOT_BUILT
 def test_known_bad_job_added_twice(sample_setup):
     """queue: Every GPU job goes through one queue"""
     from ghtr import queue
@@ -109,7 +104,6 @@ def test_known_bad_job_added_twice(sample_setup):
 
 # --- Preflight ------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_preflight_refuses(sample_setup):
     """queue: Preflight before a job starts"""
     from ghtr import queue
@@ -124,7 +118,6 @@ def test_preflight_refuses(sample_setup):
     assert _record(sample_setup, "failed", "old")["reason"].startswith("preflight: the job names version 0.0.0-other")
 
 
-@NOT_BUILT
 def test_known_bad_training_job_without_a_card(sample_setup):
     """queue: Preflight before a job starts"""
     from ghtr import queue
@@ -135,7 +128,6 @@ def test_known_bad_training_job_without_a_card(sample_setup):
 
 # --- Frozen files ---------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_freeze_watch_reports_change(sample_setup, tmp_path):
     """queue: Files a job uses are frozen while it runs"""
     from ghtr import queue
@@ -153,7 +145,6 @@ def test_freeze_watch_reports_change(sample_setup, tmp_path):
     assert f"frozen file changed: {frozen}" in (_home(sample_setup) / "logs" / "j.log").read_text(encoding="utf-8")
 
 
-@NOT_BUILT
 def test_frozen_file_changed_while_pending(sample_setup, tmp_path):
     """queue: Files a job uses are frozen while it runs"""
     from ghtr import queue
@@ -170,7 +161,6 @@ def test_frozen_file_changed_while_pending(sample_setup, tmp_path):
 
 # --- Own processes only ---------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_stop_only_own_process(sample_setup):
     """queue: Only own processes are stopped"""
     import os
@@ -195,7 +185,6 @@ def test_stop_only_own_process(sample_setup):
 
 # --- Waiting --------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_job_waits_for_named_jobs(sample_setup):
     """queue: Jobs that must not share a GPU wait"""
     from ghtr import queue
@@ -208,22 +197,20 @@ def test_job_waits_for_named_jobs(sample_setup):
     assert order == ["train", "train2", "read"]
 
 
-@NOT_BUILT
 def test_waiting_job_is_skipped_until_its_record_exists(sample_setup):
     """queue: Jobs that must not share a GPU wait"""
     from ghtr import queue
 
     cfg = _cfg(sample_setup)
     queue.add(cfg, _job("first", [_step("only", "pass")]))
-    queue.add(cfg, _job("read", [_step("only", "pass")], wait_for=["late"]))
     queue.add(cfg, _job("late", [_step("only", "pass")]))
+    queue.add(cfg, _job("read", [_step("only", "pass")], wait_for=["late"]))
     queue.hold(cfg, "late")
     assert queue.work_once(cfg, "cpu") == "first"
     assert queue.work_once(cfg, "cpu") is None                       # read waits; late is held
     assert queue.status(cfg)["pending"] == ["read"]
 
 
-@NOT_BUILT
 def test_known_bad_wait_for_an_unknown_job(sample_setup):
     """queue: Jobs that must not share a GPU wait"""
     from ghtr import queue

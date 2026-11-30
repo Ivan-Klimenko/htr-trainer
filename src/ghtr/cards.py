@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import testset
 from .loader import open_picture, read_manifest
-from .roots import InputRefused, existing_run, records_home
+from .roots import InputRefused, existing_run, records_home, write_record
 
 FIELDS = ("purpose", "outcomes", "reference", "differences", "duration", "stop", "bars", "predictions", "cost", "data",
           "recipe", "evaluation", "sources")
@@ -156,12 +156,15 @@ def make_sheet(cfg, card, tests_home):
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
     tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
     folder = sheet_folder(cfg, card.id, card.sha256)
-    if not folder.exists():
-        folder.mkdir(parents=True)
-        for name, data in (("sheet.json", (json.dumps(sheet, ensure_ascii=False, indent=1) + "\n").encode("utf-8")),
-                           ("sheet.png", draw_sheet(tiles))):
-            (folder / name).write_bytes(data)
-            (folder / name).chmod(0o444)
+    files = {"sheet.json": (json.dumps(sheet, ensure_ascii=False, indent=1) + "\n").encode("utf-8"),
+             "sheet.png": draw_sheet(tiles)}
+    if folder.exists():
+        if any((folder / name).read_bytes() != data for name, data in files.items()):
+            raise CardError(f"{card.id}: the sheet on record differs from the sheet this card now gives")
+        return sheet
+    write_record(folder, files)
+    for name in files:
+        (folder / name).chmod(0o444)
     return sheet
 
 
@@ -184,11 +187,17 @@ def approve(cfg, card_id, words, via):
     if not words or not words.strip():
         raise CardError("an approval needs the owner's own words; a relay is recorded in 'via', never instead of them")
     path = approvals_path(cfg, card_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
     history = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"card": card_id, "approvals": []}
     history["approvals"].append({"card_sha256": card.sha256, "sheet_sha256": sheet_hashes(folder), "words": words,
                                  "via": via, "at": datetime.now(timezone.utc).isoformat()})
-    path.write_text(json.dumps(history, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_record(path, (json.dumps(history, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+
+
+def latest_approval(cfg, card_id):
+    """The latest approval of this card, or None."""
+    path = approvals_path(cfg, card_id)
+    approvals = json.loads(path.read_text(encoding="utf-8"))["approvals"] if path.is_file() else []
+    return approvals[-1] if approvals else None
 
 
 def differences(cfg, card):
@@ -217,10 +226,9 @@ def differences(cfg, card):
 def preflight(cfg, card_id):
     """A job may run under this card only if every check holds; -> the card."""
     card = load(cfg, card_id)
-    path = approvals_path(cfg, card_id)
-    if not path.is_file() or not json.loads(path.read_text(encoding="utf-8"))["approvals"]:
+    approval = latest_approval(cfg, card_id)
+    if approval is None:
         raise CardError(f"{card_id} has no approval record")
-    approval = json.loads(path.read_text(encoding="utf-8"))["approvals"][-1]
     if approval["card_sha256"] != card.sha256:
         raise CardError(f"{card_id} changed after its approval")
     folder = sheet_folder(cfg, card_id, card.sha256)

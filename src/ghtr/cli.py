@@ -5,14 +5,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, rehearse, testset, trainset
+from . import __version__, cards, catalogue, ledger, queue, rehearse, testset, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
-            cards.CardError)
+            cards.CardError, queue.QueueError)
 
 
 def file_in(cfg, folder, name):
@@ -149,6 +149,41 @@ def cmd_card_preflight(args):
     return 0
 
 
+def cmd_queue_add(args):
+    cfg = from_args(args.config)
+    name = queue.add(cfg, json.loads(Path(args.job).read_text(encoding="utf-8")))
+    print(f"queue: {name} added")
+    return 0
+
+
+def cmd_queue_work(args):
+    cfg = from_args(args.config)
+    while (name := queue.work_once(cfg, args.gpu)) is not None:
+        state, record = queue.find(cfg, name)
+        print(f"queue: {name} {state} (exit {record['exit']}{', ' + record['reason'] if record.get('reason') else ''})")
+        if args.once:
+            break
+    return 0
+
+
+def cmd_queue_status(args):
+    for state, names in queue.status(from_args(args.config)).items():
+        print(f"{state}: {', '.join(names) if names else '-'}")
+    return 0
+
+
+def cmd_queue_stop(args):
+    queue.stop(from_args(args.config), args.name)
+    print(f"queue: {args.name} asked to stop")
+    return 0
+
+
+def cmd_queue_hold(args):
+    queue.hold(from_args(args.config), args.name)
+    print(f"queue: {args.name} held")
+    return 0
+
+
 def parser():
     p = argparse.ArgumentParser(prog="ghtr")
     sub = p.add_subparsers(dest="command", required=True)
@@ -193,6 +228,21 @@ def parser():
     trc.add_argument("name")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
+    qu = sub.add_parser("queue", help="the job queue").add_subparsers(dest="queue_command", required=True)
+    for name, helptext, func, extra in (("add", "add a job file", cmd_queue_add, "job"),
+                                        ("work", "run pending jobs on one GPU (or cpu)", cmd_queue_work, None),
+                                        ("status", "list jobs by state", cmd_queue_status, None),
+                                        ("stop", "stop a running job (only through its recorded pid)", cmd_queue_stop,
+                                         "name"),
+                                        ("hold", "hold a pending job", cmd_queue_hold, "name")):
+        q = qu.add_parser(name, help=helptext)
+        if extra:
+            q.add_argument(extra)
+        if name == "work":
+            q.add_argument("--gpu", required=True, help="the GPU index, or cpu")
+            q.add_argument("--once", action="store_true", help="run one job, then stop")
+        q.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+        q.set_defaults(run=func)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
                                  ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),

@@ -20,7 +20,6 @@ from conftest import add_saves, stamp_for, sync_exports
 LATER_TRAINING = pytest.mark.xfail(strict=True, reason="later link: training (processor, receipt)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 WORDS = "made-up words for the sample: yes, run it"
 
 
@@ -280,7 +279,6 @@ def test_proof_names_differences():
     raise NotImplementedError("a run whose receipt differs from its card: the proof names each field")
 
 
-@NOT_BUILT
 def test_known_bad_sheet_on_record_differs(sample_setup, prepared):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -294,7 +292,6 @@ def test_known_bad_sheet_on_record_differs(sample_setup, prepared):
         cards.make_sheet(prepared["cfg"], card, prepared["tests_home"])
 
 
-@NOT_BUILT
 def test_latest_approval(prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards

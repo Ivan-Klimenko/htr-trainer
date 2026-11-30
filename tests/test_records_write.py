@@ -17,7 +17,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
 DOORS = {"write_record", "create_record"}
 
@@ -30,7 +29,6 @@ def _writer(stack):
     return None, None
 
 
-@NOT_BUILT
 def test_records_are_written_only_by_the_records_door(sample_setup, tmp_path, monkeypatch):
     """config: Records that only grow have their own root"""
     from ghtr import cards, catalogue, testset, trainset
@@ -76,7 +74,6 @@ def test_records_are_written_only_by_the_records_door(sample_setup, tmp_path, mo
     assert offences == []
 
 
-@NOT_BUILT
 def test_write_record_leaves_nothing_half_written(tmp_path, monkeypatch):
     """config: Records that only grow have their own root"""
     from ghtr import roots
@@ -95,7 +92,6 @@ def test_write_record_leaves_nothing_half_written(tmp_path, monkeypatch):
     assert target.read_bytes() == b"{}"
 
 
-@NOT_BUILT
 def test_create_record_refuses_an_existing_file(tmp_path):
     """config: Records that only grow have their own root"""
     from ghtr import roots

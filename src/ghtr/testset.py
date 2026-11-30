@@ -9,15 +9,13 @@ written once, and is listed in <records root>/tests/registry.json.
 """
 import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
 from . import __version__
 from .cuts import crop
-from .roots import check_input, records_home
+from .roots import check_input, records_home, write_record
 from .script import script_of
 from .split import TEST_ROLES, load_tags
 
@@ -94,18 +92,8 @@ def read_version(home, name):
     return rows, json.loads((folder / "version.json").read_text(encoding="utf-8"))
 
 
-def write_durably(path, data):
-    with path.open("wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    path.chmod(0o444)
-
-
 def write_registry(home, registry):
-    staged = Path(home) / ".registry-being-written.json"
-    staged.write_text(json.dumps(registry, indent=1) + "\n", encoding="utf-8")
-    os.replace(staged, Path(home) / "registry.json")
+    write_record(Path(home) / "registry.json", (json.dumps(registry, indent=1) + "\n").encode("utf-8"))
 
 
 def add_to_registry(home, name, number, registered_at):
@@ -124,15 +112,14 @@ def register(home, version):
     registry = load_registry(home)
     if (home / version.name).exists() or any(e["name"] == version.name for e in registry["versions"]):
         raise TestSetError(f"{version.name} is already registered")
-    temporary = Path(tempfile.mkdtemp(prefix=".version-being-written-", dir=home))
     rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines).encode("utf-8")
     record = {**version.record, "lines_sha256": hashlib.sha256(rows).hexdigest()}
-    write_durably(temporary / "lines.jsonl", rows)
-    write_durably(temporary / "version.json", (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode())
-    (temporary / "pictures").mkdir()
-    for rel, data in version.pictures.items():
-        write_durably(temporary / rel, data)
-    os.rename(temporary, home / version.name)
+    files = {"lines.jsonl": rows, "version.json": (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode(),
+             **version.pictures}
+    write_record(home / version.name, files)
+    for path in (home / version.name).rglob("*"):
+        if path.is_file():
+            path.chmod(0o444)
     add_to_registry(home, version.name, record["number"], record["built_at"])
     return version.name
 
@@ -189,9 +176,9 @@ def make_teacher_draw(cfg, catalogue, decision_id, words):
     if len(teacher) < TEACHER_DRAW:
         decision["note"] = (f"only {len(teacher)} teacher-test lines were in test when the draw was made; "
                             f"all {len(teacher)} are drawn")
-    (records_home(cfg, "decisions") / f"{decision_id}.json").write_text(json.dumps(decision, indent=1) + "\n",
-                                                                         encoding="utf-8")
-    path.write_text(json.dumps({"decision": decision_id, "lines": draw}, indent=1) + "\n", encoding="utf-8")
+    write_record(records_home(cfg, "decisions") / f"{decision_id}.json",
+                 (json.dumps(decision, indent=1) + "\n").encode("utf-8"))
+    write_record(path, (json.dumps({"decision": decision_id, "lines": draw}, indent=1) + "\n").encode("utf-8"))
     return draw
 
 
