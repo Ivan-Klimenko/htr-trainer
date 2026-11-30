@@ -52,7 +52,7 @@ def make_line(line_id, page_hash, page, name, cuts, split, band):
     return {"id": line_id, "page": page_hash, "page_names": page["names"], "doc": page["doc"], "line": name,
             "label": f"{page['names'][0].removesuffix('.png')}/{name}", "role": split.role(page["doc"]),
             "cuts": cuts, "current_cut": cuts[-1]["cut"], "band": band, "saves": [], "texts": [], "text": None,
-            "starting_text": None, "unmatched": False}
+            "starting_text": None, "unmatched": False, "machine": []}
 
 def layout_cut(outline, cutter, by):
     return {"cut": cut_id(outline), "outline": outline, "from": None, "by": by, "cutter": cutter}

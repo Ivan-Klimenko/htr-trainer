@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from . import models, testset
+from .labels import read_methods
 from .loader import open_picture, read_manifest
 from .roots import InputRefused, existing_run, records_home, write_record
 
@@ -70,6 +71,9 @@ class Card:
     def trainset_params(self):
         params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
                   "card_sha256": self.sha256}
+        for name in ("label_method", "arbiter_masks"):
+            if self.optional(name) is not None:
+                params[name] = self.value(name)
         if self.optional("synthetic"):
             params["synthetic"] = {**self.value("synthetic"), "seed": self.value("seed"), "package": self.id}
         return params
@@ -90,7 +94,21 @@ def load(cfg, card_id):
         for name in fields[part]:
             if name not in fields["sources"]:
                 raise CardError(f"{card_id}: {name} has no source")
+    check_method_changes(cfg, card_id, fields)
     return Card(card_id, fields, hashlib.sha256(data).hexdigest())
+
+
+def check_method_changes(cfg, card_id, fields):
+    """A card adopting a labelling method lists every side change the method brings among its differences."""
+    method = fields["data"].get("label_method")
+    if not method:
+        return
+    row = read_methods(records_home(cfg, "label_methods.toml")).get(method)
+    if row is None:
+        raise CardError(f"{card_id}: label method {method} is not in label_methods.toml")
+    for change in row.get("changes", []):
+        if f"label method {method}: {change}" not in fields["differences"]:
+            raise CardError(f"{card_id}: label method {method} brings {change!r}; list it in the card's differences")
 
 
 # --- The sheet ------------------------------------------------------------------------------------------------------
@@ -110,10 +128,23 @@ def entry(folder, row, model):
     picture = open_picture(folder, row)
     out = {"id": row["id"], "label": row["label"], "text": row["text"], "mask": row.get("mask", []),
            "greyed": greyed(row), "weight": row.get("weight"), "picture_sha256": row["picture_sha256"],
-           "size": list(picture.size), "model_input": models.model_input(model, picture)}
+           "size": list(picture.size), "model_input": models.model_input(model, picture),
+           "label_source": row.get("label_source"), "target": target_text(row)}
     if row.get("label_source") == "synthetic":
         out["font_id"], out["group"] = row["font_id"], row["group"]
     return out
+
+
+def target_text(row):
+    """The target as the doubt rule gives it to the model: masked characters dropped."""
+    masked = {i for a, b in row.get("mask", []) for i in range(a, b)}
+    return "".join(ch for i, ch in enumerate(row["text"]) if i not in masked)
+
+
+def machine_entries(folder, card):
+    """Machine-labelled training rows picked by the same sampling as the real ones, through the trainer's loader."""
+    rows = [r for r in read_manifest(folder, "train") if r["label_source"] not in ("owner", "synthetic")]
+    return [entry(folder, r, card.value("model")) for r in pick(rows, card.id)]
 
 
 def synthetic_entries(folder, card):
@@ -122,6 +153,8 @@ def synthetic_entries(folder, card):
 
 
 def check_sheet_shows(card, sheet):
+    if card.optional("label_method") and not sheet.get("machine"):
+        raise CardError(f"{card.id}: the card trains on machine labels, but its sheet shows none")
     if card.optional("synthetic") and not sheet["synthetic"]:
         raise CardError(f"{card.id}: the card trains on synthetic lines, but its sheet shows none")
 
@@ -148,6 +181,9 @@ def draw_sheet(tiles):
         sheet.paste(image.convert("RGB"), (10, y))
         y += image.size[1] + 4
         draw_text(pen, (10, y), row["text"], row.get("mask", []), font)
+        if row.get("label_source") in ("arbiter", "base"):    # whose label it is
+            pen.text((20 + pen.textlength(row["text"], font=font), y), f"  {row['label_source']} label",
+                     font=font, fill=GREY)
         if row.get("label_source") == "synthetic":           # which font and group drew it
             pen.text((20 + pen.textlength(row["text"], font=font), y), f"  synthetic: {row['font_id']}, {row['group']}",
                      font=font, fill=GREY)
@@ -178,11 +214,14 @@ def make_sheet(cfg, card, tests_home):
              "training": [entry(ts_folder, r, card.value("model")) for r in training],
              "extra_weight": [entry(ts_folder, r, card.value("model")) for r in extra],
              "test": [entry(Path(tests_home) / current, r, card.value("model")) for r in test_rows],
-             "synthetic": synthetic_entries(ts_folder, card)}
+             "synthetic": synthetic_entries(ts_folder, card), "machine": machine_entries(ts_folder, card)}
     check_sheet_shows(card, sheet)
     synthetic = {r["id"]: r for r in read_manifest(ts_folder, "synthetic")}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
     tiles += [(open_picture(ts_folder, synthetic[s["id"]]), synthetic[s["id"]]) for s in sheet["synthetic"]]
+    shown, train_rows = {r["id"] for r in training + extra}, {r["id"]: r for r in rows}
+    tiles += [(open_picture(ts_folder, train_rows[m["id"]]), train_rows[m["id"]]) for m in sheet["machine"]
+              if m["id"] not in shown]
     tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
     folder = sheet_folder(cfg, card.id, card.sha256)
     files = {"sheet.json": (json.dumps(sheet, ensure_ascii=False, indent=1) + "\n").encode("utf-8"),
@@ -288,7 +327,7 @@ def check_sheet_input(cfg, card, sheet):
     folder = existing_run(cfg, "trainsets", card.trainset)
     rows = {r["id"]: r for r in read_manifest(folder, "train") + read_manifest(folder, "synthetic")}
     check_sheet_shows(card, sheet)
-    for item in sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []):
+    for item in sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []) + sheet.get("machine", []):
         made = models.model_input(card.value("model"), open_picture(folder, rows[item["id"]]))
         if item["model_input"] != made:
             raise CardError(f"{item['label']}: the sheet picture is not the processor's output")

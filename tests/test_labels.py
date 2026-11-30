@@ -16,14 +16,13 @@ import pytest
 
 from conftest import SAMPLE_INPUTS, cut_id, layout_box, stamp_for, sync_exports, write_config
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 PARAMS = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 1}, "label_method": "arbiter/1",
           "arbiter_masks": False}
 L03 = "მესამე სტრიქონი აქ"
 
 
-def _row(line="docA/p1/l03", text=L03, agreement=0.95, cut=None, method="arbiter/1", **extra):
+def _row(line="docB/p1/l02", text=L03, agreement=0.95, cut=None, method="arbiter/1", **extra):
     box = line.rsplit("/", 1)[1]
     return {"line": line, "cut": cut or cut_id(layout_box(box)), "method": method, "text": text,
             "agreement": agreement, "doubt": [[0, 6]], "writer": "w1", **extra}
@@ -35,6 +34,10 @@ def labels_setup(sample_setup, tmp_path):
     hash."""
     folder = sample_setup["data_root"] / "machine_labels"
     folder.mkdir()
+    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"   # a training line with no owner text and no flag
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    data["lines"]["l02"] = layout_box("l02")
+    layout.write_text(json.dumps(data), encoding="utf-8")
 
     def put(rows, base_rows=(), threshold_source='"made-up sample number"'):
         files = {}
@@ -85,29 +88,27 @@ def _by_label(ts, label):
 
 # --- Order of truth ---------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_label_order(labels_setup):
     """labels: Order of truth for a training label"""
     put = labels_setup["put"]
     put([_row(), _row("docA/p1/l01", text="სხვა რამ")])
     ts = _build(labels_setup)
-    [l01], [l03] = _by_label(ts, "docA/p1/l01"), _by_label(ts, "docA/p1/l03")
+    [l01], [l03] = _by_label(ts, "docA/p1/l01"), _by_label(ts, "docB/p1/l02")
     assert (l01["text"], l01["label_source"]) == ("გამარჯობა, ჩემო მეგობარო", "owner")   # the owner's text first
     assert (l03["text"], l03["label_source"], l03["weight_name"]) == (L03, "arbiter", "machine")
     put([], base_rows=[_row(method="base/1", guard="kept")])                # no arbiter reading: the kept base label
-    [l03] = _by_label(_build(labels_setup), "docA/p1/l03")
+    [l03] = _by_label(_build(labels_setup), "docB/p1/l02")
     assert l03["label_source"] == "base"
     put([], base_rows=[_row(method="base/1", guard="dropped")])
     ts = _build(labels_setup)
-    assert not _by_label(ts, "docA/p1/l03") and ts.plan["exclusions"]["base label not kept by its guard"] == 1
+    assert not _by_label(ts, "docB/p1/l02") and ts.plan["exclusions"]["base label not kept by its guard"] == 1
 
 
-@NOT_BUILT
 def test_machine_label_on_another_cut(labels_setup):
     """labels: Order of truth for a training label"""
     labels_setup["put"]([_row(cut="k000000000000")])
     ts = _build(labels_setup)
-    assert not _by_label(ts, "docA/p1/l03") and ts.plan["exclusions"]["machine label on another cut"] == 1
+    assert not _by_label(ts, "docB/p1/l02") and ts.plan["exclusions"]["machine label on another cut"] == 1
 
 
 def test_owner_text_beats_weak_agreement(labels_setup):
@@ -117,7 +118,6 @@ def test_owner_text_beats_weak_agreement(labels_setup):
     assert (l01["text"], l01["label_source"]) == ("გამარჯობა, ჩემო მეგობარო", "owner")
 
 
-@NOT_BUILT
 def test_known_bad_machine_labels_file_changed(labels_setup):
     """labels: Order of truth for a training label"""
     from ghtr import catalogue
@@ -132,21 +132,19 @@ def test_known_bad_machine_labels_file_changed(labels_setup):
 
 # --- Weak agreement ---------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_weak_agreement_rule(labels_setup):
     """labels: Weak-agreement lines"""
     labels_setup["put"]([_row(agreement=0.79)])
     cat, _ = _catalogue(labels_setup)
-    [line] = [x for x in cat.lines.values() if x["label"] == "docA/p1/l03"]
+    [line] = [x for x in cat.lines.values() if x["label"] == "docB/p1/l02"]
     assert [(m["method"], m["weak"]) for m in line["machine"]] == [("arbiter/1", True)]   # kept, tagged
     ts = _build(labels_setup)
-    assert not _by_label(ts, "docA/p1/l03")
+    assert not _by_label(ts, "docB/p1/l02")
     assert ts.plan["exclusions"]["weak agreement (below 0.8)"] == 1
 
 
 # --- Doubtful parts of machine labels ---------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_arbiter_masks_field(labels_setup):
     """labels: Doubtful parts of machine labels"""
     from ghtr import trainset
@@ -154,24 +152,22 @@ def test_arbiter_masks_field(labels_setup):
     labels_setup["put"]([_row()])
     with pytest.raises(trainset.TrainSetError, match=r"arbiter_masks is not given \(a card value\)"):
         _build(labels_setup, {k: v for k, v in PARAMS.items() if k != "arbiter_masks"})
-    [unmasked] = _by_label(_build(labels_setup), "docA/p1/l03")
+    [unmasked] = _by_label(_build(labels_setup), "docB/p1/l02")
     assert unmasked["mask"] == []
     ts = _build(labels_setup, {**PARAMS, "arbiter_masks": True})
-    assert _by_label(ts, "docA/p1/l03")[0]["mask"] == [[0, 6]]
+    assert _by_label(ts, "docB/p1/l02")[0]["mask"] == [[0, 6]]
     assert ts.plan["machine"]["arbiter_masks"] is True and ts.plan["machine"]["method"] == "arbiter/1"
 
 
-@NOT_BUILT
 def test_no_machine_rows_without_the_cards_method(labels_setup):
     """labels: Order of truth for a training label"""
     labels_setup["put"]([_row()])
     ts = _build(labels_setup, {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}})
-    assert not _by_label(ts, "docA/p1/l03") and ts.plan["machine"] == {"method": None, "rows": 0}
+    assert not _by_label(ts, "docB/p1/l02") and ts.plan["machine"] == {"method": None, "rows": 0}
 
 
 # --- A labelling method comes with its list of changes ----------------------------------------------------------------
 
-@NOT_BUILT
 def test_card_lists_label_method_changes(labels_setup):
     """labels: A labelling method comes with its whole list of changes"""
     from ghtr import cards
@@ -195,7 +191,6 @@ def test_card_lists_label_method_changes(labels_setup):
 
 # --- Machine rows and the filters -------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_writer_cap_counts_machine_rows():
     """training-set: The per-writer cap"""
     from ghtr import trainset
@@ -208,20 +203,18 @@ def test_writer_cap_counts_machine_rows():
     assert all(o in kept for o in owner)                                  # owner-typed lines are never capped
 
 
-@NOT_BUILT
 def test_never_train_removes_machine_rows(labels_setup):
     """training-set: The old never-train list"""
     labels_setup["put"]([_row()])
     (labels_setup["records_root"] / "never_train.toml").write_text(
-        '[documents.docA]\nreason = "kept from the retired old ruler"\nsource = "decision:D0001"\n', encoding="utf-8")
+        '[documents.docB]\nreason = "kept from the retired old ruler"\nsource = "decision:D0001"\n', encoding="utf-8")
     ts = _build(labels_setup)
-    assert not _by_label(ts, "docA/p1/l03")
-    assert ts.plan["never_train"]["rows_out"] == 1 and ts.plan["never_train"]["owner_rows_kept"] == 4
+    assert not _by_label(ts, "docB/p1/l02")
+    assert ts.plan["never_train"]["rows_out"] == 1 and ts.plan["never_train"]["owner_rows_kept"] == 1
 
 
 # --- Every number has its source --------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_threshold_needs_a_source(labels_setup):
     """labels: Weak-agreement lines"""
     from ghtr import catalogue
@@ -233,7 +226,6 @@ def test_threshold_needs_a_source(labels_setup):
 
 # --- Lines left out are kept, counted and listed ----------------------------------------------------------------------
 
-@NOT_BUILT
 def test_machine_accounting_sums(labels_setup):
     """labels: Weak-agreement lines"""
     from ghtr import trainset
@@ -253,7 +245,6 @@ def test_machine_accounting_sums(labels_setup):
     assert json.loads(listed.splitlines()[0])["reason"] == "weak agreement (below 0.8)"
 
 
-@NOT_BUILT
 def test_known_bad_line_lost_without_a_reason(labels_setup, monkeypatch):
     """labels: Weak-agreement lines"""
     from ghtr import trainset
@@ -261,7 +252,7 @@ def test_known_bad_line_lost_without_a_reason(labels_setup, monkeypatch):
     labels_setup["put"]([_row(), _row("docA/p1/l01", text="სხვა რამ")])
     real = trainset.machine_outcome
     monkeypatch.setattr(trainset, "machine_outcome",
-                        lambda line, *a: (None, None) if line["label"] == "docA/p1/l03" else real(line, *a))
+                        lambda line, *a: (None, None) if line["label"] == "docB/p1/l02" else real(line, *a))
     with pytest.raises(trainset.TrainSetError, match=r"machine labels: 2 lines with readings, 1 accounted for"):
         _build(labels_setup)
 
@@ -299,7 +290,6 @@ def _card_ready(setup, masks, approve=True):
     return cfg, card, sheet, tests_home
 
 
-@NOT_BUILT
 def test_sheet_shows_machine_rows(labels_setup):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -314,7 +304,6 @@ def test_sheet_shows_machine_rows(labels_setup):
     assert item["greyed"] == L03[:6] and item["target"] == L03[6:]       # the masked span, as the model gets it
 
 
-@NOT_BUILT
 def test_known_bad_sheet_without_machine_rows(labels_setup, monkeypatch):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -324,7 +313,6 @@ def test_known_bad_sheet_without_machine_rows(labels_setup, monkeypatch):
         _card_ready(labels_setup, masks=False, approve=False)
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("masks, planted, message", [
     (True, lambda doubt, text, on: [], r"^labels: the card masks doubtful spans, but 0 of 1 machine rows with doubtful "
                                        r"spans reach the model masked"),
@@ -343,7 +331,6 @@ def test_known_bad_masks_differ_from_the_card(labels_setup, monkeypatch, tmp_pat
     assert not (tmp_path / "run" / "curve.jsonl").exists()
 
 
-@NOT_BUILT
 def test_receipt_states_the_labels(labels_setup):
     """labels: Doubtful parts of machine labels"""
     __import__("torch")

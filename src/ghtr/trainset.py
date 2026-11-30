@@ -41,6 +41,7 @@ class TrainingSet:
     pictures: dict        # picture path inside the set -> PNG bytes
     synthetic: list = field(default_factory=list)
     synthetic_validation: list = field(default_factory=list)
+    machine_out: list = field(default_factory=list)   # every line with a machine reading that is not in: label, reason
 
 
 # --- Parameters and records -----------------------------------------------------------------------------------------
@@ -49,7 +50,9 @@ def check_params(params):
     if "writer_cap" not in params:
         raise TrainSetError("writer_cap is not given (a card value)")
     weights = params.get("weights", {})
-    for name in ("confirmed", "unconfirmed"):
+    if params.get("label_method") and "arbiter_masks" not in params:
+        raise TrainSetError("arbiter_masks is not given (a card value)")
+    for name in ("confirmed", "unconfirmed") + (("machine",) if params.get("label_method") else ()):
         value = weights.get(name)
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise TrainSetError(f"a weight is a whole number of reads per pass: {name} {value}")
@@ -116,20 +119,86 @@ def owner_text_on(line, cut):
     return on_cut[-1]["text"] if on_cut else None
 
 
-def exclusion(line, tags):
-    """The reason a training or validation line is left out, or None."""
+def flag_exclusion(line, tags):
+    """The reason a line is left out whatever its label (a flag or the document's tag), or None."""
     for value, row in FLAGS.items():
         if value in flags(line) and row["state"] == "excluded":
             return f"flag '{value}'"
     tag = tags.get(line["doc"])
     if tag and tag["script"] != "Georgian":
         return f"document tagged {tag['script']} ({tag['source']})"
+    return None
+
+
+def exclusion(line, tags):
+    """The reason a training or validation line is left out, or None."""
+    why = flag_exclusion(line, tags)
+    if why:
+        return why
     if line["text"] is None and line["starting_text"] is None:
         return NO_TEXT
     text = line["text"] if line["text"] is not None else line["starting_text"]["text"]
     if script.script_of(text) not in ("Georgian", "none"):
         return f"main model is Georgian only: {script.script_of(text)}"
     return None
+
+
+# --- Machine labels (spec labels) -------------------------------------------------------------------------------------
+
+def readings(line, method):
+    """The line's readings a card using `method` may take: that method's, and base labels."""
+    return [m for m in line["machine"] if m["method"] == method or m["kind"] == "base"] if method else []
+
+
+def machine_outcome(line, method):
+    """-> (the reading that becomes the label, None) or (None, why the line takes no machine label): the order of
+    truth is the owner's text, the arbiter's reading on the current cut, a base label its guard keeps."""
+    if line["text"] is not None or line["starting_text"] is not None:
+        return None, "owner text first"
+    arbiter = [m for m in readings(line, method) if m["method"] == method and m["kind"] == "arbiter"]
+    chosen = arbiter[-1] if arbiter else [m for m in readings(line, method) if m["kind"] == "base"][-1]
+    if chosen["cut"] != line["current_cut"]:
+        return None, "machine label on another cut"
+    if chosen["kind"] == "arbiter" and chosen["weak"]:
+        return None, f"weak agreement (below {chosen['threshold']})"
+    if chosen["kind"] == "base" and chosen.get("guard") != "kept":
+        return None, "base label not kept by its guard"
+    if script.script_of(chosen["text"]) not in ("Georgian", "none"):
+        return None, f"main model is Georgian only: {script.script_of(chosen['text'])}"
+    return chosen, None
+
+
+def machine_mask(doubt, text, masks_on):
+    """The doubtful spans masked in the loss, when the card's arbiter_masks says so."""
+    return [list(span) for span in doubt] if masks_on else []
+
+
+def make_machine_row(line, reading, params, pages_dir):
+    outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
+    picture = crop((pages_dir / line["page_names"][0]).read_bytes(), outline)
+    doubt = reading["doubt"] if reading["kind"] == "arbiter" else []
+    mask = sorted(mask_of(reading["text"]) + machine_mask(doubt, reading["text"], params["arbiter_masks"]))
+    row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": reading["text"],
+           "cut": line["current_cut"], "page": line["page_names"][0], "outline": outline,
+           "picture": f"pictures/{line['id'].replace(':', '_')}.png",
+           "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": reading["kind"],
+           "method": reading["method"], "writer": reading["writer"], "doubt": doubt,
+           "weight": params["weights"]["machine"], "weight_name": "machine", "mask": mask,
+           "script": script.script_of(reading["text"])}
+    return row, picture
+
+
+def cap_writers(rows, cap):
+    """Machine-labelled rows beyond `cap` per writer, in row order, are out; the owner's rows are never capped.
+    -> (rows kept, rows out)."""
+    kept, out, seen = [], [], {}
+    for row in rows:
+        if row["label_source"] == "owner":
+            kept.append(row)
+            continue
+        seen[row["writer"]] = seen.get(row["writer"], 0) + 1
+        (kept if seen[row["writer"]] <= cap else out).append(row)
+    return kept, out
 
 
 def make_row(line, weights, pages_dir):
@@ -186,19 +255,46 @@ def build(cfg, catalogue, name, params, now, reference=None):
     decisions = records_home(cfg, "decisions")
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
     never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
-    rows, validation, pictures, reasons = [], [], {}, {}
+    rows, validation, pictures, reasons, machine_out = [], [], {}, {}, []
+    method, with_readings = params.get("label_method"), 0
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
         if line["role"] not in ("training", "validation"):
             continue
         if line.get("old_cutter"):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
-        why = exclusion(line, tags)
+        has_readings = bool(readings(line, method))
+        with_readings += has_readings
+        why = flag_exclusion(line, tags)
+        reading = None
+        if not why and has_readings:
+            reading, why = machine_outcome(line, method)
+            if reading is None and why is None:
+                continue                                  # neither in nor counted: the sum below stops the build
+        if why and has_readings:
+            machine_out.append({"id": line["id"], "label": line["label"], "reason": why})
+        if why == "owner text first":
+            why = exclusion(line, tags)
+        elif not why and reading is None:
+            why = exclusion(line, tags)
         if why:
             reasons[line["id"]] = why
             continue
-        row, picture = make_row(line, params["weights"], pages_dir)
+        if reading is not None:
+            row, picture = make_machine_row(line, reading, params, pages_dir)
+        else:
+            row, picture = make_row(line, params["weights"], pages_dir)
         (rows if line["role"] == "training" else validation).append(row)
         pictures[row["picture"]] = picture
+    rows, never_out = take_out(rows, lambda r: r["label_source"] != "owner" and r["doc"] in never)
+    machine_out += [{"id": r["id"], "label": r["label"], "reason": f"never-train list: {never[r['doc']]}"}
+                    for r in never_out]
+    rows, capped = cap_writers(rows, params["writer_cap"])
+    machine_out += [{"id": r["id"], "label": r["label"], "reason": f"writer cap ({params['writer_cap']})"}
+                    for r in capped]
+    machine_in = [r for r in rows + validation if r["label_source"] != "owner"]
+    if method and len(machine_in) + len(machine_out) != with_readings:
+        raise TrainSetError(f"machine labels: {with_readings} lines with readings, "
+                            f"{len(machine_in) + len(machine_out)} accounted for")
     synthetic, synthetic_validation, section = [], [], None
     if params.get("synthetic"):
         try:
@@ -211,7 +307,29 @@ def build(cfg, catalogue, name, params, now, reference=None):
     reference_rows = read_manifest(existing_run(cfg, "trainsets", reference), "train") if reference else None
     plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows,
                      (synthetic, synthetic_validation, section))
-    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation)
+    plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
+    plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
+    plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
+    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)
+
+
+def take_out(rows, rule):
+    return [r for r in rows if not rule(r)], [r for r in rows if rule(r)]
+
+
+def machine_plan(params, machine_in, machine_out, with_readings):
+    if not params.get("label_method"):
+        return {"method": None, "rows": 0}
+    return {"method": params["label_method"], "arbiter_masks": params["arbiter_masks"], "rows": len(machine_in),
+            "lines_with_readings": with_readings, "out": dict(Counter(x["reason"] for x in machine_out)),
+            "rows_with_doubt": sum(1 for r in machine_in if r["doubt"]),
+            "rows_doubt_masked": sum(1 for r in machine_in if r["doubt"] and doubt_masked(r))}
+
+
+def doubt_masked(row):
+    """Every doubtful span of a machine row lies inside its mask."""
+    masked = {i for a, b in row["mask"] for i in range(a, b)}
+    return all(set(range(a, b)) <= masked for a, b in row["doubt"])
 
 
 def manifest_bytes(rows):
@@ -262,7 +380,8 @@ def write_into(folder, ts):
     for rel, data in ts.pictures.items():
         (folder / rel).write_bytes(data)
     for manifest, rows in (("rows.jsonl", ts.rows), ("validation.jsonl", ts.validation),
-                           ("synthetic.jsonl", ts.synthetic), ("synthetic_validation.jsonl", ts.synthetic_validation)):
+                           ("synthetic.jsonl", ts.synthetic), ("synthetic_validation.jsonl", ts.synthetic_validation),
+                           ("machine_out.jsonl", ts.machine_out)):
         (folder / manifest).write_bytes(manifest_bytes(rows))
     (folder / "plan.json").write_text(json.dumps(ts.plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for path in folder.rglob("*"):

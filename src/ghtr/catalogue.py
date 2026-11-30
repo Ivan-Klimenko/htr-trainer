@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
-from . import __version__, ledger, routing
+from . import __version__, labels, ledger, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
                              settle_cut, stop_if_owner_lines_vanished)
 from .pages_layout import page_reader, read_layout, read_pages
@@ -78,6 +78,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
     layouts, without_layout = read_layout(cfg, pages)
     cutters = load_cutters(cfg, len(records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)
+    machine = labels.attach(cfg, lines, by_key, len(records))
     routed = routing.resolve(records, routing.load_rules())
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
@@ -95,7 +96,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None):
               "conflicts": len(conflicts), "test_states": test_states(lines), "hand_checked": cutters["hand_checked"],
               "cutter_changes": cutter_changes(changes, lines),
               "unmatched_owner_lines": sum(1 for x in lines.values() if x["unmatched"] and x["starting_text"]),
-              "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"])}
+              "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"]),
+              "machine_labels": machine}
     return Catalogue(pages, lines, conflicts, accounting, record)
 
 

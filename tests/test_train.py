@@ -347,7 +347,7 @@ def test_receipt_names_its_files_and_augmentation(ready, sample_setup):
     receipt = train.receipt(ready["cfg"], ready["card"])
     assert receipt["files"] == {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
                                 for name in ("plan.json", "rows.jsonl", "validation.jsonl", "synthetic.jsonl",
-                                             "synthetic_validation.jsonl")}
+                                             "synthetic_validation.jsonl", "machine_out.jsonl")}
     assert receipt["recipe"]["augmentation"] == "none"
     rows = folder / "rows.jsonl"
     rows.chmod(0o644)

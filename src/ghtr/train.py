@@ -18,6 +18,7 @@ from . import __version__, cards, models
 from .loader import MANIFESTS, open_picture, read_manifest, read_pass
 from .roots import existing_run
 from .split import TEST_ROLES, from_record
+from .trainset import doubt_masked
 
 
 class TrainingStopped(Exception):
@@ -41,6 +42,31 @@ def synthetic_validation_rows(cfg, card):
     """The named synthetic validation draw, read only for a logged curve the card asks for."""
     folder = trainset_folder(cfg, card)
     return [dict(row, _folder=str(folder)) for row in read_manifest(folder, "synthetic_validation")]
+
+
+def labels_of(card, rows):
+    """The label method and doubt masks as the loader's rows carry them, beside the card's values."""
+    machine = [r for r in rows if r["label_source"] not in ("owner", "synthetic")]
+    with_doubt = [r for r in machine if r.get("doubt")]
+    masked = [r for r in with_doubt if doubt_masked(r)]
+    return {"method": card.optional("label_method"), "arbiter_masks": card.optional("arbiter_masks"),
+            "machine_rows": len(machine), "rows_with_doubt": len(with_doubt), "rows_doubt_masked": len(masked)}
+
+
+def check_labels(card, got):
+    """Stop when the labels reaching the model differ from the card: method, masks on or off."""
+    labels, plan = got["labels"], got["plan_machine"]
+    if labels["method"] != plan.get("method"):
+        raise TrainingStopped(f"labels: the card names method {labels['method']}, the training set was built with "
+                              f"{plan.get('method')}")
+    if labels["method"] and labels["arbiter_masks"] is None:
+        raise TrainingStopped("labels: arbiter_masks is not given (a card value)")
+    if labels["arbiter_masks"] and labels["rows_doubt_masked"] != labels["rows_with_doubt"]:
+        raise TrainingStopped(f"labels: the card masks doubtful spans, but {labels['rows_doubt_masked']} of "
+                              f"{labels['rows_with_doubt']} machine rows with doubtful spans reach the model masked")
+    if labels["arbiter_masks"] is False and labels["rows_doubt_masked"]:
+        raise TrainingStopped(f"labels: the card leaves doubtful spans unmasked, but {labels['rows_doubt_masked']} "
+                              "machine rows reach the model masked")
 
 
 def validation_rows(cfg, card):
@@ -107,12 +133,14 @@ def receipt(cfg, card):
         sources[row["label_source"]] = sources.get(row["label_source"], 0) + 1
     band = band_of(card)
     return {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "plan_rows": plan["rows"],
+            "plan_machine": plan.get("machine", {}),
             "files": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-                      for name in ("plan.json", *MANIFESTS.values())},
+                      for name in ("plan.json", *MANIFESTS.values(), "machine_out.jsonl")},
             "plan_files": plan["files"], "split": plan["split"],
             "rows": {"real": len(rows), "synthetic": len(read_manifest(folder, "synthetic")),
                      "samples": sum(one_pass.values()), "repeats": repeats},
             "validation_rows": len(validation_rows(cfg, card)),
+            "labels": labels_of(card, rows),
             "validation": {"read": ["real"] + (["synthetic"] if "synthetic validation" in curves(card) else []),
                            "chooses": "real"}, "masked_rows": sum(1 for r in rows if r["mask"]),
             "label_sources": sources, "recipe": {k: card.value(k) for k in card.fields["recipe"]},
@@ -135,6 +163,7 @@ def check_receipt(cfg, card, got):
     if [got["rows"][k] for k in ("real", "synthetic", "samples", "repeats")] != \
             [plan[k] for k in ("real", "synthetic", "samples", "repeats")]:
         raise TrainingStopped(f"plan: the loader gives {got['rows']}, the plan says {plan}")
+    check_labels(card, got)
     if "synthetic" in card.value("choose"):
         raise TrainingStopped(f"card: choose {card.value('choose')!r}: the checkpoint is chosen on real validation rows "
                               "only; synthetic validation is a logged curve")
