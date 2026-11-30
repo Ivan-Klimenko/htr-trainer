@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from PIL import Image
 
-from conftest import add_saves, stamp_for, sync_exports
+from conftest import add_saves, layout_box, stamp_for, sync_exports
 
 NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
@@ -152,8 +152,18 @@ def test_empty_picture_check_adopted_only_with_its_evaluation(sample_setup, home
         _build(sample_setup, home)
     path.write_text('adopted = true\nsource = "decision:D0001"\nevaluation = { found = 6, of = 6, file = "e.json" }\n',
                     encoding="utf-8")
+    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"       # a line with no owner text and no flag
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    data["lines"]["l02"] = layout_box("l02")
+    layout.write_text(json.dumps(data), encoding="utf-8")
     ts = _build(sample_setup, home)
-    assert not ts.rows and ts.plan["exclusions"]["empty picture (adopted check)"] >= 5
+    assert ts.plan["exclusions"]["empty picture (adopted check)"] == 1          # the unlabelled blank crop goes
+    assert "docB/p1/l02" not in _labels(ts)
+    assert "docA/p1/l01" in _labels(ts)                                       # the owner's text beats the check
+    disagree = ts.plan["picture_check_disagreements"]
+    assert {"label": "docA/p1/l01", "state": "needs a check",
+            "reason": "the owner typed text, the check calls the picture empty"} in disagree["lines"]
+    assert disagree["count"] == len(disagree["lines"]) == len(ts.rows) + len(ts.validation)
 
 
 # --- The handwriting check: bars, mixed lines, the log ----------------------------------------------------------------
