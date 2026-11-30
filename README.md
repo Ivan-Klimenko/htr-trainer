@@ -1,5 +1,7 @@
 # ghtr — Georgian handwriting recognition (new project, being built)
 
+Repository: https://github.com/Ivan-Klimenko/htr-trainer (public). Archive images and real data never enter it.
+
 What "done" means is in [GOAL.md](GOAL.md), the owner-approved definition; nothing else defines it. The requirements are
 in `openspec/changes/initial-requirements/` (approved by the owner on 2026-11-30, with the changes made since listed in
 its `approval.md`); the owner's decisions while building are in [DECISIONS.md](DECISIONS.md); third-party files in
