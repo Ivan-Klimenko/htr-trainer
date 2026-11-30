@@ -131,8 +131,45 @@ def test_owner_lists_and_apply(setup):
     assert ("documents by role: test 6, teacher test 1, validation 1, development 1, training 2, excluded 2"
             in owner)
     assert not (setup["records_root"] / "split.toml").exists()              # nothing current before apply
-    importing_split.apply_split(_cfg(setup), "split1")
+    with pytest.raises(importing_split.SplitImportError, match=r"needs the owner's words"):
+        importing_split.apply_split(_cfg(setup), "split1", "", via="the test")
+    importing_split.apply_split(_cfg(setup), "split1", "made-up words: yes, these lists", via="the test")
     applied = tomllib.loads((setup["records_root"] / "split.toml").read_text(encoding="utf-8"))["documents"]
     assert applied["d4"]["role"] == "teacher test"
     with pytest.raises(importing_split.SplitImportError, match=r"the records already hold a split"):
-        importing_split.apply_split(_cfg(setup), "split1")                   # written once; changes go by decision
+        importing_split.apply_split(_cfg(setup), "split1", "again", via="the test")   # written once; changes go by decision
+
+
+def test_import_decisions_are_not_the_owners(setup):
+    """catalogue: The split is a records file changed only by decisions"""
+    from ghtr import split
+
+    _, folder = _run(setup)
+    records = setup["records_root"]
+    for path in (folder / "decisions").glob("*.json"):                     # copied as written: pending, by the import
+        (records / "decisions" / path.name).write_bytes(path.read_bytes())
+    (records / "split.toml").write_text('[documents.d2]\nrole = "test"\nsource = "decision:IMP-test_version"\n'
+                                        '\n[documents.u9]\nrole = "excluded"\nsource = "decision:IMP-unplaced"\n',
+                                        encoding="utf-8")
+    with pytest.raises(split.SplitError, match=r"d2: source decision:IMP-test_version was written by the import, not "
+                                               r"the owner; it cannot set the role test"):
+        split.load(records / "split.toml", records / "decisions", 0)
+    (records / "split.toml").write_text('[documents.u9]\nrole = "excluded"\nsource = "decision:IMP-unplaced"\n',
+                                        encoding="utf-8")
+    assert split.load(records / "split.toml", records / "decisions", 0).role("u9") == "excluded"   # its narrow use
+    (records / "document_tags.toml").write_text('[documents.g1]\nscript = "Latin"\n'
+                                                'source = "decision:IMP-language_drop"\n', encoding="utf-8")
+    with pytest.raises(split.SplitError, match=r"g1: tag source decision:IMP-language_drop was written by the import"):
+        split.load_tags(records / "document_tags.toml", records / "decisions", 0)
+
+
+def test_applied_import_decisions_carry_the_owners_words(setup):
+    """catalogue: The split is a records file changed only by decisions"""
+    from ghtr import importing_split, split
+
+    _run(setup)
+    importing_split.apply_split(_cfg(setup), "split1", "made-up words: yes, these lists", via="the test")
+    records = setup["records_root"]
+    loaded = split.load(records / "split.toml", records / "decisions", 0)
+    assert loaded.role("d2") == "test" and loaded.role("u9") == "excluded"
+    assert split.load_tags(records / "document_tags.toml", records / "decisions", 0)["g1"]["script"] == "Latin"

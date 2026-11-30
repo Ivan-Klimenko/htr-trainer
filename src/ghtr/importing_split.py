@@ -45,8 +45,9 @@ def docs_of(name, data):
 
 
 def decision(name, path, words):
+    """An import decision: written by the import, pending until the owner approves the imported lists."""
     return {"id": f"IMP-{name}", "decision": f"roles imported from the old project's {name}",
-            "words": f"{words} (old record {path.name})"}
+            "words": f"{words} (old record {path.name})", "by": "the import, not the owner", "pending": True}
 
 
 def dry_run(cfg, name, now):
@@ -141,12 +142,20 @@ def owner_text(summary):
     return "\n".join(lines) + "\n"
 
 
-def apply_split(cfg, name):
-    """Write the dry run's split, tags, draw and decisions into the records root, once."""
+def apply_split(cfg, name, words, via):
+    """Write the dry run's split, tags, draw and decisions into the records root, once, with the owner's words
+    approving the imported lists (the held-out documents' decision stays pending: only the owner places them)."""
     folder = existing_run(cfg, "import-split", name)
+    if not words or not words.strip():
+        raise SplitImportError("applying the imported split needs the owner's words approving the lists")
     if records_home(cfg, "split.toml").exists():
         raise SplitImportError("the records already hold a split; a change goes by decision, not by a second import")
     for path in sorted((folder / "decisions").glob("*.json")):
-        write_record(records_home(cfg, "decisions") / path.name, path.read_bytes())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data["id"] != "IMP-unplaced":
+            data["approved"] = {"words": words, "via": via}
+            data["pending"] = False
+        write_record(records_home(cfg, "decisions") / path.name,
+                     (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
     for file in ("split.toml", "document_tags.toml", "teacher_draw.json"):
         write_record(records_home(cfg, file), (folder / file).read_bytes())

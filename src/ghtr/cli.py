@@ -95,7 +95,7 @@ def cmd_import(args):
         from . import importing_split
 
         if args.step == "split-apply":
-            importing_split.apply_split(cfg, args.name)
+            importing_split.apply_split(cfg, args.name, args.words, args.via)
             print(f"split {args.name}: written into the records root (split, tags, teacher draw, decisions)")
         else:
             importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
@@ -338,6 +338,8 @@ def parser():
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
     im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
+    im.add_argument("--words", help="split-apply: the owner's words approving the imported lists")
+    im.add_argument("--via", default="the owner, to this session", help="split-apply: who relayed the words")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     im.set_defaults(run=cmd_import)
     rm = sub.add_parser("removal", help="list, the owner's yes, apply (rename into _to_delete, verify)")

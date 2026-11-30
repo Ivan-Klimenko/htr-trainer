@@ -38,6 +38,20 @@ def check_source(doc, source, decisions_dir, ledger_count):
         raise SplitError(f"{doc}: ledger record {m[4]} not found")
 
 
+def not_the_owners(source, decisions_dir):
+    """Who wrote a decision, when it is not the owner's: a record written by the import (or any session) and not
+    approved by the owner's words. -> that author, or None for an owner's decision or a ledger record."""
+    m = SOURCE.match(source or "")
+    if not m or not m[1]:
+        return None
+    path = Path(decisions_dir) / f"{m[2]}.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    by = data.get("by")
+    if by and not data.get("approved"):
+        return by
+    return None
+
+
 def load(path, decisions_dir, ledger_count):
     with Path(path).open("rb") as f:
         documents = tomllib.load(f).get("documents", {})
@@ -46,6 +60,10 @@ def load(path, decisions_dir, ledger_count):
         if row.get("role") not in ROLES:
             raise SplitError(f"{doc}: unknown role {row.get('role')!r}")
         check_source(doc, row.get("source"), decisions_dir, ledger_count)
+        author = not_the_owners(row["source"], decisions_dir)
+        if author and row["role"] != "excluded":                # only holding a document out may rest on it
+            raise SplitError(f"{doc}: source {row['source']} was written by {author}; it cannot set the role "
+                             f"{row['role']}")
         rows[doc] = {"role": row["role"], "source": row["source"]}
     return Split(rows)
 
@@ -89,5 +107,9 @@ def load_tags(path, decisions_dir, ledger_count):
         if row.get("kind") not in (None,) + KINDS:
             raise SplitError(f"{doc}: unknown kind {row.get('kind')!r}")
         check_source(doc, row.get("source"), decisions_dir, ledger_count)
+        author = not_the_owners(row["source"], decisions_dir)
+        if author:
+            raise SplitError(f"{doc}: tag source {row['source']} was written by {author}; a tag needs the owner's "
+                             "decision")
         tags[doc] = {"script": row["script"], "kind": row.get("kind"), "source": row["source"]}
     return tags
