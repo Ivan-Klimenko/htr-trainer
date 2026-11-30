@@ -4,6 +4,8 @@ Every data folder a command reads is obtained from `check_input` (or `input_fold
 registry); every folder a command writes into is obtained from `run_folder`, or, for records that only grow, from
 `records_home`. No other module builds a path from a root; a test scans the package for that.
 """
+from datetime import timezone
+
 from .config import USES
 
 
@@ -42,5 +44,17 @@ def run_folder(cfg, command, run):
 
 
 def records_home(cfg, name):
-    """The folder of one kind of record under the records root (for example "ledger"); made by its writer."""
+    """A record file or folder under the records root (for example "ledger", "split.toml"); made by its writer."""
     return cfg.records_root / name
+
+
+def latest_run(cfg, command):
+    """The newest run folder of a command under the output root, or None."""
+    folder = cfg.output_root / command
+    runs = sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+    return runs[-1] if runs else None
+
+
+def run_name(moment):
+    """A run's name: its UTC time to the second."""
+    return moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

@@ -1,0 +1,67 @@
+"""The split (spec catalogue): which documents are not plain training, each with the decision or ledger record that put
+it there. A document not listed is training. A document enters or leaves the test rows only by a new decision."""
+import json
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+ROLES = ("training", "test", "test candidate", "development", "teacher test", "teacher training", "excluded")
+TEST_ROLES = ("test", "test candidate", "teacher test")
+SOURCE = re.compile(r"^(decision):(\S+)$|^(ledger):(\d+)$")
+
+
+class SplitError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Split:
+    rows: dict            # document -> {"role", "source"}
+
+    def role(self, doc):
+        return self.rows[doc]["role"] if doc in self.rows else "training"
+
+
+def check_source(doc, source, decisions_dir, ledger_count):
+    if not source:
+        raise SplitError(f"{doc}: no source")
+    m = SOURCE.match(source)
+    if not m:
+        raise SplitError(f"{doc}: source {source!r} is neither decision:<id> nor ledger:<n>")
+    if m[1] and not (Path(decisions_dir) / f"{m[2]}.json").is_file():
+        raise SplitError(f"{doc}: decision {m[2]} not found")
+    if m[3] and not 1 <= int(m[4]) <= ledger_count:
+        raise SplitError(f"{doc}: ledger record {m[4]} not found")
+
+
+def load(path, decisions_dir, ledger_count):
+    with Path(path).open("rb") as f:
+        documents = tomllib.load(f).get("documents", {})
+    rows = {}
+    for doc, row in documents.items():
+        if row.get("role") not in ROLES:
+            raise SplitError(f"{doc}: unknown role {row.get('role')!r}")
+        check_source(doc, row.get("source"), decisions_dir, ledger_count)
+        rows[doc] = {"role": row["role"], "source": row["source"]}
+    return Split(rows)
+
+
+def check_change(before, after):
+    """A document entering or leaving the test rows needs a new decision as its source."""
+    if before is None:
+        return
+    for doc in sorted(set(before.rows) | set(after.rows)):
+        was, now = before.role(doc) in TEST_ROLES, after.role(doc) in TEST_ROLES
+        if was == now:
+            continue
+        source = after.rows.get(doc, {}).get("source", "")
+        new_decision = source.startswith("decision:") and source != before.rows.get(doc, {}).get("source")
+        if not new_decision:
+            raise SplitError(f"{doc} {'enters' if now else 'leaves'} the test rows without "
+                             f"{'a' if now else 'a new'} decision")
+
+
+def from_record(rows):
+    """The split as a build record kept it (already checked when that build ran)."""
+    return Split({doc: dict(row) for doc, row in json.loads(json.dumps(rows)).items()})

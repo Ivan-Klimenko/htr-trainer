@@ -7,7 +7,6 @@ not listed is training. A document enters or leaves the test rows only with a ne
 """
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def _split_file(folder, rows):
@@ -24,7 +23,6 @@ def records_root(sample_setup):
     return sample_setup["records_root"]
 
 
-@NOT_BUILT
 def test_split_roles(records_root):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import split
@@ -35,7 +33,6 @@ def test_split_roles(records_root):
     assert s.rows == {"docT": {"role": "test", "source": "decision:D0001"}}
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("rows, message", [
     ({"docB": ("development", None)}, "docB: no source"),
     ({"docB": ("development", "decision:D9999")}, "docB: decision D9999 not found"),
@@ -51,7 +48,6 @@ def test_known_bad_split_rows_are_refused(records_root, tmp_path, rows, message)
         split.load(_split_file(tmp_path, rows), records_root / "decisions", ledger_count=18)
 
 
-@NOT_BUILT
 def test_ledger_source_within_the_ledger(records_root, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import split
@@ -61,7 +57,6 @@ def test_ledger_source_within_the_ledger(records_root, tmp_path):
     assert s.role("docB") == "development"
 
 
-@NOT_BUILT
 def test_known_bad_entering_test_without_a_decision(records_root, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import split
@@ -74,7 +69,6 @@ def test_known_bad_entering_test_without_a_decision(records_root, tmp_path):
         split.check_change(before, after)
 
 
-@NOT_BUILT
 def test_known_bad_leaving_test_without_a_new_decision(records_root, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import split
@@ -87,7 +81,6 @@ def test_known_bad_leaving_test_without_a_new_decision(records_root, tmp_path):
             split.check_change(before, after)
 
 
-@NOT_BUILT
 def test_leaving_test_with_a_new_decision(records_root, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr import split

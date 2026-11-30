@@ -151,6 +151,12 @@ def read(home):
     return [record for _, records in read_segments(home) for record in records]
 
 
+def unfinished(home):
+    """Folders left by a sync that died before its segment was in place (never read; listed for a person)."""
+    home = Path(home)
+    return sorted(p.name for p in home.iterdir() if p.is_dir() and p.name.startswith(TEMP_PREFIX)) if home.is_dir() else []
+
+
 def head(records):
     return records[-1]["hash"] if records else GENESIS
 

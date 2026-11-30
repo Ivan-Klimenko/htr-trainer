@@ -13,7 +13,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def pictures(folder):
@@ -40,7 +39,6 @@ def fixture_problems(folder, render=None):
     return out
 
 
-@NOT_BUILT
 def test_fixtures_are_synthetic():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -55,7 +53,6 @@ def test_known_bad_picture_without_record_is_refused(tmp_path):
     assert fixture_problems(tmp_path) == ["archive_crop.png: no render record"]
 
 
-@NOT_BUILT
 def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -72,7 +69,6 @@ def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     assert fixture_problems(tmp_path, render) == [f"{real.name}: re-render differs"]
 
 
-@NOT_BUILT
 def test_known_bad_font_with_other_sha256_is_refused():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import FontMismatch, render
@@ -90,7 +86,6 @@ def test_known_bad_record_without_picture_is_refused(tmp_path):
     assert fixture_problems(tmp_path) == ["page.png.render.json: no picture"]
 
 
-@NOT_BUILT
 def test_one_page_under_two_names_is_the_same_bytes():
     """catalogue: One record per physical line"""
     pages = FIXTURES / "sample" / "pages" / "docA"

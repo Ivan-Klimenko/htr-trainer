@@ -1,14 +1,24 @@
 """The `ghtr` command: one function per command, chosen from the parser's table; refusals exit 2 with one line."""
 import argparse
+import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, ledger, rehearse
+from . import __version__, catalogue, ledger, rehearse
 from .config import ConfigError, from_args
-from .roots import InputRefused, RunNameUsed, check_input, records_home
+from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
+from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
-            ledger.LedgerLocked)
+            ledger.LedgerLocked, catalogue.BuildStopped, SplitError)
+
+
+def file_in(cfg, folder, name):
+    """A plain file name inside a registered input folder, read through the registry."""
+    if Path(name).name != name:
+        raise InputRefused(f"{folder}: {name!r} is not a file name")
+    return check_input(cfg, folder, "read") / name
 
 
 def cmd_version(args):
@@ -22,9 +32,7 @@ def cmd_rehearse(args):
 
 def cmd_ledger_sync(args):
     cfg = from_args(args.config)
-    if Path(args.export).name != args.export:
-        raise InputRefused(f"desk_export: {args.export!r} is not a file name")
-    path = check_input(cfg, "desk_export", "read") / args.export
+    path = file_in(cfg, "desk_export", args.export)
     home = records_home(cfg, "ledger")
     added = ledger.sync(home, path)
     print(f"ledger sync {args.export}: {len(added)} added, {len(ledger.read(home))} records")
@@ -35,6 +43,25 @@ def cmd_ledger_check(args):
     home = records_home(from_args(args.config), "ledger")
     found = ledger.check(home, args.expect_head)
     print(f"ledger: {len(ledger.read(home))} records, head {found}")
+    left = ledger.unfinished(home)
+    if left:
+        print(f"{len(left)} unfinished segment folder{'s' if len(left) > 1 else ''} from an interrupted sync: "
+              f"{', '.join(left)}")
+    return 0
+
+
+def cmd_catalogue_build(args):
+    cfg = from_args(args.config)
+    stamp = file_in(cfg, "desk_stamp", args.stamp)
+    last = latest_run(cfg, "catalogue")
+    previous = json.loads((last / "build.json").read_text(encoding="utf-8")) if last else None
+    now = datetime.now(timezone.utc)
+    built = catalogue.build(cfg, records_home(cfg, "ledger"), stamp, now, previous)
+    run = run_name(now)
+    catalogue.write(run_folder(cfg, "catalogue", run), built)
+    r = built.record
+    print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
+          f"{r['ledger_count']} saves ({r['added_since_previous']} new)")
     return 0
 
 
@@ -54,6 +81,12 @@ def parser():
     c.add_argument("--expect-head", help="the head recorded in git; a different head fails")
     c.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     c.set_defaults(run=cmd_ledger_check)
+    cat = sub.add_parser("catalogue", help="the catalogue of lines").add_subparsers(dest="catalogue_command",
+                                                                                    required=True)
+    b = cat.add_parser("build", help="build the catalogue from the pages, layout, split and ledger")
+    b.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    b.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    b.set_defaults(run=cmd_catalogue_build)
     return p
 
 

@@ -17,7 +17,6 @@ import socket
 
 import pytest
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
 
@@ -311,7 +310,6 @@ def test_lock_names_its_host(exports, tmp_path):
             ledger.sync(home, exports / "export_1.json")
 
 
-@NOT_BUILT
 def test_check_lists_unfinished_segment_folders(sample_setup, capsys):
     """ledger: The ledger is a hash chain, anchored in git"""
     from ghtr.cli import main

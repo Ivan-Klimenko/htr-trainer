@@ -20,7 +20,6 @@ import pytest
 
 from conftest import L02_FIX, L05_FIX, cut_id, layout_box
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)                   # 30 minutes after stamp_3 was taken
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 
@@ -67,10 +66,11 @@ def home(sample_setup, tmp_path):
     return _sync(sample_setup, tmp_path / "ledger")
 
 
-def _build(sample_setup, home, now=NOW, previous=None):
+def _build(sample_setup, home, now=NOW, previous=None, stamp=None):
+    """Build with a stamp the ledger fully holds, taken 30 minutes before NOW, unless a stamp is given."""
     from ghtr import catalogue
 
-    stamp = sample_setup["data_root"] / "desk_stamp" / "stamp_3.json"
+    stamp = stamp or _stamp_for(home, home.parent, NOW - timedelta(minutes=30))
     return catalogue.build(_cfg(sample_setup), home, stamp, now, previous)
 
 
@@ -83,7 +83,6 @@ def _line(cat, doc, page, line):
 
 # --- One record per physical line -----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_page_under_two_names_is_one(sample_setup, home):
     """catalogue: One record per physical line"""
     cat = _build(sample_setup, home)
@@ -94,7 +93,6 @@ def test_page_under_two_names_is_one(sample_setup, home):
     assert len({r["id"] for r in cat.lines.values() if r["doc"] == "docA"}) == 5
 
 
-@NOT_BUILT
 def test_save_under_the_second_name_reaches_the_same_line(sample_setup, home):
     """catalogue: One record per physical line"""
     _add_save(sample_setup, home, "notes", "read/docA/p1_copy/l01", "2026-01-07T09:20:00Z", note="same line")
@@ -103,7 +101,6 @@ def test_save_under_the_second_name_reaches_the_same_line(sample_setup, home):
     assert notes == ["same line"]
 
 
-@NOT_BUILT
 def test_known_bad_test_page_copied_into_a_training_document(sample_setup, home):
     """catalogue: One record per physical line"""
     from ghtr import catalogue
@@ -116,7 +113,6 @@ def test_known_bad_test_page_copied_into_a_training_document(sample_setup, home)
 
 # --- A text belongs to the cut it was checked on --------------------------------------------------------------------
 
-@NOT_BUILT
 def test_text_keyed_by_cut(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     l05 = _line(_build(sample_setup, home), "docA", "p1", "l05")
@@ -126,7 +122,6 @@ def test_text_keyed_by_cut(sample_setup, home):
     assert {(t["cut"], t["text"]) for t in l05["texts"]} == {(first, "პირველ ჭრაზე"), (fixed, "მეორე ჭრაზე")}
 
 
-@NOT_BUILT
 def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup, tmp_path):
     """catalogue: A text belongs to the cut it was checked on"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
@@ -140,7 +135,6 @@ def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup
 
 # --- The owner's own cut fix counts as a look (Q4: within 2 minutes) -----------------------------------------------
 
-@NOT_BUILT
 def test_own_cut_fix_confirms_text(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])           # l02: answer 09:01, cut fix 09:03 (120 s)
@@ -151,7 +145,6 @@ def test_own_cut_fix_confirms_text(sample_setup, tmp_path):
         {k: t[k] for k in ("cut", "text", "checked_by")} for t in l02["texts"]]
 
 
-@NOT_BUILT
 def test_cut_fix_after_the_window_is_not_a_look(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
@@ -161,14 +154,12 @@ def test_cut_fix_after_the_window_is_not_a_look(sample_setup, tmp_path):
     assert l01["current_cut"] == cut_id([20, 22, 620, 72]) and l01["text"] is None   # 121 s: outside the window
 
 
-@NOT_BUILT
 def test_recheck_on_the_new_cut_wins(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     l02 = _line(_build(sample_setup, home), "docA", "p1", "l02")
     assert l02["text"] == "დღეს ძალიან კარგი ამინდია"
 
 
-@NOT_BUILT
 def test_line_id_is_its_place(sample_setup, home):
     """catalogue: One record per physical line"""
     cat = _build(sample_setup, home)
@@ -191,7 +182,6 @@ def test_recut_page_keeps_line_ids(sample_setup, home):
     raise NotImplementedError(catalogue)
 
 
-@NOT_BUILT
 def test_late_earlier_cut_fix_renames_nothing(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     before = _line(_build(sample_setup, home), "docA", "p1", "l02")
@@ -203,7 +193,6 @@ def test_late_earlier_cut_fix_renames_nothing(sample_setup, home):
     assert [c["cut"] for c in after["cuts"]] == [cut_id(layout_box("l02")), cut_id([12, 40, 612, 92]), cut_id(L02_FIX)]
 
 
-@NOT_BUILT
 def test_identical_outlines_are_one_cut(sample_setup, home):
     """catalogue: A text belongs to the cut it was checked on"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l01", "2026-01-07T09:20:00Z", box=layout_box("l01"))
@@ -214,7 +203,6 @@ def test_identical_outlines_are_one_cut(sample_setup, home):
 
 # --- Roles and states -----------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_one_role(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     cat = _build(sample_setup, home)
@@ -222,7 +210,6 @@ def test_one_role(sample_setup, home):
                                                                     ("docT", "test")}
 
 
-@NOT_BUILT
 def test_every_test_line_has_reason(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     t = _line(_build(sample_setup, home), "docT", "p1", "l01")
@@ -231,7 +218,6 @@ def test_every_test_line_has_reason(sample_setup, home):
     assert all("state" not in r for r in _build(sample_setup, home).lines.values() if r["role"] == "training")
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("planted, state", [
     (None, "unanswered"),
     (("answers", {"text": "⁇ ⁇", "cut": cut_id(layout_box("l01"))}), "unreadable"),
@@ -248,7 +234,6 @@ def test_test_line_states(sample_setup, tmp_path, planted, state):
     assert t["state"] == state and t["reason"].endswith(".")
 
 
-@NOT_BUILT
 def test_test_line_needs_a_check(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     _add_save(sample_setup, home, "cuts", "cutfix/docT/p1/l01", "2026-01-07T09:20:00Z", box=[20, 24, 620, 74])
@@ -259,7 +244,6 @@ def test_test_line_needs_a_check(sample_setup, home):
     assert cat.record["test_states"] == {"needs a check": 1}
 
 
-@NOT_BUILT
 def test_known_bad_line_without_a_state_stops_the_build(sample_setup, home, monkeypatch):
     """catalogue: Every line has one role and every test line a state with a reason"""
     from ghtr import catalogue
@@ -269,7 +253,6 @@ def test_known_bad_line_without_a_state_stops_the_build(sample_setup, home, monk
         _build(sample_setup, home)
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("key, message", [
     ("testread/docA/p1/l01", r"docA/p1/l01: routed as a test line, but its role is training"),
     ("read/docT/p1/l01", r"docT/p1/l01: routed as a line, but its role is test"),
@@ -285,7 +268,6 @@ def test_known_bad_routed_role_disagrees(sample_setup, home, key, message):
 
 # --- Conflicts and accounting ---------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_conflicts_are_listed(sample_setup, home):
     """catalogue: Conflicts block work, not just reports"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l09", "2026-01-07T09:20:00Z", box=[1, 2, 3, 4])
@@ -300,7 +282,6 @@ def test_conflicts_are_listed(sample_setup, home):
     }
 
 
-@NOT_BUILT
 def test_owner_work_reconciled(sample_setup, home):
     """catalogue: Every piece of owner work is accounted for"""
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l09", "2026-01-07T09:20:00Z", box=[1, 2, 3, 4])
@@ -314,7 +295,6 @@ def test_owner_work_reconciled(sample_setup, home):
 
 # --- Fresh desk, late saves -----------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_stale_desk_refused(sample_setup, home):
     """ledger: Builds start from a fresh desk"""
     from ghtr import catalogue
@@ -325,17 +305,18 @@ def test_stale_desk_refused(sample_setup, home):
     assert rec["stamp"]["taken_at"] == "2026-01-07T10:00:00Z" and len(rec["ledger_head"]) == 64
 
 
-@NOT_BUILT
 def test_known_bad_save_after_the_stamp(sample_setup, tmp_path):
     """ledger: Builds start from a fresh desk"""
     from ghtr import catalogue
 
-    home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])           # the stamp knows export_3's saves
+    home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])           # stamp_3 knows export_3's saves
+    stamp_3 = sample_setup["data_root"] / "desk_stamp" / "stamp_3.json"
     with pytest.raises(catalogue.BuildStopped, match="the ledger does not hold answers up to 2026-01-07T09:10:00"):
-        _build(sample_setup, home)
+        _build(sample_setup, home, stamp=stamp_3)
+    _sync(sample_setup, home, EXPORTS[2:])
+    assert _build(sample_setup, home, stamp=stamp_3).record["ledger_count"] == 18
 
 
-@NOT_BUILT
 def test_late_saves_listed_in_next_build(sample_setup, tmp_path):
     """ledger: Saves after a build go to the next build"""
     from ghtr import catalogue
@@ -354,7 +335,6 @@ def test_late_saves_listed_in_next_build(sample_setup, tmp_path):
 
 # --- Command ---------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_cli_catalogue_build(sample_setup, capsys):
     """catalogue: One record per physical line"""
     from ghtr.cli import main

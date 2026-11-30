@@ -6,13 +6,15 @@ Printed and written to <output root>/rehearse/<run>/report.txt:
     <link>: PASS | <link>: FAIL <why>        one line per link, in LINKS order
     rehearse level 1: PASS | rehearse level 1: FAIL at <link>
 """
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, ledger, routing
+from . import __version__, catalogue, ledger, routing
 from .config import Config
-from .roots import InputRefused, check_input, input_folders, run_folder
+from .roots import InputRefused, check_input, input_folders, run_folder, run_name
+from .split import SplitError
 
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "desk")
@@ -26,6 +28,7 @@ class LinkFailed(Exception):
 class Context:
     cfg: Config
     folder: Path          # this run's output folder
+    now: datetime         # when the run started (UTC)
 
 
 def check_config(ctx):
@@ -63,7 +66,26 @@ def check_routing(ctx):
         raise LinkFailed(f"{len(result.unrouted)} sample saves unrouted: {result.unrouted[0][1]}")
 
 
-LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing}
+def check_catalogue(ctx):
+    """Build the catalogue from the run's ledger and a stand-in desk stamp; the sample has no conflict, and every save
+    is accounted for."""
+    try:
+        records = ledger.read(ctx.folder / "ledger")
+        stamp = ctx.folder / "stamp.json"
+        stamp.write_text(json.dumps(catalogue.stand_in_stamp(records, ctx.now)), encoding="utf-8")
+        built = catalogue.build(ctx.cfg, ctx.folder / "ledger", stamp, ctx.now)
+    except (catalogue.BuildStopped, SplitError, InputRefused, ledger.ChainBroken, ledger.ExportError) as e:
+        raise LinkFailed(str(e)) from None
+    (ctx.folder / "catalogue").mkdir()
+    catalogue.write(ctx.folder / "catalogue", built)
+    if built.conflicts:
+        raise LinkFailed(f"{len(built.conflicts)} conflicts in the sample: {built.conflicts[0]['kind']}")
+    for kind, row in built.accounting.items():
+        if row["saved"] != row["applied"] + row["recorded"] + len(row["not_applied"]):
+            raise LinkFailed(f"{kind}: saves not accounted for")
+
+
+LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue}
 
 
 def run_links(ctx):
@@ -87,11 +109,11 @@ def run_links(ctx):
 
 def run(cfg):
     """Run level 1; print and write the report; -> exit code (0 all links pass, 1 otherwise)."""
-    run_name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    ctx = Context(cfg=cfg, folder=run_folder(cfg, "rehearse", run_name))
+    now = datetime.now(timezone.utc)
+    ctx = Context(cfg=cfg, folder=run_folder(cfg, "rehearse", run_name(now)), now=now)
     lines, failed_at = run_links(ctx)
     verdict = f"rehearse level 1: FAIL at {failed_at}" if failed_at else "rehearse level 1: PASS"
-    text = "\n".join([f"rehearse level 1 run {run_name} version {__version__}", *lines, verdict]) + "\n"
+    text = "\n".join([f"rehearse level 1 run {run_name(now)} version {__version__}", *lines, verdict]) + "\n"
     (ctx.folder / "report.txt").write_text(text, encoding="utf-8")
     print(text, end="")
     return 1 if failed_at else 0
