@@ -67,9 +67,9 @@ def test_every_key_routes(synced):
     from ghtr import routing
 
     r = routing.resolve(synced, routing.load_rules())
-    assert len(synced) == 17
+    assert len(synced) == 18
     assert r.unrouted == []
-    assert r.counts == {"line": 12, "test line": 1, "document": 1, "card question": 3, "unrouted": 0}
+    assert r.counts == {"line": 13, "test line": 1, "document": 1, "card question": 3, "unrouted": 0}
     assert sum(r.counts.values()) == len(synced)
 
 
@@ -112,8 +112,9 @@ def test_recheck_routes_to_line(synced):
     from ghtr import routing
 
     r = routing.resolve(synced, routing.load_rules())
-    assert r.owner_texts[("docA/p1/l02", "c1")]["key"] == "recheck/docA/p1/l02"
-    assert r.owner_texts[("docA/p1/l02", "c1")]["fields"]["text"] == "დღეს ძალიან კარგი ამინდია"
+    assert r.owner_texts[("docA/p1/l02", "c2")]["key"] == "recheck/docA/p1/l02"
+    assert r.owner_texts[("docA/p1/l02", "c1")]["key"] == "read/docA/p1/l02"
+    assert r.owner_texts[("docA/p1/l02", "c2")]["fields"]["text"] == "დღეს ძალიან კარგი ამინდია"
     assert {rec["key"] for rec in r.lines["docA/p1/l02"]} == {
         "read/docA/p1/l02", "cutfix/docA/p1/l02", "recheck/docA/p1/l02"}
 

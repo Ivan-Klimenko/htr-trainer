@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 WAITS_FOR_FONT = pytest.mark.xfail(strict=True, reason="waits for the font (the owner's word on the download)")
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 def pictures(folder):
@@ -33,10 +34,13 @@ def fixture_problems(folder, render=None):
             continue
         if render is not None and render(json.loads(rec.read_text(encoding="utf-8"))) != p.read_bytes():
             out.append(f"{p.name}: re-render differs")
+    for rec in sorted(Path(folder).rglob("*.render.json")):
+        if not rec.with_name(rec.name.removesuffix(".render.json")).exists():
+            out.append(f"{rec.name}: no picture")
     return out
 
 
-@WAITS_FOR_FONT
+@NOT_BUILT
 def test_fixtures_are_synthetic():
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -51,7 +55,7 @@ def test_known_bad_picture_without_record_is_refused(tmp_path):
     assert fixture_problems(tmp_path) == ["archive_crop.png: no render record"]
 
 
-@WAITS_FOR_FONT
+@NOT_BUILT
 def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     """rehearsal: Sample data is synthetic or hand-written"""
     from ghtr.render import render
@@ -60,7 +64,10 @@ def test_known_bad_record_that_renders_differently_is_refused(tmp_path):
     record = json.loads(record_of(real).read_text(encoding="utf-8"))
     planted = tmp_path / real.name
     planted.write_bytes(real.read_bytes())
-    record["text"] = record["text"] + "ა"
+    if "text" in record:
+        record["text"] = record["text"] + "ა"
+    else:
+        record["boxes"][0][0] += 1
     record_of(planted).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     assert fixture_problems(tmp_path, render) == [f"{real.name}: re-render differs"]
 
@@ -75,3 +82,16 @@ def test_known_bad_font_with_other_md5_is_refused():
     record["font_md5"] = "0" * 32
     with pytest.raises(FontMismatch, match=record["font"]):
         render(record)
+
+
+def test_known_bad_record_without_picture_is_refused(tmp_path):
+    """rehearsal: Sample data is synthetic or hand-written"""
+    (tmp_path / "page.png.render.json").write_text("{}", encoding="utf-8")
+    assert fixture_problems(tmp_path) == ["page.png.render.json: no picture"]
+
+
+@NOT_BUILT
+def test_one_page_under_two_names_is_the_same_bytes():
+    """catalogue: One record per physical line"""
+    pages = FIXTURES / "sample" / "pages" / "docA"
+    assert (pages / "p1.png").read_bytes() == (pages / "p1_copy.png").read_bytes()

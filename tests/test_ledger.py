@@ -17,6 +17,7 @@ import socket
 
 import pytest
 
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
          "taps": "tap"}
 
@@ -308,3 +309,18 @@ def test_lock_names_its_host(exports, tmp_path):
         assert socket.gethostname() in (home / ".lock").read_text(encoding="utf-8")
         with pytest.raises(ledger.LedgerLocked, match=f"host {socket.gethostname()}"):
             ledger.sync(home, exports / "export_1.json")
+
+
+@NOT_BUILT
+def test_check_lists_unfinished_segment_folders(sample_setup, capsys):
+    """ledger: The ledger is a hash chain, anchored in git"""
+    from ghtr.cli import main
+
+    cfg = str(sample_setup["config"])
+    assert main(["ledger", "sync", "export_1.json", "--config", cfg]) == 0
+    (sample_setup["records_root"] / "ledger" / ".segment-being-written-abc").mkdir()
+    capsys.readouterr()
+    assert main(["ledger", "check", "--config", cfg]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("ledger: 9 records, head ")
+    assert out[1:] == ["1 unfinished segment folder from an interrupted sync: .segment-being-written-abc"]

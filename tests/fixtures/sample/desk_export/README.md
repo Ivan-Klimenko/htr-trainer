@@ -10,5 +10,6 @@ document cards, an id for the message box). Answers carry the cut they were type
 - `export_2.json`, a day later: the same saves, except that line l01's answer was overwritten (the first save is now in
   `answers_log`), line l04 got two saves (one in the log, one current) and one new script-card tap. Synced after
   export_1 it adds 4 records (13 in all); synced again it adds none.
-- `export_3.json`, a day later: adds a re-check of l02 on the same cut, two saves of l05 on two different cuts and one
-  test-line answer (4 more, 17 in all).
+- `export_3.json`, a day later: adds a re-check of l02 on its new cut c2 (the cut fix of export_1 made c2, two minutes
+  after l02's first answer, so that answer also counts on c2), l05's answer on c1, a cut fix of l05 three minutes later
+  (outside the two-minute window), l05's answer on the new cut c2, and one test-line answer (5 more, 18 in all).

@@ -69,3 +69,34 @@ Each catalogue build SHALL print, for every kind of owner work (answers, cut fix
 #### Scenario: Known-bad: a cut fix whose picture was never made
 - **WHEN** the catalogue is built
 - **THEN** it is listed as "saved, not applied" with its line
+
+### Requirement: The split is a records file changed only by decisions
+The split SHALL be a records-root file, one row per non-training document, each naming the decision or ledger record behind it; an unlisted document is training; a document SHALL enter or leave the test rows only by a new decision.
+
+- **Source:** research review 2026-11-30; owner 2026-11-30, Q11; added after approval.
+- **Mark:** **FIXED** (old: roles spread over programs).
+- **Test:** `test_known_bad_split_rows_are_refused`,
+  `test_known_bad_entering_test_without_a_decision`.
+
+#### Scenario: Known-bad: a row without a source
+- **WHEN** the split is loaded
+- **THEN** it is refused and names the document
+
+#### Scenario: Known-bad: a test page copied under a training document's name
+- **WHEN** the catalogue is built
+- **THEN** it stops and names both page names
+
+#### Scenario: The first version
+- **WHEN** the existing ledger is imported
+- **THEN** the first split is derived from the data (the current test's, development and teacher documents) and shown to the owner as a list to confirm
+
+### Requirement: Routed test lines agree with roles
+A save routed as a test line on a line whose role is not test, or routed as a line on a test line, SHALL stop the build and name the line.
+
+- **Source:** research session review 2026-11-30 (the old duplicate-card fault); added after approval.
+- **Mark:** **FIXED**.
+- **Test:** `test_known_bad_routed_role_disagrees`.
+
+#### Scenario: Known-bad: a test card's answer on a training line
+- **WHEN** the catalogue is built
+- **THEN** it stops: "routed as a test line, but its role is training"

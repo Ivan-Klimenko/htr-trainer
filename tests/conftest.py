@@ -12,10 +12,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = ROOT / "tests" / "fixtures" / "sample"
+SAMPLE_RECORDS = ROOT / "tests" / "fixtures" / "sample_records"
 
 # The input registry the sample is used with: folder (relative to the data root) -> allowed uses.
 SAMPLE_INPUTS = {
     "desk_export": ["read", "list"],
+    "desk_stamp": ["read", "list"],
+    "pages": ["read", "list"],
+    "layout": ["read", "list"],
     "lines": ["train", "test", "read", "list"],
 }
 
@@ -34,13 +38,15 @@ def write_config(path, roots, inputs):
 
 @pytest.fixture
 def sample_setup(tmp_path):
-    """-> dict(config=, roots=, and each root by name) with the sample copied into the data root."""
+    """-> dict(config=, roots=, and each root by name), with the sample copied into the data root and the sample records
+    (split, decisions) into the records root."""
     data_root = tmp_path / "data"
     shutil.copytree(SAMPLE, data_root)
     output_root = tmp_path / "out"
     model_root = tmp_path / "models"
     records_root = tmp_path / "records"
-    for folder in (output_root, model_root, records_root):
+    shutil.copytree(SAMPLE_RECORDS, records_root)
+    for folder in (output_root, model_root):
         folder.mkdir()
     roots = {"data_root": data_root, "output_root": output_root, "model_root": model_root, "records_root": records_root}
     config = write_config(tmp_path / "ghtr.toml", roots, SAMPLE_INPUTS)

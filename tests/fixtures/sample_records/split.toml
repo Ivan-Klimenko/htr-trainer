@@ -1,0 +1,6 @@
+# The split (spec catalogue): one row per document that is not plain training, with the decision or ledger record
+# that put it there. A document not listed is training.
+
+[documents.docT]
+role = "test"
+source = "decision:D0001"
