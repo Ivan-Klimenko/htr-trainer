@@ -175,3 +175,52 @@ def test_cli_read(trained, capsys):
     assert main(["read", "--train", "sample", "--test", "current", "--name", "r1",
                  "--config", str(trained["cfg"].path)]) == 0
     assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view crop/1, height 32)"
+
+
+@NOT_BUILT
+def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
+    """reading: Read the way the model trained"""
+    from ghtr import loader, models, reading, testset
+
+    calls = {"open_picture": 0, "processor": 0}
+    real_open, real_processor = loader.open_picture, models.PROCESSORS["tiny-sample"]
+
+    def spy_open(folder, row):
+        calls["open_picture"] += 1
+        return real_open(folder, row)
+
+    def spy_processor(image):
+        calls["processor"] += 1
+        return real_processor(image)
+
+    monkeypatch.setattr(loader, "open_picture", spy_open)
+    monkeypatch.setitem(models.PROCESSORS, "tiny-sample", spy_processor)
+    _read(trained)
+    monkeypatch.undo()
+    rows, _ = testset.read_version(trained["tests_home"], "test_v1")
+    assert calls["open_picture"] == len(rows) and calls["processor"] >= len(rows)
+    reads = [json.loads(x) for x in (trained["tmp"] / "reads" / "reads.jsonl").read_text().splitlines()]
+    for row, got in zip(rows, reads):                              # the trainer's two functions on the same picture
+        made = models.model_input("tiny-sample", loader.open_picture(trained["tests_home"] / "test_v1", row))
+        assert got["model_input_sha256"] == made["sha256"]
+    record = json.loads((trained["tmp"] / "reads" / "read.json").read_text())
+    assert (record["picture_kind"], record["model_input_height"]) == ("crop/1", 32)
+    reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
+
+
+@NOT_BUILT
+def test_known_bad_reader_that_resizes_first(trained, monkeypatch):
+    """reading: Read the way the model trained"""
+    from ghtr import loader, reading
+
+    real_open = loader.open_picture
+
+    def shrinking(folder, row):                                    # a reader resizing before the processor
+        image = real_open(folder, row)
+        return image.resize((image.size[0] // 2, image.size[1] // 2))
+
+    monkeypatch.setattr(loader, "open_picture", shrinking)
+    _read(trained)
+    monkeypatch.undo()
+    with pytest.raises(reading.ReadError, match=r"docT/p1/l01: the model input differs from the trainer's"):
+        reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
