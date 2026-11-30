@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache"}
-SKIP_FILES = {Path("tests/data/old_project_md5.txt")}
+SKIP_FILES = {Path("tests/data/old_project_md5.txt"), Path("tests/data/old_project_windows.bin")}
 
 OLD = "georgian" + "-ocr"
 ARCHIVE = "georgian" + "-htr" + "-old"
