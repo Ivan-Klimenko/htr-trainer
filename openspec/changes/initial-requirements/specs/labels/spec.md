@@ -70,6 +70,10 @@ Lines whose readers agree only weakly SHALL stay out of training until a card me
 - **Mark:** **FIXED** (old: an open item); owner 2026-11-30, Q5.
 - **Test:** `test_weak_agreement_rule`.
 
+#### Scenario: Every machine reading accounted for
+- **WHEN** a training set uses machine labels
+- **THEN** each line with a reading is in, or out under a counted reason listed by line, and the counts sum to the lines with readings; the threshold names its source
+
 #### Scenario: A line just under the agreement threshold
 - **WHEN** the training table is built
 - **THEN** it follows the decided rule and is counted in the plan
@@ -84,3 +88,7 @@ Whether the doubtful parts of arbiter labels are masked SHALL be a named card fi
 #### Scenario: A card without the field
 - **WHEN** the job starts
 - **THEN** it stops
+
+#### Scenario: Known-bad: masks reaching the model differ from the card
+- **WHEN** the job starts and the loader's rows carry masked doubtful spans the card says are unmasked, or the reverse
+- **THEN** it stops at "labels: …" before any model

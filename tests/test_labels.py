@@ -6,7 +6,8 @@ Machine labels are a registered data input: files in the data root's `machine_la
 file listed with its sha256 under its method in the records file `label_methods.toml` (kind "arbiter" or "base", the
 agreement threshold, the side changes the method brings, its source). The catalogue attaches them to their lines and
 tags weak ones; a training set uses them only when its card names the method (`label_method`), with the card's
-`arbiter_masks` and a `machine` weight.
+`arbiter_masks` and a `machine` weight. The sample's agreement threshold 0.8 is a made-up sample number, named as such
+in its source; the writer cap 300 is the owner's (2026-11-30, Q14).
 """
 import hashlib
 import json
@@ -35,16 +36,18 @@ def labels_setup(sample_setup, tmp_path):
     folder = sample_setup["data_root"] / "machine_labels"
     folder.mkdir()
 
-    def put(rows, base_rows=()):
+    def put(rows, base_rows=(), threshold_source='"made-up sample number"'):
         files = {}
         for name, part in (("arbiter_1.jsonl", rows), ("base_1.jsonl", base_rows)):
             data = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in part).encode("utf-8")
             (folder / name).write_bytes(data)
             files[name] = hashlib.sha256(data).hexdigest()
         (sample_setup["records_root"] / "label_methods.toml").write_text(
-            '[methods."arbiter/1"]\nkind = "arbiter"\nthreshold = 0.8\nchanges = ["no masks on the new labels"]\n'
+            '[methods."arbiter/1"]\nkind = "arbiter"\nthreshold = 0.8\n'
+            f"threshold_source = {threshold_source}\n" 'changes = ["no masks on the new labels"]\n'
             f'source = "decision:D0001"\nfiles = {{ "arbiter_1.jsonl" = "{files["arbiter_1.jsonl"]}" }}\n\n'
-            '[methods."base/1"]\nkind = "base"\nthreshold = 0.0\nchanges = []\nsource = "decision:D0001"\n'
+            '[methods."base/1"]\nkind = "base"\nthreshold = 0.0\nthreshold_source = "a base label has no agreement"\n'
+            'changes = []\nsource = "decision:D0001"\n'
             f'files = {{ "base_1.jsonl" = "{files["base_1.jsonl"]}" }}\n', encoding="utf-8")
 
     inputs = {**SAMPLE_INPUTS, "machine_labels": ["read", "list"]}
@@ -200,7 +203,7 @@ def test_writer_cap_counts_machine_rows():
     machine = [{"id": f"m{i}", "label": f"m{i}", "doc": "d", "writer": "w1", "label_source": "arbiter"}
                for i in range(400)]
     owner = [{"id": f"o{i}", "label": f"o{i}", "doc": "d", "writer": "w1", "label_source": "owner"} for i in range(5)]
-    kept, out = trainset.cap_writers(machine + owner, 300)
+    kept, out = trainset.cap_writers(machine + owner, 300)              # 300: the owner's cap (Q14)
     assert sum(1 for r in kept if r["label_source"] == "arbiter") == 300 and len(out) == 100
     assert all(o in kept for o in owner)                                  # owner-typed lines are never capped
 
@@ -214,3 +217,139 @@ def test_never_train_removes_machine_rows(labels_setup):
     ts = _build(labels_setup)
     assert not _by_label(ts, "docA/p1/l03")
     assert ts.plan["never_train"]["rows_out"] == 1 and ts.plan["never_train"]["owner_rows_kept"] == 4
+
+
+# --- Every number has its source --------------------------------------------------------------------------------------
+
+@NOT_BUILT
+def test_threshold_needs_a_source(labels_setup):
+    """labels: Weak-agreement lines"""
+    from ghtr import catalogue
+
+    labels_setup["put"]([_row()], threshold_source='""')
+    with pytest.raises(catalogue.BuildStopped, match=r"label method arbiter/1: its threshold has no source"):
+        _catalogue(labels_setup)
+
+
+# --- Lines left out are kept, counted and listed ----------------------------------------------------------------------
+
+@NOT_BUILT
+def test_machine_accounting_sums(labels_setup):
+    """labels: Weak-agreement lines"""
+    from ghtr import trainset
+
+    labels_setup["put"]([_row(), _row("docA/p1/l01", text="სხვა რამ")])
+    ts = _build(labels_setup)
+    machine = ts.plan["machine"]
+    assert machine["lines_with_readings"] == 2 and machine["rows"] == 1
+    assert machine["out"] == {"owner text first": 1}
+    assert machine["rows"] + sum(machine["out"].values()) == machine["lines_with_readings"]
+    assert [(x["label"], x["reason"]) for x in ts.machine_out] == [("docA/p1/l01", "owner text first")]
+    labels_setup["put"]([_row(agreement=0.5)])
+    ts = _build(labels_setup)
+    assert ts.plan["machine"]["out"] == {"weak agreement (below 0.8)": 1}
+    trainset.write(_cfg(labels_setup), ts)
+    listed = (labels_setup["output_root"] / "trainsets" / "ts1" / "machine_out.jsonl").read_text(encoding="utf-8")
+    assert json.loads(listed.splitlines()[0])["reason"] == "weak agreement (below 0.8)"
+
+
+@NOT_BUILT
+def test_known_bad_line_lost_without_a_reason(labels_setup, monkeypatch):
+    """labels: Weak-agreement lines"""
+    from ghtr import trainset
+
+    labels_setup["put"]([_row(), _row("docA/p1/l01", text="სხვა რამ")])
+    real = trainset.machine_outcome
+    monkeypatch.setattr(trainset, "machine_outcome",
+                        lambda line, *a: (None, None) if line["label"] == "docA/p1/l03" else real(line, *a))
+    with pytest.raises(trainset.TrainSetError, match=r"machine labels: 2 lines with readings, 1 accounted for"):
+        _build(labels_setup)
+
+
+# --- The card: sheet and job start ------------------------------------------------------------------------------------
+
+def _machine_card(setup, masks):
+    """The sample card using arbiter/1, with its change listed."""
+    path = setup["records_root"] / "cards" / "C0001.toml"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("weights = { confirmed = 6, unconfirmed = 2 }\n",
+                        'weights = { confirmed = 6, unconfirmed = 2, machine = 1 }\nlabel_method = "arbiter/1"\n'
+                        f"arbiter_masks = {str(masks).lower()}\n")
+    text = text.replace('differences = ["first card: nothing to compare with"]',
+                        'differences = ["first card: nothing to compare with", '
+                        '"label method arbiter/1: no masks on the new labels"]')
+    text = text.replace("[sources]\n", '[sources]\nlabel_method = "the sample"\narbiter_masks = "the sample"\n')
+    path.write_text(text, encoding="utf-8")
+
+
+def _card_ready(setup, masks, approve=True):
+    from ghtr import cards, testset, trainset
+
+    setup["put"]([_row()])
+    _machine_card(setup, masks)
+    cfg = _cfg(setup)
+    cat, now = _catalogue(setup)
+    tests_home = setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, now, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), now))
+    sheet = cards.make_sheet(cfg, card, tests_home)
+    if approve:
+        cards.approve(cfg, "C0001", words="made-up words for the sample: yes, run it", via="the test")
+    return cfg, card, sheet, tests_home
+
+
+@NOT_BUILT
+def test_sheet_shows_machine_rows(labels_setup):
+    """cards: Sheets show the model's actual input"""
+    from ghtr import cards
+    from ghtr.loader import read_manifest
+
+    _, _, sheet, _ = _card_ready(labels_setup, masks=True, approve=False)
+    rows = [r for r in read_manifest(labels_setup["output_root"] / "trainsets" / "C0001-train", "train")
+            if r["label_source"] != "owner"]
+    assert [s["id"] for s in sheet["machine"]] == [r["id"] for r in cards.pick(rows, "C0001")]   # same sampling
+    [item] = sheet["machine"]
+    assert (item["label_source"], item["text"]) == ("arbiter", L03)
+    assert item["greyed"] == L03[:6] and item["target"] == L03[6:]       # the masked span, as the model gets it
+
+
+@NOT_BUILT
+def test_known_bad_sheet_without_machine_rows(labels_setup, monkeypatch):
+    """cards: Sheets show the model's actual input"""
+    from ghtr import cards
+
+    monkeypatch.setattr(cards, "machine_entries", lambda *a, **k: [])
+    with pytest.raises(cards.CardError, match=r"C0001: the card trains on machine labels, but its sheet shows none"):
+        _card_ready(labels_setup, masks=False, approve=False)
+
+
+@NOT_BUILT
+@pytest.mark.parametrize("masks, planted, message", [
+    (True, lambda doubt, text, on: [], r"^labels: the card masks doubtful spans, but 0 of 1 machine rows with doubtful "
+                                       r"spans reach the model masked"),
+    (False, lambda doubt, text, on: list(doubt), r"^labels: the card leaves doubtful spans unmasked, but 1 machine "
+                                                 r"rows reach the model masked"),
+])
+def test_known_bad_masks_differ_from_the_card(labels_setup, monkeypatch, tmp_path, masks, planted, message):
+    """labels: Doubtful parts of machine labels"""
+    __import__("torch")
+    from ghtr import train, trainset
+
+    monkeypatch.setattr(trainset, "machine_mask", planted)                # the set disagrees with its card
+    cfg, _, _, _ = _card_ready(labels_setup, masks)
+    with pytest.raises(train.TrainingStopped, match=message):
+        train.run(cfg, "C0001", tmp_path / "run")
+    assert not (tmp_path / "run" / "curve.jsonl").exists()
+
+
+@NOT_BUILT
+def test_receipt_states_the_labels(labels_setup):
+    """labels: Doubtful parts of machine labels"""
+    __import__("torch")
+    from ghtr import cards, train
+
+    cfg, _, _, _ = _card_ready(labels_setup, masks=True)
+    receipt = train.receipt(cfg, cards.load(cfg, "C0001"))
+    assert receipt["labels"] == {"method": "arbiter/1", "arbiter_masks": True, "machine_rows": 1,
+                                 "rows_with_doubt": 1, "rows_doubt_masked": 1}
