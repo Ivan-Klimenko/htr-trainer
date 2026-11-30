@@ -115,6 +115,15 @@ def cmd_import(args):
             importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
             print((existing_run(cfg, "import-split", args.name) / "owner.txt").read_text(encoding="utf-8"), end="")
         return 0
+    if args.step == "machine-labels":
+        from . import importing_labels
+
+        try:
+            print(importing_labels.import_labels(cfg, args.name, args.catalogue, args.made_before))
+        except importing.ImportStopped as e:
+            print(f"machine labels: {e}")
+            return 1
+        return 0
     if args.step == "waiting-pages":
         try:
             listed, unfound, roles = importing.write_waiting_pages(cfg, args.name, args.whole_document_when_unfound)
@@ -569,7 +578,8 @@ def parser():
     bk.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     bk.set_defaults(run=cmd_backup)
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
-    im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply", "waiting-pages"])
+    im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply", "waiting-pages",
+                                         "machine-labels"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
     im.add_argument("--words", help="split-apply: the owner's words approving the imported lists")
     im.add_argument("--via", default="the owner, to this session", help="split-apply: who relayed the words")
@@ -577,6 +587,8 @@ def parser():
     im.add_argument("--lists-words-file", help="split-apply: the owner's words on the documents no record places")
     im.add_argument("--held", help="split-apply: the owner's held list as PATH:SHA256")
     im.add_argument("--training", help="split-apply: the owner's training list as PATH:SHA256")
+    im.add_argument("--catalogue", help="machine-labels: a written catalogue build (its folder)")
+    im.add_argument("--made-before", help="machine-labels: when the approved set was made (UTC)")
     im.add_argument("--whole-document-when-unfound", action="store_true",
                     help="waiting-pages: a stem whose exact page is not in the manifest holds its whole document")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

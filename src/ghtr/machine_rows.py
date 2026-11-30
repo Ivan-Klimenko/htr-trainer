@@ -13,7 +13,8 @@ from .trainset_base import TrainSetError
 
 def readings(line, method):
     """The line's readings a card using `method` may take: that method's, and base labels."""
-    return [m for m in line["machine"] if m["method"] == method or m["kind"] == "base"] if method else []
+    return [m for m in line["machine"] if (m["method"] == method or m["kind"] == "base") and not m.get("owner_row")] \
+        if method else []
 
 
 def machine_outcome(line, method):

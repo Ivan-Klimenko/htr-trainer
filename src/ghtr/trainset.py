@@ -56,6 +56,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             continue
         if line["role"] not in ("training", "validation"):
             continue
+        if (line["text"] is None and line["starting_text"] is None
+                and any(m.get("owner_row") for m in line.get("machine", []))):
+            raise TrainSetError(f"{line['label']}: the approved run had the owner's text here, and the ledger has none")
         if waiting and set(line["page_names"]) & waiting:   # B2: no machine label beside an owner text not placed
             reasons[line["id"]] = WAITING_OWNER
             continue

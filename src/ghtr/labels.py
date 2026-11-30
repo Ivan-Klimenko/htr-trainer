@@ -74,5 +74,7 @@ def attach(cfg, lines, by_key, ledger_count):
         lines[line_id]["machine"].append({"method": row["method"], "kind": method["kind"], "text": row["text"],
                                           "cut": row["cut"], "agreement": row.get("agreement"),
                                           "doubt": row.get("doubt", []), "writer": row.get("writer"),
-                                          "guard": row.get("guard"), "weak": weak, "threshold": method["threshold"]})
+                                          "guard": row.get("guard"), "weak": weak, "threshold": method["threshold"],
+                                          **({"owner_row": True} if row.get("owner_row") else {}),
+                                          **({"rule": row["rule"]} if row.get("rule") else {})})
     return {"methods": sorted(methods), "without_a_line": without_line}

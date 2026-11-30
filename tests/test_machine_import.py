@@ -19,7 +19,6 @@ import pytest
 
 from conftest import cut_id, layout_box, stamp_for, sync_exports
 
-machine_import = pytest.mark.xfail(strict=True, reason="tests-first: the machine-labels import (0.2.9)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 MIX = [
     {"stem": "rp__docB__p1__l02", "text": "მანქანის სტრიქონი", "mask_spans": []},
@@ -78,7 +77,6 @@ def _import(s, capsys=None, made_before="2026-01-08T00:00:00Z"):
     return code, (capsys.readouterr().out if capsys else "")
 
 
-@machine_import
 def test_machine_labels_import(sample_setup, tmp_path, capsys):
     """labels: Order of truth for a training label"""
     import tomllib
@@ -109,7 +107,6 @@ def test_machine_labels_import(sample_setup, tmp_path, capsys):
     assert "machine labels p2f1: 4 lines (1 owner row, 1 masked), 1 repeat folded, 1 listed" in out
 
 
-@machine_import
 def test_an_owner_row_without_ledger_text_stops_the_training_set(sample_setup, tmp_path):
     """labels: Order of truth for a training label"""
     from ghtr import cards, trainset
@@ -136,7 +133,6 @@ def _rebuild(s):
     return catalogue.build(s["cfg"], s["home"], stamp_for(s["home"], folder, s["now"] - timedelta(minutes=30)), s["now"])
 
 
-@machine_import
 def test_imported_labels_train_with_their_masks(sample_setup, tmp_path):
     """labels: Doubtful parts of machine labels"""
     from ghtr import cards, trainset
@@ -154,7 +150,6 @@ def test_imported_labels_train_with_their_masks(sample_setup, tmp_path):
     assert owner["label_source"] == "owner"
 
 
-@machine_import
 def test_machine_labels_are_written_once(sample_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     s = _setup(sample_setup, tmp_path)
@@ -164,7 +159,6 @@ def test_machine_labels_are_written_once(sample_setup, tmp_path, capsys):
     assert code == 1 and "p2f_1.jsonl exists; machine labels are written once" in out
 
 
-@machine_import
 def test_a_changed_input_stops_the_import(sample_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     s = _setup(sample_setup, tmp_path)
@@ -175,7 +169,6 @@ def test_a_changed_input_stops_the_import(sample_setup, tmp_path, capsys):
     assert not (s["data_root"] / "machine_labels" / "p2f_1.jsonl").exists()
 
 
-@machine_import
 def test_a_row_made_on_an_owner_fix_takes_the_fix_saved_before_the_set_was_made(sample_setup, tmp_path, capsys):
     """labels: Order of truth for a training label
 
