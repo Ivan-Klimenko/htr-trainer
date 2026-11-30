@@ -73,3 +73,54 @@ def load_set(path):
 
 def save_set(path, hashes):
     path.write_bytes(b"".join(h.to_bytes(5, "big") for h in sorted(hashes)))
+
+
+# ---- name-blind windows (research session 11-30: a port that renames identifiers must still be found) ----
+# Every identifier becomes "I" (only Python keywords kept), every string literal "S", every number "N";
+# operators, brackets, keywords and call structure are kept. A word glued to a quote can only be a string prefix in valid
+# Python (f, r, b, rb ...), so it belongs to the string. Name-blind windows collide more on idioms, so they are longer.
+import keyword
+
+BLIND_WINDOW = 12
+BLIND_SUFFIXES = {".py"}
+_KEEP = set(keyword.kwlist)          # only keywords stay: a port may rename or shadow anything else, builtins included
+_tok = re.compile(r"""(?P<s>(?:[A-Za-z_]\w*)?(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))|(?P<n>\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?)|(?P<i>[A-Za-z_]\w*)|(?P<o>\S)""")
+
+
+def blind_line(line):
+    out = []
+    for m in _tok.finditer(line):
+        if m.group("s") is not None:
+            out.append("S")
+        elif m.group("n") is not None:
+            out.append("N")
+        elif m.group("i") is not None:
+            out.append(m.group("i") if m.group("i") in _KEEP else "I")
+        else:
+            out.append(m.group("o"))
+    return "".join(out)
+
+
+def _blind_source_lines(text, suffix):
+    """like logical_lines, but on the raw text with whitespace kept inside a line, so tokens stay apart"""
+    if suffix == ".py":
+        text = _triple.sub("", text)
+    marks = ("#",) if suffix in (".py", ".sh") else ("//",)
+    out = []
+    for l in text.splitlines():
+        s = _strip_comment(l, marks).strip()
+        if s:
+            out.append(blind_line(s))
+    return out
+
+
+def blind_window_hashes(text, suffix):
+    if suffix not in BLIND_SUFFIXES:
+        return []
+    L = _blind_source_lines(text, suffix)
+    out = []
+    for i in range(len(L) - BLIND_WINDOW + 1):
+        h = int.from_bytes(hashlib.md5(("B\n" + "\n".join(L[i:i + BLIND_WINDOW])).encode("utf-8")).digest()[:5], "big")
+        if h % SAMPLE == 0:
+            out.append(h)
+    return out
