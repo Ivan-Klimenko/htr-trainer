@@ -8,6 +8,7 @@ from .cuts import crop
 from .loader import read_manifest, read_pass
 from .real_rows import check_against_tags, check_labels, check_language, check_near_copies, owner_text_on
 from .render import RENDERER, render
+from .pages_layout import page_store
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, records_home, run_folder
 from .split import load_tags
 from .trainset_base import TrainSetError
@@ -74,7 +75,7 @@ def check_folder(cfg, folder, catalogue):
     repeats = {str(k): v for k, v in sorted(Counter(one_pass.values()).items(), reverse=True)}
     if repeats != plan["rows"]["repeats"]:
         raise TrainSetError(f"repeats per row: the loader reads {repeats}, the plan says {plan['rows']['repeats']}")
-    pages_dir = check_input(cfg, "pages", "read")
+    pages_dir = page_store(cfg)
     for part, part_rows, allowed in (("training", rows, ("training",)), ("validation", validation, ("validation",))):
         for row in part_rows:
             if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:

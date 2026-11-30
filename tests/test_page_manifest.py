@@ -17,8 +17,6 @@ import os
 
 import pytest
 
-manifest_c2 = pytest.mark.xfail(strict=True, reason="tests-first: c2 (pages in place, layouts from the cutter)")
-
 
 def _picture(path, colour):
     from PIL import Image
@@ -35,7 +33,6 @@ def _entries(tmp_path):
     return [{"doc": "docA", "name": "docA/p1.jpg", "path": str(a)}, {"doc": "docB", "name": "docB/p1.jpg", "path": str(b)}]
 
 
-@manifest_c2
 def test_pages_come_from_their_manifest(sample_setup, tmp_path):
     """catalogue: One record per physical line"""
     from ghtr import pages_layout
@@ -59,7 +56,6 @@ def test_pages_come_from_their_manifest(sample_setup, tmp_path):
         pages_layout.read_pages(cfg, Split({}))
 
 
-@manifest_c2
 def test_a_picture_under_two_names_needs_its_copy_listed(sample_setup, tmp_path):
     """catalogue: One record per physical line"""
     from ghtr import pages_layout
@@ -79,7 +75,6 @@ def test_a_picture_under_two_names_needs_its_copy_listed(sample_setup, tmp_path)
     assert sorted(len(p["names"]) for p in pages.values()) == [1, 2]
 
 
-@manifest_c2
 def test_the_page_reader_refuses_bytes_that_changed_in_place(sample_setup, tmp_path):
     """catalogue: One record per physical line"""
     from ghtr import pages_layout
@@ -109,7 +104,6 @@ PAGE_V1 = {"format": "page_v1", "key": "x__p01", "size": [400, 300], "sheets": [
                       "baseline": [[10, 70], [390, 70]], "body": 18.0}]}
 
 
-@manifest_c2
 def test_a_layout_is_derived_from_the_cutters_page_output(tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr import layouts
@@ -124,7 +118,6 @@ def test_a_layout_is_derived_from_the_cutters_page_output(tmp_path):
     assert layout["kinds"] == {"l1": "handwritten", "l2": "printed"}
 
 
-@manifest_c2
 def test_a_layout_refuses_an_old_cutter_source(tmp_path):
     """cuts-and-views: Old-cutter pictures are refused, with one exception"""
     from ghtr import layouts

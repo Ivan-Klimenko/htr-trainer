@@ -15,7 +15,8 @@ from pathlib import Path
 
 from . import release
 from .cuts import PICTURE_KIND, crop
-from .roots import check_input, records_home, write_record
+from .pages_layout import page_store
+from .roots import records_home, write_record
 from .script import script_of
 from .sealed import open_sealed, sealed_status
 from .split import HELD_REASON, TEST_ROLES, load_tags
@@ -143,7 +144,7 @@ def complete(home, name):
 
 def check_pictures(cfg, home, name):
     """Every picture of a version is the crop of its page by its cut."""
-    pages = check_input(cfg, "pages", "read")
+    pages = page_store(cfg)
     rows, _ = read_version(home, name)
     for row in rows:
         made = crop((pages / row["page"]).read_bytes(), row["outline"])
@@ -282,7 +283,7 @@ def latest(home):
 def build(cfg, catalogue, now, home):
     """A new version from a catalogue build; not registered until `register`."""
     previous = latest(home)
-    pages = check_input(cfg, "pages", "read")
+    pages = page_store(cfg)
     tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"),
                      catalogue.record["ledger_count"])
     draw = read_teacher_draw(cfg, catalogue)

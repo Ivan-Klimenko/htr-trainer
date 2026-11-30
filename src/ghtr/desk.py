@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import ledger, release, routing, testset
 from .cuts import crop
-from .roots import check_input
+from .pages_layout import page_store
 from .script import script_of
 from .split import TEST_ROLES
 
@@ -267,7 +267,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     version = (previous or {}).get("version", 0) + 1
     current = testset.current(tests_home)
     version_left = {x["id"]: x for x in testset.read_version(tests_home, current)[1]["left_out"]} if current else {}
-    pages, cards, refresh, pictures = check_input(cfg, "pages", "read"), {}, [], {}
+    pages, cards, refresh, pictures = page_store(cfg), {}, [], {}
     lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
     held_docs = sorted({x["doc"] for x in lines if x["role"] == "held"})
     built_lines = [x for x in lines if not is_teacher_line(x) and x["role"] != "held"]   # held: by document only
@@ -310,7 +310,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
 
 def make_hints(model, catalogue, cfg):
     """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}."""
-    pages = check_input(cfg, "pages", "read")
+    pages = page_store(cfg)
     from io import BytesIO
 
     from PIL import Image

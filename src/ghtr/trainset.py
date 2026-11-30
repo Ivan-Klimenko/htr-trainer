@@ -16,7 +16,8 @@ from .machine_rows import (cap_writers, check_accounting, doubt_masked, filter_m
 
 from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
-from .roots import check_input, existing_run, records_home
+from .pages_layout import page_store
+from .roots import existing_run, records_home
 from .split import HELD_REASON, check_source, load_tags
 from .trainset_base import TrainingSet, TrainSetError, check_params
 from .trainset_folder import check, check_folder, write, write_into
@@ -109,7 +110,7 @@ def synthetic_part(cfg, params, count):
 def build(cfg, catalogue, name, params, now, reference=None):
     """The build, as a sequence: values, inputs, rows, machine filters and accounting, synthetic rows, checks, plan."""
     check_params(params)
-    pages_dir = check_input(cfg, "pages", "read")
+    pages_dir = page_store(cfg)
     check_near_copies(catalogue, pages_dir)
     count, decisions = catalogue.record["ledger_count"], records_home(cfg, "decisions")
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
