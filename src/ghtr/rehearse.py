@@ -9,13 +9,14 @@ copy of the records the chain reads; the data root is read as it is. Printed and
     rehearse level 1: PASS | rehearse level 1: FAIL at <link>
 """
 import json
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, routing, testset, trainset
-from .config import Config
-from .roots import InputRefused, check_input, input_folders, records_home, run_folder, run_name, sandbox
+from . import __version__, cards, catalogue, ledger, queue, routing, testset, trainset
+from .config import Config, write
+from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
 from .split import SplitError
 
 SAMPLE_CARD = "C0001"         # the sample's card
@@ -131,8 +132,33 @@ def check_card(ctx):
         raise LinkFailed(str(e)) from None
 
 
+def check_training(ctx):
+    """Queue the sample card's training as a real job file in the sandbox's queue, run it end to end, and check that
+    the proof finds no difference between the card and the run."""
+    config = write(ctx.sandbox, ctx.folder / "sandbox.toml")
+    run = planned_run(ctx.sandbox, "train", "rehearsal")
+    job = {"name": "rehearsal-train", "kind": "training", "card": SAMPLE_CARD, "version": __version__,
+           "steps": [{"name": "train", "writes": [str(run / "model.pt"), str(run / "result.json")],
+                      "command": [sys.executable, "-m", "ghtr", "train", "--card", SAMPLE_CARD, "--name", "rehearsal",
+                                  "--config", str(config)]}],
+           "freeze": [str(records_home(ctx.sandbox, "cards") / f"{SAMPLE_CARD}.toml")], "wait_for": []}
+    try:
+        queue.add(ctx.sandbox, job)
+        queue.work_once(ctx.sandbox, "cpu")
+    except queue.QueueError as e:
+        raise LinkFailed(str(e)) from None
+    state, record = queue.find(ctx.sandbox, "rehearsal-train")
+    if state != "done":
+        raise LinkFailed(f"the training job ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
+    differences = cards.proof(ctx.sandbox, SAMPLE_CARD, run)["differences"]
+    if differences:
+        raise LinkFailed(f"the run differs from its card: {differences[0]}")
+    ctx.made["model"] = run / "model.pt"
+
+
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
-               "test-set": check_test_set, "training-set": check_training_set, "card": check_card}
+               "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
+               "training": check_training}
 
 
 def run_links(ctx):

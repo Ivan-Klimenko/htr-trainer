@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from . import __version__, cards, testset
 from .roots import queue_home, records_home
 
 STATES = ("pending", "running", "done", "failed", "held")
+CLAIM_GRACE_SECONDS = 60     # a named value: a just-claimed job has no worker identity for this long at most
 KINDS = ("training", "reading", "other")
 
 
@@ -78,8 +80,16 @@ def process_started(pid):
 def recover(cfg):
     """A running job whose worker is gone is failed with the step it died in; it is never re-run."""
     for path in folder(cfg, "running").glob("*.json"):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if record.get("worker_pid") and process_started(record["worker_pid"]) != record.get("worker_started"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            age = time.time() - path.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        if record.get("worker_pid"):
+            dead = process_started(record["worker_pid"]) != record.get("worker_started")
+        else:
+            dead = age > CLAIM_GRACE_SECONDS          # claimed, but no worker ever wrote its identity
+        if dead:
             record.update({"exit": None, "ended_at": now(), "pid": None,
                            "reason": f"the worker died during step {record.get('step')}"})
             move(cfg, record, "running", "failed")
@@ -183,7 +193,8 @@ def run_step(cfg, record, step, log, device):
     """Run one step as a child process on the worker's device, its pid and start time recorded; -> exit status."""
     env = {**os.environ, "CUDA_VISIBLE_DEVICES": device}
     with log.open("a", encoding="utf-8") as out:
-        process = subprocess.Popen(step["command"], stdout=out, stderr=subprocess.STDOUT, env=env)
+        process = subprocess.Popen(step["command"], stdout=out, stderr=subprocess.STDOUT, env=env,
+                                   start_new_session=True)       # its own process group: a stop ends its children
         record.update({"pid": process.pid, "pid_started": process_started(process.pid), "step": step["name"]})
         save(cfg, "running", record)
         return process.wait()
@@ -270,7 +281,7 @@ def stop(cfg, name):
     marks = queue_home(cfg) / "stops"
     marks.mkdir(parents=True, exist_ok=True)
     (marks / name).write_text(now(), encoding="utf-8")
-    os.kill(record["pid"], signal.SIGTERM)
+    os.killpg(record["pid"], signal.SIGTERM)
 
 
 def stop_pid(cfg, pid):

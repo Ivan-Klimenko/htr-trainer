@@ -69,3 +69,15 @@ def _inputs(path, table):
             raise ConfigError(f"{path}: input {folder!r}: unknown use {', '.join(map(repr, unknown))}")
         out[folder] = frozenset(uses)
     return MappingProxyType(out)
+
+
+def write(cfg, path):
+    """Write a configuration to a file (the rehearsal hands its sandbox to the queued job this way)."""
+    import json
+
+    q = lambda v: json.dumps(str(v), ensure_ascii=False)   # noqa: E731  (a JSON string is a TOML basic string)
+    rows = [f"{name} = {q(getattr(cfg, name))}" for name in ROOTS] + ["", "[inputs]"]
+    rows += [f"{q(folder)} = {json.dumps(sorted(uses))}" for folder, uses in cfg.inputs.items()]
+    Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return Path(path)
+

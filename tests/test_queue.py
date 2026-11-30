@@ -314,10 +314,7 @@ def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
 
 # --- The last two races (htr-e8; built with link 8b) ----------------------------------------------------------------
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (with link 8b)")
 
-
-@NOT_BUILT
 def test_fresh_claim_without_worker_is_not_dead(sample_setup):
     """queue: Every GPU job goes through one queue"""
     from ghtr import queue
@@ -334,7 +331,6 @@ def test_fresh_claim_without_worker_is_not_dead(sample_setup):
     assert _record(sample_setup, "failed", "fresh")["reason"] == "the worker died during step None"
 
 
-@NOT_BUILT
 def test_stop_ends_the_steps_children_too(sample_setup, tmp_path):
     """queue: Only own processes are stopped"""
     import signal

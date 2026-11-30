@@ -16,8 +16,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import stamp_for, sync_exports
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet (waits for the owner's word on PyTorch)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 
@@ -55,7 +53,6 @@ def _run(ready, name="run"):
 
 # --- The model interface --------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_model_interface(ready):
     """training: Every model provides one interface"""
     from PIL import Image
@@ -77,7 +74,6 @@ def test_model_interface(ready):
 
 # --- Start receipt and environment ----------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_receipt_stops_on_difference(ready):
     """training: Start receipt"""
     from ghtr import train
@@ -93,7 +89,6 @@ def test_receipt_stops_on_difference(ready):
     assert receipt["model_loaded"] is False                             # written before any model exists
 
 
-@NOT_BUILT
 def test_known_bad_wrong_starting_model(ready, monkeypatch):
     """training: Start receipt"""
     from ghtr import train
@@ -104,7 +99,6 @@ def test_known_bad_wrong_starting_model(ready, monkeypatch):
     assert not (ready["tmp"] / "run" / "model.pt").exists()
 
 
-@NOT_BUILT
 def test_environment_in_receipt(ready, monkeypatch):
     """training: The environment is recorded and compared"""
     import torch
@@ -119,7 +113,6 @@ def test_environment_in_receipt(ready, monkeypatch):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "run")
 
 
-@NOT_BUILT
 def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     """training: Saved model and evaluation"""
     result = _run(ready)
@@ -131,7 +124,6 @@ def test_checkpoint_choice_never_uses_test(ready, sample_setup):
     assert "test" not in json.dumps(result["inputs"])                    # no test version among the inputs
 
 
-@NOT_BUILT
 def test_known_bad_test_lines_as_validation(ready, monkeypatch):
     """training: Saved model and evaluation"""
     from ghtr import train
@@ -143,7 +135,6 @@ def test_known_bad_test_lines_as_validation(ready, monkeypatch):
 
 # --- A short training -----------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_loss_is_finite_and_goes_down(ready):
     """training: Saved model and evaluation"""
     _run(ready)
@@ -153,7 +144,6 @@ def test_loss_is_finite_and_goes_down(ready):
     assert sum(losses[-5:]) / 5 < sum(losses[:5]) / 5
 
 
-@NOT_BUILT
 def test_same_seed_same_numbers_on_cpu(ready):
     """training: The same model evaluated by any code gives the same numbers"""
     a, b = _run(ready, "a"), _run(ready, "b")
@@ -161,7 +151,6 @@ def test_same_seed_same_numbers_on_cpu(ready):
     assert a["model_sha256"] == b["model_sha256"]
 
 
-@NOT_BUILT
 def test_same_model_same_eval(ready):
     """training: The same model evaluated by any code gives the same numbers"""
     from ghtr import models, train
@@ -176,7 +165,6 @@ def test_same_model_same_eval(ready):
 
 # --- Guards ---------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_band_stops_run():
     """training: Early band and stop-both"""
     from ghtr import train
@@ -222,7 +210,6 @@ def test_further_seeds_wait(sample_setup, tmp_path):
 
 # --- Sheet and proof ------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_sheet_shows_the_processors_output(ready, sample_setup):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -236,7 +223,6 @@ def test_sheet_shows_the_processors_output(ready, sample_setup):
         cards.check_sheet_input(ready["cfg"], ready["card"], sheet)
 
 
-@NOT_BUILT
 def test_proof_names_differences(ready):
     """cards: Proof after the run"""
     from ghtr import cards

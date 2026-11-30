@@ -26,6 +26,7 @@ checkpoints = [10, 20]
 choose = "lowest validation loss"
 start = "random init"
 doubt = "drop masked characters from the target"
+torch = "2.14.1"
 
 [evaluation]
 test = "current"
@@ -44,3 +45,4 @@ checkpoints = "spec training (checkpoints at the card's steps)"
 choose = "spec training (the checkpoint is chosen by validation, never by test)"
 start = "the tiny model starts from random weights drawn from the seed"
 doubt = "spec training (doubt per model: the CTC model drops masked characters)"
+torch = "the pinned version in uv.lock (spec training: the environment on the card)"

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import testset
+from . import models, testset
 from .loader import open_picture, read_manifest
 from .roots import InputRefused, existing_run, records_home, write_record
 
@@ -99,11 +99,11 @@ def greyed(row):
     return "".join(row["text"][a:b] for a, b in row.get("mask", []))
 
 
-def entry(folder, row):
-    size = open_picture(folder, row).size
+def entry(folder, row, model):
+    picture = open_picture(folder, row)
     return {"id": row["id"], "label": row["label"], "text": row["text"], "mask": row.get("mask", []),
             "greyed": greyed(row), "weight": row.get("weight"), "picture_sha256": row["picture_sha256"],
-            "size": list(size)}
+            "size": list(picture.size), "model_input": models.model_input(model, picture)}
 
 
 def draw_text(pen, xy, text, mask, font):
@@ -151,8 +151,9 @@ def make_sheet(cfg, card, tests_home):
     current = testset.current(tests_home)
     test_rows = pick(testset.read_version(tests_home, current)[0], card.id) if current else []
     sheet = {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "test_version": current,
-             "training": [entry(ts_folder, r) for r in training], "extra_weight": [entry(ts_folder, r) for r in extra],
-             "test": [entry(Path(tests_home) / current, r) for r in test_rows]}
+             "training": [entry(ts_folder, r, card.value("model")) for r in training],
+             "extra_weight": [entry(ts_folder, r, card.value("model")) for r in extra],
+             "test": [entry(Path(tests_home) / current, r, card.value("model")) for r in test_rows]}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
     tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
     folder = sheet_folder(cfg, card.id, card.sha256)
@@ -252,3 +253,32 @@ def preflight(cfg, card_id):
         if difference not in listed:
             raise CardError(f"{card_id}: a difference from {card.fields['reference']} is not listed: {difference}")
     return card
+
+
+def check_sheet_input(cfg, card, sheet):
+    """Every training row on the sheet shows what the model is given: its picture through the model's processor."""
+    folder = existing_run(cfg, "trainsets", card.trainset)
+    rows = {r["id"]: r for r in read_manifest(folder, "train")}
+    for item in sheet["training"] + sheet["extra_weight"]:
+        made = models.model_input(card.value("model"), open_picture(folder, rows[item["id"]]))
+        if item["model_input"] != made:
+            raise CardError(f"{item['label']}: the sheet picture is not the processor's output")
+
+
+def proof(cfg, card_id, run_folder):
+    """Every card value as planned and as run (from the run's receipt), and each difference named."""
+    card = load(cfg, card_id)
+    receipt = json.loads((Path(run_folder) / "receipt.json").read_text(encoding="utf-8"))
+    fields, differences = [], []
+    for name, planned in card.fields["recipe"].items():
+        ran = receipt["recipe"].get(name)
+        fields.append({"field": name, "planned": planned, "ran": ran})
+        if ran != planned:
+            differences.append(f"{name}: planned {planned}, ran {ran}")
+    if receipt["card_sha256"] != card.sha256:
+        differences.append("card: the run's card is another version")
+    plan = json.loads((existing_run(cfg, "trainsets", card.trainset) / "plan.json").read_text(encoding="utf-8"))
+    if receipt["rows"]["samples"] != plan["rows"]["samples"]:
+        differences.append(f"samples per pass: planned {plan['rows']['samples']}, ran {receipt['rows']['samples']}")
+    return {"card": card_id, "fields": fields, "differences": differences}
+

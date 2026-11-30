@@ -24,3 +24,4 @@ packages = ["src/ghtr"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore:Failed to initialize NumPy:UserWarning"]   # torch without numpy (not needed)

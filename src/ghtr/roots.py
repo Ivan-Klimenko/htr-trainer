@@ -133,3 +133,9 @@ def create_record(path, data):
         f.flush()
         os.fsync(f.fileno())
     return Path(path)
+
+
+def planned_run(cfg, command, name):
+    """Where a run of a command will be written (not made yet)."""
+    return cfg.output_root / command / name
+

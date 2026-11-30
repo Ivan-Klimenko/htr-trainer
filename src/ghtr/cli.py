@@ -5,14 +5,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, rehearse, testset, trainset
+from . import __version__, cards, catalogue, ledger, queue, rehearse, testset, train, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
-            cards.CardError, queue.QueueError)
+            cards.CardError, queue.QueueError, train.TrainingStopped)
 
 
 def file_in(cfg, folder, name):
@@ -149,6 +149,14 @@ def cmd_card_preflight(args):
     return 0
 
 
+def cmd_train(args):
+    cfg = from_args(args.config)
+    result = train.run(cfg, args.card, run_folder(cfg, "train", args.name))
+    print(f"train {args.name}: card {result['card']}, chosen step {result['chosen']} "
+          f"(validation loss {result['validation_loss']}), model {result['model_sha256'][:16]}")
+    return 0
+
+
 def cmd_queue_add(args):
     cfg = from_args(args.config)
     name = queue.add(cfg, json.loads(Path(args.job).read_text(encoding="utf-8")))
@@ -228,6 +236,11 @@ def parser():
     trc.add_argument("name")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
+    tr2 = sub.add_parser("train", help="train under an approved card (a queue job's step)")
+    tr2.add_argument("--card", required=True)
+    tr2.add_argument("--name", required=True, help="the run's name under the output root's train folder")
+    tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tr2.set_defaults(run=cmd_train)
     qu = sub.add_parser("queue", help="the job queue").add_subparsers(dest="queue_command", required=True)
     for name, helptext, func, extra in (("add", "add a job file", cmd_queue_add, "job"),
                                         ("work", "run pending jobs on one GPU (or cpu)", cmd_queue_work, None),
