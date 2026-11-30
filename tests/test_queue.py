@@ -222,17 +222,15 @@ def test_known_bad_wait_for_an_unknown_job(sample_setup):
 
 # --- Review notes of link 8a (htr-e8) -------------------------------------------------------------------------------
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
-@NOT_BUILT
 def test_two_workers_take_a_job_once(sample_setup, tmp_path):
     """queue: Every GPU job goes through one queue"""
     from ghtr import queue
 
     cfg = _cfg(sample_setup)
     marks = tmp_path / "runs.txt"
-    queue.add(cfg, _job("once", [_step("mark", f"open({str(marks)!r}, 'a').write('ran\\\\n')")]))
+    queue.add(cfg, _job("once", [_step("mark", f"open({str(marks)!r}, 'a').write('ran;')")]))
     results, start = [], threading.Barrier(2)
 
     def worker(gpu):
@@ -244,11 +242,10 @@ def test_two_workers_take_a_job_once(sample_setup, tmp_path):
         t.start()
     for t in threads:
         t.join(timeout=20)
-    assert marks.read_text(encoding="utf-8") == "ran\n"
-    assert sorted(results, key=str) == [None, "once"] or sorted(results, key=str) == ["once", None]
+    assert marks.read_text(encoding="utf-8") == "ran;"                 # the step ran exactly once
+    assert sorted(results, key=str) == [None, "once"]
 
 
-@NOT_BUILT
 def test_known_bad_recorded_pid_now_another_process(sample_setup):
     """queue: Only own processes are stopped"""
     import subprocess
@@ -271,7 +268,6 @@ def test_known_bad_recorded_pid_now_another_process(sample_setup):
         stranger.wait()
 
 
-@NOT_BUILT
 def test_dead_worker_leaves_no_job_running(sample_setup):
     """queue: Every GPU job goes through one queue"""
     import subprocess
@@ -289,7 +285,6 @@ def test_dead_worker_leaves_no_job_running(sample_setup):
     assert _record(sample_setup, "failed", "orphan")["reason"] == "the worker died during step train"
 
 
-@NOT_BUILT
 def test_job_waiting_on_a_failed_job_is_held(sample_setup):
     """queue: Jobs that must not share a GPU wait"""
     from ghtr import queue
@@ -303,7 +298,6 @@ def test_job_waiting_on_a_failed_job_is_held(sample_setup):
     assert _record(sample_setup, "held", "read")["reason"] == "waiting on train, which failed"
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("gpu, seen", [("1", "1"), ("cpu", "")])
 def test_step_gets_the_workers_device(sample_setup, tmp_path, gpu, seen):
     """queue: Every GPU job goes through one queue"""

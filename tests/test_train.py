@@ -186,7 +186,6 @@ def test_band_stops_run():
     assert train.band_check([{"step": 250, "validation_loss": 0.40}], {250: (0.30, 0.50)}) is None
 
 
-@NOT_BUILT
 def test_pair_stops_both(sample_setup):
     """training: Early band and stop-both"""
     import sys
@@ -204,7 +203,6 @@ def test_pair_stops_both(sample_setup):
     assert s2["reason"] == "stopped: P-s1 of package P failed"
 
 
-@NOT_BUILT
 def test_further_seeds_wait(sample_setup, tmp_path):
     """training: One seed first"""
     import sys
