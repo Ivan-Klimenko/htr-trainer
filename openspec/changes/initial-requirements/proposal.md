@@ -67,6 +67,7 @@ is assumed only where a test needs a value, and that is said in the test's name.
 | Q15 | Every seed of a package draws the same synthetic lines. Keep that? | Keep it, so seeds differ only by their seed. |
 | Q16 | The synthetic lines used to check training progress are today simply the first 300 lines of the pool. | Make them a fixed, named set of 300, recorded with each training set. |
 | Q17 | Scoring treats capital (Mtavruli) letters and the five old letters as their ordinary forms. Your words for this are not in the records. | Keep it, as every score since 29 Nov has. |
+| Q18 | May line pictures cut from library pages be stored on your private Drive as dated archives, as approved on 26 Nov, or should they stay only on the Mac and the server? (Two of our records disagree.) | Keep the 26 Nov decision: private Drive only, never public. It is the only copy of your hand-checked test lines off the two machines. |
 
 ## What is not in this list
 - The desk page's look and wording: specified in the desk mechanism by what it must show and do, then rewritten last.

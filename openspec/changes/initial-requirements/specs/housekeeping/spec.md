@@ -52,9 +52,13 @@ Every fault in the lessons file SHALL be either a planted-fault test that fails 
 The private Drive SHALL hold only what the owner listed (records, models, label data, the archives approved 2026-11-26); nothing SHALL be public; third-party sets and the bot's photos stay off Drive; personal details never go into outside requests.
 
 - **Source:** register `drive_backup`, `drive_archives_and_removal_folder` (owner 2026-11-26), `research_data_policy`; owner 2026-11-17 / 11-26.
-- **Mark:** **RIGHT**.
+- **Mark:** **RIGHT**, except the line pictures: **UNDECIDED Q18** (two records disagree).
 - **Test:** `test_backup_plan_lists_only_allowed`.
 
 #### Scenario: Known-bad: a backup plan listing a third-party dataset
 - **WHEN** the plan is checked
 - **THEN** it fails and names the folder
+
+#### Scenario: Line pictures cut from library pages
+- **WHEN** a backup plan lists them
+- **THEN** it follows Q18: until answered, the 26 Nov decision stands (dated archives on the private Drive only, never public)
