@@ -5,13 +5,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, rehearse, testset, trainset
+from . import __version__, cards, catalogue, ledger, rehearse, testset, trainset
 from .config import ConfigError, from_args
 from .roots import InputRefused, RunNameUsed, check_input, latest_run, records_home, run_folder, run_name
 from .split import SplitError
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
-            ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError)
+            ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
+            cards.CardError)
 
 
 def file_in(cfg, folder, name):
@@ -99,18 +100,15 @@ def cmd_testset_check(args):
     return 0
 
 
-def number(text):
-    """A card value from the command line: a whole number stays whole, so a fraction can be refused by name."""
-    value = float(text)
-    return int(value) if value.is_integer() else value
-
-
 def cmd_trainset_build(args):
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
-    params = {"writer_cap": number(args.writer_cap),
-              "weights": {"confirmed": number(args.weight_confirmed), "unconfirmed": number(args.weight_unconfirmed)}}
-    ts = trainset.build(cfg, build_catalogue(cfg, args.stamp, now), args.name, params, now, args.reference)
+    card = cards.load(cfg, args.card)
+    reference = card.fields["reference"]
+    reference_set = cards.load(cfg, reference).trainset if (records_home(cfg, "cards") / f"{reference}.toml").is_file() \
+        else None
+    ts = trainset.build(cfg, build_catalogue(cfg, args.stamp, now), card.trainset, card.trainset_params(), now,
+                        reference_set)
     trainset.write(cfg, ts)
     r, s = ts.plan["rows"], ts.plan["rows"]["by_source"].get("owner", {"rows": 0, "samples": 0})
     print(f"trainset {ts.name}: {r['real']} rows, {r['samples']} samples per pass (owner {s['rows']} rows / "
@@ -126,6 +124,28 @@ def cmd_trainset_check(args):
         raise InputRefused("catalogue: no build yet; the check compares the set with the newest catalogue")
     trainset.check(cfg, args.name, catalogue.read_build(last))
     print(f"trainset {args.name}: plan, loader, pictures, canaries and documents agree (catalogue {last.name})")
+    return 0
+
+
+def cmd_card_sheet(args):
+    cfg = from_args(args.config)
+    card = cards.load(cfg, args.card)
+    sheet = cards.make_sheet(cfg, card, records_home(cfg, "tests"))
+    print(f"card {card.id}: sheet with {len(sheet['training'])} training rows, {len(sheet['extra_weight'])} extra-weight "
+          f"rows, {len(sheet['test'])} test lines ({cards.sheet_folder(cfg, card.id, card.sha256)})")
+    return 0
+
+
+def cmd_card_approve(args):
+    cfg = from_args(args.config)
+    cards.approve(cfg, args.card, args.words, args.via)
+    print(f"card {args.card}: approval recorded")
+    return 0
+
+
+def cmd_card_preflight(args):
+    card = cards.preflight(from_args(args.config), args.card)
+    print(f"card {card.id}: approved, sheet as approved, trainset {card.trainset} from this card, differences listed")
     return 0
 
 
@@ -164,19 +184,26 @@ def parser():
     tco.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tco.set_defaults(run=cmd_testset_complete)
     tr = sub.add_parser("trainset", help="training sets").add_subparsers(dest="trainset_command", required=True)
-    trb = tr.add_parser("build", help="build the catalogue, then a training set with the card's values")
-    trb.add_argument("name", help="a new name; a set is never rebuilt in place")
+    trb = tr.add_parser("build", help="build the catalogue, then the training set a card names, with its values")
+    trb.add_argument("--card", required=True, help="the card whose [data] names the set and its values")
     trb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
-    trb.add_argument("--writer-cap", required=True, help="the card's writer_cap")
-    trb.add_argument("--weight-confirmed", required=True, help="reads per pass of a confirmed owner row")
-    trb.add_argument("--weight-unconfirmed", required=True, help="reads per pass of a row not yet re-confirmed")
-    trb.add_argument("--reference", help="the training set to list the changes against")
     trb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trb.set_defaults(run=cmd_trainset_build)
     trc = tr.add_parser("check", help="check a training set against its plan, its loader and the newest catalogue")
     trc.add_argument("name")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
+    cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
+    for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
+                                 ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),
+                                 ("preflight", "check that a job may run under the card", cmd_card_preflight)):
+        c = cd.add_parser(name, help=helptext)
+        c.add_argument("card")
+        if name == "approve":
+            c.add_argument("--words", required=True, help="the owner's own words, quoted")
+            c.add_argument("--via", required=True, help="how the words came (desk, chat, relayed by ...)")
+        c.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+        c.set_defaults(run=func)
     return p
 
 

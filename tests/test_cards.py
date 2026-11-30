@@ -17,7 +17,6 @@ import pytest
 
 from conftest import add_saves, stamp_for, sync_exports
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 LATER_TRAINING = pytest.mark.xfail(strict=True, reason="later link: training (processor, receipt)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
 NOW = datetime(2026, 1, 7, 10, 30, tzinfo=timezone.utc)
@@ -70,7 +69,6 @@ def _ready(prepared, card_id="C0001", approve=True, reference=None):
 
 # --- A card before every run ----------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_card_holds_its_fields(sample_setup):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -81,7 +79,6 @@ def test_card_holds_its_fields(sample_setup):
     assert card.source("writer_cap") == "owner 2026-11-30, Q14"
 
 
-@NOT_BUILT
 @pytest.mark.parametrize("old, new, message", [
     ('bars = ["the run ends with a read-out of the sample test"]\n', "", "C0001: missing bars"),
     ('predictions = [', 'guesses = [', "C0001: missing predictions"),
@@ -96,7 +93,6 @@ def test_known_bad_incomplete_card(sample_setup, old, new, message):
         cards.load(_cfg(sample_setup), "C0001")
 
 
-@NOT_BUILT
 def test_job_needs_approved_card(prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -108,7 +104,6 @@ def test_job_needs_approved_card(prepared):
     cards.preflight(prepared["cfg"], "C0001")
 
 
-@NOT_BUILT
 def test_known_bad_approval_without_the_owners_words(prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -118,7 +113,6 @@ def test_known_bad_approval_without_the_owners_words(prepared):
         cards.approve(prepared["cfg"], "C0001", words="", via="a message from the research session")
 
 
-@NOT_BUILT
 def test_known_bad_approval_before_the_sheet(sample_setup, prepared):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -127,7 +121,6 @@ def test_known_bad_approval_before_the_sheet(sample_setup, prepared):
         cards.approve(prepared["cfg"], "C0001", words=WORDS, via="the sample")
 
 
-@NOT_BUILT
 def test_known_bad_sheet_changed_after_approval(sample_setup, prepared):
     """cards: Sheets show the model's actual input"""
     from ghtr import cards
@@ -143,7 +136,6 @@ def test_known_bad_sheet_changed_after_approval(sample_setup, prepared):
 
 # --- Bars before; frozen at approval --------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_card_frozen_at_approval(sample_setup, prepared):
     """cards: Bars are written before, and a broken bar goes to the owner"""
     from ghtr import cards
@@ -156,7 +148,6 @@ def test_card_frozen_at_approval(sample_setup, prepared):
 
 # --- Preflight ties the card to what will run -----------------------------------------------------------------------
 
-@NOT_BUILT
 def test_known_bad_training_set_from_another_version_of_the_card(sample_setup, prepared):
     """cards: Every value the run uses is on the card"""
     from ghtr import cards
@@ -169,7 +160,6 @@ def test_known_bad_training_set_from_another_version_of_the_card(sample_setup, p
         cards.preflight(prepared["cfg"], "C0001")
 
 
-@NOT_BUILT
 def test_known_bad_test_version_not_current_without_a_reason(sample_setup, prepared):
     """cards: Every value the run uses is on the card"""
     from ghtr import cards, testset
@@ -184,7 +174,6 @@ def test_known_bad_test_version_not_current_without_a_reason(sample_setup, prepa
         cards.preflight(prepared["cfg"], "C0001")
 
 
-@NOT_BUILT
 def test_unlisted_value_stops_job(sample_setup):
     """cards: Every value the run uses is on the card"""
     from ghtr import cards
@@ -206,7 +195,6 @@ def _second_card(sample_setup, differences):
     _card_path(sample_setup, "C0002").write_text(text, encoding="utf-8")
 
 
-@NOT_BUILT
 def test_known_bad_unlisted_difference(sample_setup, prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -219,7 +207,6 @@ def test_known_bad_unlisted_difference(sample_setup, prepared):
         cards.preflight(prepared["cfg"], "C0002")
 
 
-@NOT_BUILT
 def test_listed_differences_pass(sample_setup, prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -231,7 +218,6 @@ def test_listed_differences_pass(sample_setup, prepared):
     assert cards.differences(prepared["cfg"], cards.load(prepared["cfg"], "C0002")) == ["weights.unconfirmed 2 → 1"]
 
 
-@NOT_BUILT
 def test_training_set_differences_must_be_listed(sample_setup, prepared):
     """cards: A card before every run, approved by the owner"""
     from ghtr import catalogue, cards
@@ -249,7 +235,6 @@ def test_training_set_differences_must_be_listed(sample_setup, prepared):
         cards.preflight(prepared["cfg"], "C0002")
 
 
-@NOT_BUILT
 def test_training_set_takes_the_cards_values(sample_setup, capsys):
     """cards: Every value the run uses is on the card"""
     from ghtr.cli import main
@@ -267,7 +252,6 @@ def test_training_set_takes_the_cards_values(sample_setup, capsys):
 
 # --- Sheets ---------------------------------------------------------------------------------------------------------
 
-@NOT_BUILT
 def test_sheet_from_model_input(sample_setup, prepared):
     """cards: Sheets show the model's actual input"""
     from ghtr.loader import read_manifest

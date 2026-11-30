@@ -1,7 +1,9 @@
 """`ghtr rehearse`: the whole chain on the sample, one line per link, stopping at the first link that fails
 (spec rehearsal).
 
-Printed and written to <output root>/rehearse/<run>/report.txt:
+Every link writes only into the run's folder: a sandbox configuration gives it its own records and output roots, with a
+copy of the records the chain reads; the data root is read as it is. Printed and written to
+<output root>/rehearse/<run>/report.txt:
     rehearse level 1 run <YYYYMMDDTHHMMSSZ> version <version>
     <link>: PASS | <link>: FAIL <why>        one line per link, in LINKS order
     rehearse level 1: PASS | rehearse level 1: FAIL at <link>
@@ -11,11 +13,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, catalogue, ledger, routing, testset, trainset
+from . import __version__, cards, catalogue, ledger, routing, testset, trainset
 from .config import Config
-from .roots import InputRefused, check_input, input_folders, run_folder, run_name
+from .roots import InputRefused, check_input, input_folders, records_home, run_folder, run_name, sandbox
 from .split import SplitError
 
+SAMPLE_CARD = "C0001"         # the sample's card
+STAND_IN_WORDS = "the rehearsal approves the sample card in its own sandbox (a stand-in for the owner's words)"
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
          "scoring", "desk")
 
@@ -26,7 +30,8 @@ class LinkFailed(Exception):
 
 @dataclass(frozen=True)
 class Context:
-    cfg: Config
+    cfg: Config           # the real configuration (data root read through it)
+    sandbox: Config       # records and output roots inside the run's folder
     folder: Path          # this run's output folder
     now: datetime         # when the run started (UTC)
     made: dict            # what a link made for the links after it
@@ -40,7 +45,7 @@ def check_config(ctx):
 
 def check_ledger(ctx):
     """Sync every sample export into a ledger inside this run's folder; a repeated sync adds nothing; the chain holds."""
-    home = ctx.folder / "ledger"
+    home = records_home(ctx.sandbox, "ledger")
     try:
         exports = sorted(check_input(ctx.cfg, "desk_export", "read").glob("*.json"))
         if not exports:
@@ -57,7 +62,7 @@ def check_ledger(ctx):
 def check_routing(ctx):
     """Every sample save routes (the sample has no unrouted key), and the counts add up to the records."""
     try:
-        records = ledger.read(ctx.folder / "ledger")
+        records = ledger.read(records_home(ctx.sandbox, "ledger"))
         result = routing.resolve(records, routing.load_rules())
     except (ledger.ChainBroken, routing.RulesError) as e:
         raise LinkFailed(str(e)) from None
@@ -71,10 +76,10 @@ def check_catalogue(ctx):
     """Build the catalogue from the run's ledger and a stand-in desk stamp; the sample has no conflict, and every save
     is accounted for."""
     try:
-        records = ledger.read(ctx.folder / "ledger")
+        home = records_home(ctx.sandbox, "ledger")
         stamp = ctx.folder / "stamp.json"
-        stamp.write_text(json.dumps(catalogue.stand_in_stamp(records, ctx.now)), encoding="utf-8")
-        built = catalogue.build(ctx.cfg, ctx.folder / "ledger", stamp, ctx.now)
+        stamp.write_text(json.dumps(catalogue.stand_in_stamp(ledger.read(home), ctx.now)), encoding="utf-8")
+        built = catalogue.build(ctx.sandbox, home, stamp, ctx.now)
     except (catalogue.BuildStopped, SplitError, InputRefused, ledger.ChainBroken, ledger.ExportError) as e:
         raise LinkFailed(str(e)) from None
     (ctx.folder / "catalogue").mkdir()
@@ -90,38 +95,44 @@ def check_catalogue(ctx):
 def check_test_set(ctx):
     """Build a version from the run's catalogue into the run's own test registry, register it, and check its files
     and pictures; the sample's headline is not empty."""
-    home = ctx.folder / "tests"
+    home = records_home(ctx.sandbox, "tests")
     try:
-        version = testset.build(ctx.cfg, ctx.made["catalogue"], ctx.now, home)
+        version = testset.build(ctx.sandbox, ctx.made["catalogue"], ctx.now, home)
         testset.register(home, version)
         testset.check_registry(home)
-        testset.check_pictures(ctx.cfg, home, version.name)
+        testset.check_pictures(ctx.sandbox, home, version.name)
     except (testset.TestSetError, SplitError, InputRefused) as e:
         raise LinkFailed(str(e)) from None
     if version.record["sets"]["headline"] == 0:
         raise LinkFailed("the sample's headline is empty")
 
 
-SAMPLE_CARD = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2}}   # the sample card's values
-
-
 def check_training_set(ctx):
-    """Build a training set from the run's catalogue into the run folder and check it through the trainer's loader."""
-    folder = ctx.folder / "trainset"
+    """Build the sample card's training set from the run's catalogue and check it through the trainer's loader."""
     try:
-        ts = trainset.build(ctx.cfg, ctx.made["catalogue"], "rehearsal", SAMPLE_CARD, ctx.now)
-        folder.mkdir()
-        trainset.write_into(folder, ts)
-        trainset.check_folder(ctx.cfg, folder, ctx.made["catalogue"])
-    except (trainset.TrainSetError, SplitError, InputRefused) as e:
+        card = cards.load(ctx.sandbox, SAMPLE_CARD)
+        ts = trainset.build(ctx.sandbox, ctx.made["catalogue"], card.trainset, card.trainset_params(), ctx.now)
+        trainset.write(ctx.sandbox, ts)
+        trainset.check(ctx.sandbox, ts.name, ctx.made["catalogue"])
+    except (trainset.TrainSetError, cards.CardError, SplitError, InputRefused) as e:
         raise LinkFailed(str(e)) from None
     if ts.plan["rows"]["real"] == 0:
         raise LinkFailed("the sample's training set is empty")
-    ctx.made["trainset"] = folder
+
+
+def check_card(ctx):
+    """Make the sample card's sheet, approve it in the sandbox with stand-in words, and pass preflight."""
+    try:
+        card = cards.load(ctx.sandbox, SAMPLE_CARD)
+        cards.make_sheet(ctx.sandbox, card, records_home(ctx.sandbox, "tests"))
+        cards.approve(ctx.sandbox, SAMPLE_CARD, STAND_IN_WORDS, via="the rehearsal")
+        cards.preflight(ctx.sandbox, SAMPLE_CARD)
+    except (cards.CardError, testset.TestSetError, InputRefused) as e:
+        raise LinkFailed(str(e)) from None
 
 
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
-               "test-set": check_test_set, "training-set": check_training_set}
+               "test-set": check_test_set, "training-set": check_training_set, "card": check_card}
 
 
 def run_links(ctx):
@@ -146,7 +157,8 @@ def run_links(ctx):
 def run(cfg):
     """Run level 1; print and write the report; -> exit code (0 all links pass, 1 otherwise)."""
     now = datetime.now(timezone.utc)
-    ctx = Context(cfg=cfg, folder=run_folder(cfg, "rehearse", run_name(now)), now=now, made={})
+    folder = run_folder(cfg, "rehearse", run_name(now))
+    ctx = Context(cfg=cfg, sandbox=sandbox(cfg, folder), folder=folder, now=now, made={})
     lines, failed_at = run_links(ctx)
     verdict = f"rehearse level 1: FAIL at {failed_at}" if failed_at else "rehearse level 1: PASS"
     text = "\n".join([f"rehearse level 1 run {run_name(now)} version {__version__}", *lines, verdict]) + "\n"

@@ -72,7 +72,6 @@ def _split_row(sample_setup, doc, role, decision="D0001"):
 
 # --- The plan is what the trainer reads -----------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_trainer_reads_the_plan(sample_setup, ledger_home):
     """training-set: The plan is what the trainer reads"""
     from collections import Counter
@@ -180,7 +179,6 @@ def test_known_bad_near_copy_of_a_test_page(sample_setup, ledger_home):
         _built(sample_setup, ledger_home)
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_development_and_validation_never_train(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     from ghtr.loader import read_manifest
@@ -353,17 +351,16 @@ def test_cli_trainset_build_and_check(sample_setup, capsys):
     stamp_for(sample_setup["records_root"] / "ledger", sample_setup["data_root"] / "desk_stamp",
               datetime.now(timezone.utc))
     capsys.readouterr()
-    assert main(["trainset", "build", "ts1", "--stamp", "stamp.json", "--writer-cap", "300", "--weight-confirmed", "6",
-                 "--weight-unconfirmed", "2", "--config", cfg]) == 0
+    assert main(["trainset", "build", "--card", "C0001", "--stamp", "stamp.json", "--config", cfg]) == 0
     assert capsys.readouterr().out.strip().splitlines()[-1] == (
-        "trainset ts1: 5 rows, 30 samples per pass (owner 5 rows / 30 samples), 1 left out, 0 synthetic, validation 0")
-    assert main(["trainset", "check", "ts1", "--config", cfg]) == 0
+        "trainset C0001-train: 5 rows, 30 samples per pass (owner 5 rows / 30 samples), 1 left out, 0 synthetic, "
+        "validation 0")
+    assert main(["trainset", "check", "C0001-train", "--config", cfg]) == 0
     assert "plan, loader, pictures, canaries and documents agree" in capsys.readouterr().out
-    plan = json.loads((_folder(sample_setup) / "plan.json").read_text(encoding="utf-8"))
+    plan = json.loads((_folder(sample_setup, "C0001-train") / "plan.json").read_text(encoding="utf-8"))
     assert plan["rows"]["real"] == 5
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_counting_a_pass_opens_no_picture(sample_setup, ledger_home, monkeypatch):
     """training-set: The plan is what the trainer reads"""
     import builtins
@@ -386,7 +383,6 @@ def test_counting_a_pass_opens_no_picture(sample_setup, ledger_home, monkeypatch
     assert [f for f in opened if f.endswith(".png")] == []
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
 def test_known_bad_validation_picture_replaced(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     from ghtr import trainset
@@ -402,16 +398,17 @@ def test_known_bad_validation_picture_replaced(sample_setup, ledger_home):
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
 
 
-@pytest.mark.xfail(strict=True, reason="not built yet")
-def test_known_bad_validation_row_of_a_test_document(sample_setup, ledger_home):
+def test_known_bad_validation_row_of_a_development_document(sample_setup, ledger_home):
     """test-sets: Validation and development sets"""
     from ghtr import trainset
 
     _split_row(sample_setup, "docB", "validation")
     _built(sample_setup, ledger_home)
     split = sample_setup["records_root"] / "split.toml"
-    split.write_text(split.read_text(encoding="utf-8").replace('role = "validation"', 'role = "test"'), encoding="utf-8")
-    with pytest.raises(trainset.TrainSetError, match="docB/p1/l01: a test line in the validation rows"):
+    # (turned into a test document, the catalogue itself stops first: its read-card answers meet a test role)
+    split.write_text(split.read_text(encoding="utf-8").replace('role = "validation"', 'role = "development"'),
+                     encoding="utf-8")
+    with pytest.raises(trainset.TrainSetError, match="docB/p1/l01: a development line in the validation rows"):
         trainset.check(_cfg(sample_setup), "ts1", _catalogue(sample_setup, ledger_home))
 
 

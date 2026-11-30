@@ -18,7 +18,7 @@ from pathlib import Path
 from . import __version__, script
 from .catalogue import FLAGS, flags
 from .cuts import crop
-from .loader import read_pass, read_rows
+from .loader import read_manifest, read_pass
 from .pages import NEAR_COPY_BITS, dhash, distance
 from .roots import RunNameUsed, check_input, existing_run, records_home, run_folder
 from .split import check_source, load_tags
@@ -193,23 +193,37 @@ def build(cfg, catalogue, name, params, now, reference=None):
         pictures[row["picture"]] = picture
     check_language(rows)
     check_labels(rows + validation)
+    reference_rows = read_manifest(existing_run(cfg, "trainsets", reference), "train") if reference else None
+    plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows)
+    return TrainingSet(name, rows, validation, plan, pictures)
+
+
+def machine_rows_out(rows, rule):
+    """Machine-labelled rows a rule removes (the owner's rows are never removed by a filter); none until the labels
+    link brings machine labels, and then counted here."""
+    return sum(1 for row in rows if row["label_source"] != "owner" and rule(row))
+
+
+def make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows):
     plan = {"name": name, "version": __version__, "built_at": now.astimezone(timezone.utc).isoformat(),
-            "params": params, "language_function": script.VERSION,
+            "params": {k: v for k, v in params.items() if k not in ("card", "card_sha256")},
+            "language_function": script.VERSION,
             "catalogue": {"ledger_head": catalogue.record["ledger_head"],
                           "ledger_count": catalogue.record["ledger_count"],
                           "stamp_taken_at": catalogue.record["stamp"]["taken_at"]},
             "rows": counts(rows), "exclusions": dict(Counter(reasons.values())),
             "masked_rows": sum(1 for r in rows if r["mask"]),
-            "never_train": {"documents": sorted(never), "reason": never, "rows_out": 0,
+            "never_train": {"documents": sorted(never), "reason": never,
+                            "rows_out": machine_rows_out(rows, lambda r: r["doc"] in never),
                             "owner_rows_kept": sum(1 for r in rows if r["doc"] in never)},
-            "writer_cap": {"cap": params["writer_cap"], "rows_out": 0},
+            "writer_cap": {"cap": params["writer_cap"], "rows_out": machine_rows_out(rows, lambda r: False)},
             "validation": {"rows": len(validation), "documents": sorted({r["doc"] for r in validation})},
             "synthetic": {"rows": 0, "draw": None, "note": "synthetic lines come with the synthetic link"}}
+    if "card" in params:
+        plan["card"], plan["card_sha256"] = params["card"], params["card_sha256"]
     if reference:
-        plan["against_reference"] = {"reference": reference,
-                                     **against(read_rows(existing_run(cfg, "trainsets", reference), "train"), rows,
-                                               reasons)}
-    return TrainingSet(name, rows, validation, plan, pictures)
+        plan["against_reference"] = {"reference": reference, **against(reference_rows, rows, reasons)}
+    return plan
 
 
 # --- Writing and checking -------------------------------------------------------------------------------------------
@@ -244,7 +258,8 @@ def check_folder(cfg, folder, catalogue):
         if path.is_symlink():
             raise TrainSetError(f"{path.relative_to(folder).as_posix()} is a link")
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
-    rows = read_rows(folder, "train")
+    rows = read_manifest(folder, "train")
+    validation = read_manifest(folder, "validation")
     if len(rows) != plan["rows"]["real"]:
         raise TrainSetError(f"row count: the loader reads {len(rows)} rows, the plan says {plan['rows']['real']}")
     one_pass = Counter(row["id"] for row in read_pass(folder))
@@ -255,16 +270,17 @@ def check_folder(cfg, folder, catalogue):
     if repeats != plan["rows"]["repeats"]:
         raise TrainSetError(f"repeats per row: the loader reads {repeats}, the plan says {plan['rows']['repeats']}")
     pages_dir = check_input(cfg, "pages", "read")
-    for row in rows:
-        if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
-            raise TrainSetError(f"{row['label']}: the picture differs from its row")
-        line = catalogue.lines.get(row["id"])
-        if line is not None and line["role"] in KEPT_OUT:
-            raise TrainSetError(f"{row['label']}: a {line['role']} line in the training rows")
+    for part, part_rows, allowed in (("training", rows, ("training",)), ("validation", validation, ("validation",))):
+        for row in part_rows:
+            if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
+                raise TrainSetError(f"{row['label']}: the picture differs from its row")
+            line = catalogue.lines.get(row["id"])
+            if line is not None and line["role"] not in allowed:
+                raise TrainSetError(f"{row['label']}: a {line['role']} line in the {part} rows")
     check_near_copies(catalogue, pages_dir)
     check_language(rows)
-    check_labels(rows)
-    for row in (r for r in rows if r["label_source"] == "owner"):
+    check_labels(rows + validation)
+    for row in (r for r in rows + validation if r["label_source"] == "owner"):
         line = catalogue.lines.get(row["id"])
         if line is None or owner_text_on(line, row["cut"]) != row["text"]:
             raise TrainSetError(f"canary {row['label']}: the text is not the owner's")

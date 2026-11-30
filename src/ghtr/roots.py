@@ -4,7 +4,10 @@ Every data folder a command reads is obtained from `check_input` (or `input_fold
 registry); every folder a command writes into is obtained from `run_folder`, or, for records that only grow, from
 `records_home`. No other module builds a path from a root; a test scans the package for that.
 """
+import shutil
+from dataclasses import replace
 from datetime import timezone
+from pathlib import Path
 
 from .config import USES
 
@@ -66,3 +69,21 @@ def existing_run(cfg, command, name):
 def run_name(moment):
     """A run's name: its UTC time to the second."""
     return moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+RECORDS_TO_COPY = ("split.toml", "document_tags.toml", "never_train.toml", "teacher_draw.json", "decisions", "cards")
+
+
+def sandbox(cfg, folder):
+    """A configuration whose records and output roots are inside `folder` (the rehearsal's own), holding a copy of the
+    records the chain reads; the data root stays the same and read-only."""
+    folder = Path(folder)
+    (folder / "records").mkdir(parents=True)
+    (folder / "output").mkdir()
+    for name in RECORDS_TO_COPY:
+        source = cfg.records_root / name
+        if source.is_dir():
+            shutil.copytree(source, folder / "records" / name)
+        elif source.is_file():
+            shutil.copy2(source, folder / "records" / name)
+    return replace(cfg, records_root=folder / "records", output_root=folder / "output")
