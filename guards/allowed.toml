@@ -573,3 +573,15 @@ why = "a planted string in a test"
 [[georgian]]
 sha256 = "1913de9e5857a2bbd8080894798fe5693b21c531bfc4ed73dabb259ca51a8fec"
 why = "the dictionary word 'Georgian', planted in the adapter tests; not owner text"
+
+[[georgian]]
+sha256 = "4080d0545dab3b20b7748d8fdfaa149f97c1e806234db0b36b1fe81528b0e99f"
+why = "made-up planted text in the machine-labels import tests"
+
+[[georgian]]
+sha256 = "7eacf75e269615f57931ce886bfbb1cc40e0920319ed0b187ba4958f1ced93ba"
+why = "made-up planted text in the machine-labels import tests"
+
+[[georgian]]
+sha256 = "34a407fc2a3e4b49fb929ca1310bc37d73317e123fcd94ce6b5d7cad4519cb12"
+why = "made-up planted text in the machine-labels import tests"
