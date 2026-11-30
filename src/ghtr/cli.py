@@ -22,6 +22,34 @@ def file_in(cfg, folder, name):
     return check_input(cfg, folder, "read") / name
 
 
+def browser_state():
+    """Whether the headless browser the desk's render tests use is installed."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            path = Path(p.chromium.executable_path)
+    except Exception as e:                       # the browser library itself is missing or broken
+        return f"browser: not usable ({type(e).__name__}); run `uv sync`"
+    if path.exists():
+        return "browser: chromium ready"
+    return "browser: chromium missing; run `uv run playwright install chromium`"
+
+
+def cmd_setup(args):
+    """Make this copy ready: the hooks (in a repository checkout) and the browser; print what is missing."""
+    import subprocess
+
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    root = Path(top.stdout.strip()) if top.returncode == 0 else None
+    if root is None or not (root / ".githooks").is_dir():
+        print("hooks: not a repository checkout (an installed package has no hooks); nothing to enable")
+    else:
+        subprocess.run(["git", "config", "core.hooksPath", ".githooks"], cwd=root, check=True)
+        print("hooks: enabled (.githooks)")
+    print(browser_state())
+    return 0
+
+
 def cmd_version(args):
     print(__version__)
     return 0
@@ -176,8 +204,12 @@ def cmd_train(args):
 
 def cmd_read(args):
     cfg = from_args(args.config)
-    record = reading.read(cfg, existing_run(cfg, "train", args.train), args.test, run_folder(cfg, "reads", args.name))
-    print(f"read {args.name}: {record['lines']} lines of {record['test_version']} by model {args.train} "
+    if bool(args.train) == bool(args.soup):
+        raise SystemExit("read: give one of --train RUN or --soup SOUP")
+    run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
+    record = reading.read(cfg, run, args.test, run_folder(cfg, "reads", args.name))
+    by = f"model {args.train}" if args.train else f"soup {args.soup}"
+    print(f"read {args.name}: {record['lines']} lines of {record['test_version']} by {by} "
           f"(view {record['view']}, height {record['read_height']})")
     return 0
 
@@ -234,6 +266,8 @@ def parser():
     p = argparse.ArgumentParser(prog="ghtr")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("version", help="print the installed package version").set_defaults(run=cmd_version)
+    sub.add_parser("setup", help="make this copy ready: enable the hooks, check the browser").set_defaults(
+        run=cmd_setup)
     r = sub.add_parser("rehearse", help="run the whole chain on the sample, link by link")
     r.add_argument("--config", help="a configuration file (level 2); without one: the package's own sample")
     r.set_defaults(run=cmd_rehearse)
@@ -280,7 +314,8 @@ def parser():
     tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tr2.set_defaults(run=cmd_train)
     rd = sub.add_parser("read", help="read a test version with a trained model, the way it trained")
-    rd.add_argument("--train", required=True, help="the training run's name")
+    rd.add_argument("--train", help="the training run's name")
+    rd.add_argument("--soup", help="a soup run's name (read in its own view)")
     rd.add_argument("--test", required=True, help="a test version's name, or current")
     rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

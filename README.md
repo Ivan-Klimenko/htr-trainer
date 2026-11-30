@@ -9,7 +9,7 @@ its `approval.md`); the owner's decisions while building are in [DECISIONS.md](D
 
 ## State today (2026-11-30)
 
-The thin chain exists, and its level-1 rehearsal passes on a clean machine: eleven links, each built tests first and
+The thin chain exists, and its level-1 rehearsal passes on a clean machine: twelve links, each built tests first and
 reviewed as code by the research session. Every link is the smallest version that keeps its requirements' checks.
 
 | link | command | what it does |
@@ -38,11 +38,12 @@ proves the chain, not quality.
 
     uv sync                              # the package and its pinned libraries (uv.lock)
     uv run playwright install chromium   # the headless browser the desk's render tests run in (see SOURCES.md)
-    git config core.hooksPath .githooks  # the tests run before every commit
+    uv run ghtr setup                    # enables the hooks (guard + tests before a commit, guard before a push)
+                                         # and says what is still missing; an installed package has no hooks
 
 ## The one rehearsal command
 
-    uv run ghtr rehearse                 # level 1: the package's own sample, on a machine of its own, eleven links
+    uv run ghtr rehearse                 # level 1: the package's own sample, on a machine of its own, twelve links
 
 It copies the sample that ships inside the package (synthetic pictures, hand-written exports and records) into new
 temporary roots, runs every link, prints one line per link and where its report is, and exits 0 only when all pass.

@@ -282,6 +282,11 @@ def held_out(record):
 
 
 def trained_on(name, read_record):
+    """What a read model trained on: a training run's set and card, or a soup's members and the view it reads in."""
+    soup = read_record.get("soup")
+    if soup:
+        return (f"{name} is the soup {soup['name']} of {', '.join(soup['members'])}, view {read_record['view']} "
+                f"(from {soup['view_from']})")
     receipt = json.loads((Path(read_record["train_run"]) / "receipt.json").read_text(encoding="utf-8"))
     return (f"{name} trained on {receipt['trainset']} ({receipt['rows']['real']} rows, {receipt['rows']['samples']} "
             f"samples per pass), card {receipt['card']}, view {read_record['view']}")

@@ -3,7 +3,7 @@
 GOAL.md point 5, as worded: on a clean machine, installing the package and running one rehearsal command takes a small
 sample through the whole chain. The sample (synthetic pictures with their render records, hand-written exports and
 records) ships inside the package; `ghtr rehearse` with no arguments makes its own temporary roots from it, writes its
-configuration, runs the eleven links and says where its report is. The test builds the wheel from this tree, installs it
+configuration, runs the twelve links and says where its report is. The test builds the wheel from this tree, installs it
 into a fresh environment outside the repository, and runs the installed command there.
 """
 import os
@@ -43,7 +43,7 @@ def test_installed_package_rehearses_with_one_command(installed):
     done = _rehearse(installed)
     lines = done.stdout.splitlines()
     assert done.returncode == 0, done.stdout + done.stderr
-    assert sum(1 for x in lines if re.match(r"^[a-z-]+: PASS$", x)) == 11
+    assert sum(1 for x in lines if re.match(r"^[a-z-]+: PASS$", x)) == 12
     assert "rehearse level 1: PASS" in lines
     assert any(x.startswith("report: ") for x in lines)
 

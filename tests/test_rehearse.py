@@ -11,7 +11,7 @@ import re
 
 
 LINKS = ["config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
-         "scoring", "desk"]
+         "scoring", "soup", "desk"]
 HEADER = re.compile(r"^rehearse level 1 run (?P<run>\d{8}T\d{6}Z) version (?P<version>\S+)$")
 LINE = re.compile(r"^(?P<link>[a-z-]+): (?P<state>PASS|FAIL)(?: (?P<why>\S.*))?$")
 VERDICT = re.compile(r"^rehearse level 1: (?:PASS|FAIL at (?P<at>[a-z-]+))$")
@@ -21,7 +21,7 @@ VERDICT = re.compile(r"^rehearse level 1: (?:PASS|FAIL at (?P<at>[a-z-]+))$")
 EXPECTED = {"config": ("PASS", None), "ledger": ("PASS", None), "routing": ("PASS", None),
             "catalogue": ("PASS", None), "test-set": ("PASS", None), "training-set": ("PASS", None),
             "card": ("PASS", None), "training": ("PASS", None), "reading": ("PASS", None),
-            "scoring": ("PASS", None), "desk": ("PASS", None)}
+            "scoring": ("PASS", None), "soup": ("PASS", None), "desk": ("PASS", None)}
 EXPECTED.update({link: ("FAIL", "not run") for link in LINKS if link not in EXPECTED})
 
 

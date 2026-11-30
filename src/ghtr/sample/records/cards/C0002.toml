@@ -1,0 +1,50 @@
+# The sample's second card (spec cards, soups): a shorter run of C0001 from the same start, for the rehearsal's soup.
+id = "C0002"
+purpose = "A second, shorter run from the same start as C0001, so the rehearsal can average two runs."
+outcomes = { pass = "the chain is whole; the real package's card can be written", fail = "fix the failing link first" }
+reference = "C0001"
+differences = ["checkpoints [10, 20] → [5, 10]", "steps 20 → 10"]
+duration = "under a minute on any machine"
+stop = ["any guard fails", "the trainer's loss is not finite"]
+bars = ["the run ends with a read-out of the sample test"]
+predictions = ["the tiny model reads none of the sample lines correctly; this card checks the chain, not quality"]
+cost = "none (the Mac's processor)"
+
+[data]
+trainset = "C0002-train"
+writer_cap = 300
+weights = { confirmed = 6, unconfirmed = 2 }
+
+[recipe]
+model = "tiny-sample"
+seed = 1
+steps = 10
+batch = 4
+lr = 0.003
+val_every = 5
+checkpoints = [5, 10]
+choose = "lowest validation loss on real validation rows"
+start = "random init"
+doubt = "drop masked characters from the target"
+torch = "2.14.1"
+augmentation = "none"
+
+[evaluation]
+test = "current"
+
+[sources]
+trainset = "the card's own name"
+writer_cap = "owner 2026-11-30, Q14"
+weights = "the cards so far (6 confirmed, 2 not yet re-confirmed)"
+model = "the rehearsal's tiny model"
+seed = "one seed first (spec training)"
+steps = "the rehearsal needs only a few steps"
+batch = "the sample has five training rows"
+lr = "a rate the tiny model learns at in twenty steps"
+val_every = "spec training (validation loss at a fixed cadence), scaled to the tiny run"
+checkpoints = "spec training (checkpoints at the card's steps)"
+choose = "spec training (the checkpoint is chosen by validation, never by test)"
+start = "the tiny model starts from random weights drawn from the seed"
+doubt = "spec training (doubt per model: the CTC model drops masked characters)"
+torch = "the pinned version in uv.lock (spec training: the environment on the card)"
+augmentation = "the sample card trains on the pictures as they are"

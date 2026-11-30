@@ -14,15 +14,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, cards, catalogue, ledger, queue, routing, scoring, testset, trainset
+from . import __version__, cards, catalogue, ledger, queue, routing, scoring, soups, testset, trainset
 from .config import Config, write
 from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
 from .split import SplitError
 
 SAMPLE_CARD = "C0001"         # the sample's card
+SECOND_CARD = "C0002"         # a shorter run of the same card from the same start, for the soup link
 STAND_IN_WORDS = "the rehearsal approves the sample card in its own sandbox (a stand-in for the owner's words)"
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
-         "scoring", "desk")
+         "scoring", "soup", "desk")
 
 
 class LinkFailed(Exception):
@@ -197,6 +198,61 @@ def check_scoring(ctx):
         raise LinkFailed("the read-out does not start with its check line and the official score")
 
 
+def queued(ctx, job):
+    """Add a job to the sandbox's queue, run it, and require it done."""
+    queue.add(ctx.sandbox, job)
+    queue.work_once(ctx.sandbox, "cpu")
+    state, record = queue.find(ctx.sandbox, job["name"])
+    if state != "done":
+        raise LinkFailed(f"{job['name']} ended {state}: {record.get('reason') or 'exit ' + str(record.get('exit'))}")
+
+
+def check_soup(ctx):
+    """A second, shorter run of the sample card from the same start (its own card, built against C0001's set, shown
+    and approved), the two averaged, a round fixed before the read, the soup read in its own view and scored."""
+    from . import reading
+
+    config = ctx.folder / "sandbox.toml"
+    try:
+        card = cards.load(ctx.sandbox, SECOND_CARD)
+        first = cards.load(ctx.sandbox, SAMPLE_CARD)
+        ts = trainset.build(ctx.sandbox, ctx.made["catalogue"], card.trainset, card.trainset_params(), ctx.now,
+                            reference=first.trainset)
+        trainset.write(ctx.sandbox, ts)
+        cards.make_sheet(ctx.sandbox, card, records_home(ctx.sandbox, "tests"))
+        cards.approve(ctx.sandbox, SECOND_CARD, STAND_IN_WORDS, via="the rehearsal")
+        run_b = planned_run(ctx.sandbox, "train", "rehearsal-b")
+        queued(ctx, {"name": "rehearsal-train-b", "kind": "training", "card": SECOND_CARD, "version": __version__,
+                     "steps": [{"name": "train", "writes": [str(run_b / "model.pt"), str(run_b / "result.json")],
+                                "command": [sys.executable, "-m", "ghtr", "train", "--card", SECOND_CARD, "--name",
+                                            "rehearsal-b", "--config", str(config)]}],
+                     "freeze": [str(records_home(ctx.sandbox, "cards") / f"{SECOND_CARD}.toml")], "wait_for": []})
+        run_a = planned_run(ctx.sandbox, "train", "rehearsal")
+        soup = soups.make(ctx.sandbox, "rehearsal", [run_a, run_b])
+        current = testset.current(records_home(ctx.sandbox, "tests"))
+        soups.fix_round(ctx.sandbox, "rehearsal", current, [
+            {"name": "rehearsal", "members": ["rehearsal", "rehearsal-b"],
+             "prediction": "the tiny model reads no line correctly; this checks the chain"}])
+        note = soups.read_note(ctx.sandbox, "rehearsal", "rehearsal")
+        reads = planned_run(ctx.sandbox, "reads", "rehearsal-soup")
+        queued(ctx, {"name": "rehearsal-read-soup", "kind": "reading", "card": SECOND_CARD, "version": __version__,
+                     "steps": [{"name": "read", "writes": [str(reads / "read.json"), str(reads / "reads.jsonl")],
+                                "command": [sys.executable, "-m", "ghtr", "read", "--soup", "rehearsal", "--test",
+                                            "current", "--name", "rehearsal-soup", "--config", str(config)]}],
+                     "freeze": [], "wait_for": []})
+        made = reading.check_read_file(reads)
+        out = scoring.readout(ctx.sandbox, {"soup": [reads]}, "rehearsal-soup")
+    except (cards.CardError, trainset.TrainSetError, soups.SoupError, queue.QueueError, reading.ReadError,
+            scoring.ScoreError, testset.TestSetError, InputRefused) as e:
+        raise LinkFailed(str(e)) from None
+    if made.get("soup", {}).get("members") != ["rehearsal", "rehearsal-b"] or made["view"] != soup["view"]:
+        raise LinkFailed("the soup's read does not record its members and its own view")
+    if not note["count_says"].startswith("of 1 candidates in this project"):
+        raise LinkFailed(f"the round's count says {note['count_says']!r}")
+    if not any(x.startswith("official: soup Georgian ") for x in out["text"].splitlines()):
+        raise LinkFailed("the soup's read-out has no official score")
+
+
 def check_desk(ctx):
     """Build the desk from the run's catalogue, test version and the trained model's hints; render every card in the
     headless browser; trace that every save is logged before it is current; verify the sample's last export; write the
@@ -229,7 +285,7 @@ def check_desk(ctx):
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
                "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
                "training": check_training, "reading": check_reading, "scoring": check_scoring,
-               "desk": check_desk}
+               "soup": check_soup, "desk": check_desk}
 
 
 def run_links(ctx):

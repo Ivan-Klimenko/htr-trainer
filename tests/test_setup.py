@@ -6,12 +6,10 @@ missing. Run from an installed package (no repository), it says there are no hoo
 """
 import subprocess
 
-import pytest
-
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
-@NOT_BUILT
+
+
 def test_setup_enables_hooks(tmp_path, monkeypatch, capsys):
     """release: The repository is public, so what may enter it is checked"""
     from ghtr.cli import main
@@ -27,7 +25,6 @@ def test_setup_enables_hooks(tmp_path, monkeypatch, capsys):
     assert out[0] == "hooks: enabled (.githooks)" and out[1].startswith("browser: ")
 
 
-@NOT_BUILT
 def test_setup_outside_a_repository(tmp_path, monkeypatch, capsys):
     """release: The repository is public, so what may enter it is checked"""
     from ghtr.cli import main

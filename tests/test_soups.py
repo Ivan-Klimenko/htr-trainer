@@ -14,7 +14,6 @@ import pytest
 
 from test_train import _run, _variant, ready  # noqa: F401  (the trained sample, built and approved)
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 
 
 
@@ -155,7 +154,6 @@ def _soup(ready):
     return soups.make(ready["cfg"], "soup1", [ready["tmp"] / "run_a", ready["tmp"] / "run_b"])
 
 
-@NOT_BUILT
 def test_read_a_soup(ready):
     """reading: Read the way the model trained"""
     from ghtr import reading
@@ -167,7 +165,6 @@ def test_read_a_soup(ready):
     assert reading.check_read_file(ready["tmp"] / "soup_read")["view"] == "T/1"
 
 
-@NOT_BUILT
 def test_soup_reads_in_its_own_view_only(ready):
     """reading: Read the way the model trained"""
     from ghtr import reading
@@ -179,3 +176,13 @@ def test_soup_reads_in_its_own_view_only(ready):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(reading.ReadError, match=r"test_v1 has pictures of kind T/1; the soup reads in V2/1"):
         reading.read(ready["cfg"], soup["folder"], "current", ready["tmp"] / "soup_read")
+
+
+def test_soup_read_out_names_its_members(ready):
+    """reading: Read the way the model trained"""
+    from ghtr import reading, scoring
+
+    soup = _soup(ready)
+    reading.read(ready["cfg"], soup["folder"], "current", ready["tmp"] / "soup_read")
+    out = scoring.readout(ready["cfg"], {"soup": [ready["tmp"] / "soup_read"]}, "soup-readout")
+    assert "soup is the soup soup1 of run_a, run_b, view T/1 (from its members)" in out["text"]
