@@ -164,13 +164,29 @@ def set_level1_determinism():
     return LEVEL1_DETERMINISM
 
 
-def get(name, charset, seed):
+REAL = "qwen3vl-8b-lora"     # the real model (level 2): ghtr.real, with the optional libraries
+
+
+def get(name, charset, seed, base=None, settings=None):
+    """A model with fresh weights: the tiny model from its seed; the real one on the registered base with the card's
+    settings (values with sources) and a LoRA adapter drawn from the seed."""
+    if name == REAL:
+        from . import real
+
+        if base is None or settings is None:
+            raise ModelError(f"{REAL} needs the registered base and the card's settings")
+        return real.RealModel(seed, base, settings)
     if name != TINY:
-        raise ModelError(f"model {name!r} is not available at this level")
+        raise ModelError(f"model {name!r} is not available")
     return TinySample(charset, seed)
 
 
 def load(path):
+    """A saved model: the tiny model's file, or a real model's folder (adapter or soup, one loader)."""
+    if Path(path).is_dir():
+        from . import real
+
+        return real.load(path)
     meta = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8"))
     model = get(meta["model"], meta["charset"], meta["seed"])
     model.net.load_state_dict(torch.load(path, weights_only=True)["state"])

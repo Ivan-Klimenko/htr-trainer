@@ -1,0 +1,86 @@
+# The level-2 sample card (spec cards, rehearsal level 2): the real model for a few steps on the sample, on one GPU.
+# Every model-side value is evidence of what ran (the old project's working trainer) or the pinned libraries' own
+# documentation and the base's own files; each says which in [sources].
+id = "C0003"
+purpose = "Rehearse the chain on the sample with the real model: a few steps of the LoRA adapter on one GPU."
+outcomes = { pass = "level 2 is whole; the release may run real cards", fail = "fix the failing link first" }
+reference = "C0001 (the same chain with the tiny model)"
+differences = ["model: the real model instead of the tiny one", "steps, batch and learning rate for the real model"]
+duration = "15-25 minutes on one A100, most of it loading the base"
+stop = ["any guard fails", "the trainer's loss is not finite", "the base differs from its record"]
+bars = ["the run ends with a read-out of the sample test", "the deterministic proofs of the real_model group pass"]
+predictions = ["ten steps teach the model nothing measurable; this card checks the chain, not quality"]
+cost = "about 20 GPU minutes on the server"
+
+[data]
+trainset = "C0003-train"
+writer_cap = 300
+weights = { confirmed = 6, unconfirmed = 2 }
+
+[recipe]
+model = "qwen3vl-8b-lora"
+seed = 1
+steps = 10
+batch = 2
+lr = 0.0003
+val_every = 5
+checkpoints = [5, 10]
+choose = "lowest validation loss on real validation rows"
+start = "the registered base, LoRA default init"
+doubt = "masked in the token loss"
+torch = "2.14.1"
+augmentation = "none"
+view = "T/1"
+line_height = 160
+min_width = 32
+max_width = 2400
+min_pixels = 65536
+max_pixels = 16777216
+prompt = "Transcribe this handwritten Georgian line exactly as written."
+chat_template_sha256 = "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4"
+max_new_tokens = 160
+decoding = "greedy"
+repetition_penalty = 1.05
+dtype = "bfloat16"
+attention = "sdpa"
+lora_rank = 32
+lora_alpha = 64
+lora_dropout = 0.05
+lora_targets = '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)|.*visual.*\.(attn\.qkv|attn\.proj|linear_fc1|linear_fc2)'
+
+[evaluation]
+test = "current"
+
+[sources]
+trainset = "the card's own name"
+writer_cap = "owner 2026-11-30, Q14"
+weights = "the cards so far (6 confirmed, 2 not yet re-confirmed)"
+model = "spec training: the real model is Qwen3-VL-8B-Instruct with a LoRA adapter (the old project's line)"
+seed = "one seed first (spec training)"
+steps = "a rehearsal: a few steps prove the chain"
+batch = "a rehearsal on one GPU; two lines per step"
+lr = "the old working trainer's value (evidence: run config lr 0.0003)"
+val_every = "twice in ten steps"
+checkpoints = "two checkpoints so the choice rule runs"
+choose = "spec training: saved model = best on real validation rows"
+start = "spec training: the start identity (base hash + adapter init)"
+doubt = "spec training, Doubt per model: the real model masks doubtful characters in the token loss"
+torch = "the pinned torch of uv.lock"
+augmentation = "a rehearsal: none"
+view = "the old working trainer read T pictures (evidence)"
+line_height = "the old working trainer's height 160 (evidence: run config height 160)"
+min_width = "the old working trainer's width floor (evidence: prep_img clamp 32)"
+max_width = "the old working trainer's width cap (evidence: prep_img clamp 2400)"
+min_pixels = "the base's preprocessor_config.json size.shortest_edge; transformers 5.20.1 Qwen2VLImageProcessor reads size as min / max pixels (the old trainer used these defaults: evidence)"
+max_pixels = "the base's preprocessor_config.json size.longest_edge (as min_pixels)"
+prompt = "the old working trainer's instruction (evidence)"
+chat_template_sha256 = "sha256 of the base's chat_template.json template, hashed on the server 2026-11-30"
+max_new_tokens = "the old working reader's max_new 160 (evidence)"
+decoding = "the old working reader: do_sample False (evidence); overrides the base's generation_config sampling"
+repetition_penalty = "the old working reader's 1.05 (evidence)"
+dtype = "the old working trainer loads the base in bfloat16 (evidence)"
+attention = "the old working trainer's attn_implementation sdpa (evidence)"
+lora_rank = "the old working trainer's rank 32 (evidence: run config rank 32)"
+lora_alpha = "the old working trainer's alpha = 2 x rank (evidence)"
+lora_dropout = "the old working trainer's dropout 0.05 (evidence)"
+lora_targets = "the old working trainer's targets with vision LoRA on (evidence), restricted to module names that exist in transformers 5.20.1 Qwen3-VL (modeling_qwen3_vl.py: q/k/v/o_proj, gate/up/down_proj; visual attn.qkv, attn.proj, linear_fc1/2)"

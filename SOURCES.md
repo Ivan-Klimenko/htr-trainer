@@ -19,3 +19,7 @@ sha256).
 | what | source | version | files / bytes | tree sha256 | fetched |
 |---|---|---|---|---|---|
 | Chromium for Playwright's headless browser (render tests) | `uv run playwright install chromium`, from Playwright's official download host | Chrome for Testing 159.0.8154.6, Playwright revision chromium-1255 (Playwright 1.65.2), mac-arm64; installed in ~/Library/Caches/ms-playwright/chromium-1255 | 345 files, 394,131,787 bytes | 3a463f3608f2b52962b9b1ad0be05ce5de6c137ab83a1aa8b234d931580dd543 | 2026-11-30, under the owner's standing install rule |
+
+Optional group `real` (the real model, level 2), from PyPI, pinned with hashes in uv.lock (2026-11-30): transformers
+5.20.1, peft 0.21.2, accelerate 1.15.0, torchvision 0.29.1 — the versions the old project's working environment ran
+(read on the server); torchvision because the pinned Qwen3-VL processor loads its video processor.

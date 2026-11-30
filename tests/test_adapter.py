@@ -26,8 +26,6 @@ import sys
 import pytest
 import torch
 
-REAL_BUILDING = pytest.mark.xfail(strict=True, reason="tests-first: (d) the real model (built after reading the "
-                                                     "pinned libraries' documentation)")
 
 GEO = "ქართული"          # seven Mkhedruli letters, three UTF-8 bytes each
 
@@ -147,7 +145,7 @@ def test_adapter_saves_and_loads_by_hash(tmp_path):
 # --- settings are values with sources --------------------------------------------------------------------------------
 
 def _settings(**changes):
-    values = {"letter_height": {"value": 40, "source": "card C9: owner's letter-height rule"},
+    values = {"line_height": {"value": 40, "source": "card C9: the line height the model trained at"},
               "min_pixels": {"value": 3136, "source": "processor docs, pinned version"},
               "max_pixels": {"value": 1003520, "source": "processor docs, pinned version"},
               "prompt": {"value": "Read the line.", "source": "card C9"},
@@ -163,7 +161,7 @@ def test_settings_are_values_with_sources():
     from ghtr import adapter
 
     flat = adapter.settings(_settings(), view="T/1")
-    assert flat["letter_height"] == 40 and flat["decoding"] == "greedy"
+    assert flat["line_height"] == 40 and flat["decoding"] == "greedy"
     assert adapter.settings_sources(_settings())["min_pixels"] == "processor docs, pinned version"
     with pytest.raises(adapter.AdapterError, match="max_pixels has no source"):
         adapter.settings(_settings(max_pixels={"value": 1003520, "source": ""}), view="T/1")
@@ -257,35 +255,55 @@ def _real():
     return record
 
 
-@REAL_BUILDING
+def _model():
+    """The real model on the registered base with the level-2 sample card's settings."""
+    from ghtr import models, real
+
+    return models.get(models.REAL, None, 1, base=_real(), settings=real.settings_from_card(real.sample_card()))
+
+
+def _moved(model, steps=2):
+    """Two training steps on the sample lines, so the adapter's change is not zero (LoRA starts with B = 0, and a proof
+    on a zero change proves nothing)."""
+    from ghtr.real import sample_lines
+
+    pictures, texts = sample_lines(2)
+    optimizer = torch.optim.AdamW([p for p in model.net.parameters() if p.requires_grad], lr=1e-3)
+    for _ in range(steps):
+        optimizer.zero_grad()
+        loss = model.loss(pictures, texts, [[], []])
+        assert torch.isfinite(loss)
+        loss.backward()
+        optimizer.step()
+    assert any(float(t.abs().max()) > 0 for name, t in model.adapter_state()["tensors"].items() if name.endswith("B"))
+    return model
+
+
 @pytest.mark.real_model
 def test_real_tokenizer_masks_georgian():
     """training: Every model provides one interface"""
-    from ghtr import adapter, models
+    from ghtr import adapter
 
-    model = models.get(models.REAL, None, 1, base=_real())
+    model = _model()
     text = GEO + " ⁇" + GEO[1:]                        # a doubtful first letter of the second word
     ids, labels = adapter.target_labels(model.tokenizer, text, [(8, 9)])
     kept = model.tokenizer.decode([i for i, l in zip(ids, labels) if l != adapter.IGNORE])
     assert "⁇" not in kept and GEO in kept
 
 
-@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_model_input_is_the_same_in_trainer_and_reader():
     """training: Every model provides one interface"""
-    from ghtr import models
-    from ghtr.loader import sample_pictures
+    from ghtr.real import sample_lines
 
-    model = models.get(models.REAL, None, 1, base=_real())
-    for picture in sample_pictures(2):
+    model = _model()
+    for picture in sample_lines(2)[0]:
         assert model.trainer_input(picture)["sha256"] == model.reader_input(picture)["sha256"]
 
 
 NOISE_MULTIPLE = 10     # the self-soup's largest logit difference may be at most this many noise floors (htr-e8)
 
 
-@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
     """training: Every model provides one interface
@@ -294,10 +312,10 @@ def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
     text twice, and the saved adapter reloads to its hash and reads the same text in the same batches. Nothing is
     asserted across different batch sizes (the kernels may sum in another order)."""
     from ghtr import models
-    from ghtr.loader import sample_pictures
+    from ghtr.real import sample_lines
 
-    model = models.get(models.REAL, None, 1, base=_real())
-    pictures = sample_pictures(2)
+    model = _moved(_model())
+    pictures = sample_lines(2)[0]
     first = model.read(pictures, batch_size=2)
     assert model.read(pictures, batch_size=2) == first
     digest = model.save(tmp_path / "m")
@@ -305,7 +323,6 @@ def test_real_reads_twice_alike_and_reloads_to_its_hash(tmp_path):
     assert again.hash() == digest and again.read(pictures, batch_size=2) == first
 
 
-@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_self_soup_change_equals_the_members_in_stored_dtype(tmp_path):
     """soups: An average of models is the exact mean of their changes
@@ -313,19 +330,19 @@ def test_real_self_soup_change_equals_the_members_in_stored_dtype(tmp_path):
     Exactly true on the tensors: the soup of a model with itself, in the adapter's stored dtype, has the member's change
     within 4 units of that dtype's precision times the change's largest value (halving and concatenating are exact in
     binary floating point; the tolerance covers the product's rounding)."""
-    from ghtr import adapter, models
+    from ghtr import adapter
 
-    model = models.get(models.REAL, None, 1, base=_real())
+    model = _moved(_model())
     model.save(tmp_path / "m")
     member = adapter.load(tmp_path / "m")
     soup = adapter.soup([member, member])
     dtype = next(iter(member["tensors"].values())).dtype
     for module in member["targets"]:
         want, got = adapter.change(member, module), adapter.change(soup, module)
+        assert want.abs().max() > 0 or "visual" in module, module
         assert (got - want).abs().max() <= 4 * torch.finfo(dtype).eps * want.abs().max(), module
 
 
-@REAL_BUILDING
 @pytest.mark.real_model
 def test_real_self_soup_logits_within_the_measured_noise_floor(tmp_path, record_property):
     """soups: An average of models is the exact mean of their changes
@@ -333,23 +350,25 @@ def test_real_self_soup_logits_within_the_measured_noise_floor(tmp_path, record_
     Measured first, then asserted. The noise floor: the same adapter's logits on the sample lines (the target texts
     teacher-forced) read in batches of 1 and in one batch of 2; the largest absolute difference. Then the self-soup's
     logits in a batch of 2 against the model's in a batch of 2: the largest difference must be within NOISE_MULTIPLE
-    floors (a floor of 0 counts as the dtype's precision). Whether the greedy texts are identical is recorded as a fact,
-    not asserted."""
-    from ghtr import adapter, models
-    from ghtr.loader import sample_lines
+    floors. A measured floor of 0 counts as one step of the model's working dtype at the size of the largest logit (the
+    logits are compared in float32, but the model computes in its card dtype, bfloat16). Whether the greedy texts are
+    identical is recorded as a fact, not asserted."""
+    from ghtr import models, real
+    from ghtr.real import sample_lines
 
-    model = models.get(models.REAL, None, 1, base=_real())
+    model = _moved(_model())
     pictures, texts = sample_lines(2)
     one = model.logits(pictures, texts, batch_size=1)
     two = model.logits(pictures, texts, batch_size=2)
     floor = max(float((a - b).abs().max()) for a, b in zip(one, two))
     model.save(tmp_path / "m")
-    member = adapter.load(tmp_path / "m")
-    adapter.save(tmp_path / "soup", adapter.soup([member, member]))
+    real.save_soup(tmp_path / "soup", [tmp_path / "m", tmp_path / "m"])
     soup = models.load(tmp_path / "soup")
     diff = max(float((a - b).abs().max()) for a, b in zip(soup.logits(pictures, texts, batch_size=2), two))
     same_text = soup.read(pictures, batch_size=2) == model.read(pictures, batch_size=2)
     for name, value in (("noise_floor", floor), ("self_soup_difference", diff), ("same_text", same_text)):
         record_property(name, value)
     print(f"noise floor {floor:.3e}; self-soup difference {diff:.3e}; texts identical: {same_text}")
-    assert diff <= NOISE_MULTIPLE * max(floor, float(torch.finfo(two[0].dtype).eps))
+    step = torch.finfo(getattr(torch, model.settings["dtype"])).eps * max(float(x.abs().max()) for x in two)
+    record_property("dtype_step", step)
+    assert diff <= NOISE_MULTIPLE * max(floor, step)

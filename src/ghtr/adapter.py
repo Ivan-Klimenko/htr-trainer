@@ -195,7 +195,7 @@ def soup(members):
 # --- settings are values with sources --------------------------------------------------------------------------------
 
 COMMON = ("min_pixels", "max_pixels", "prompt", "chat_template_sha256", "max_new_tokens", "decoding")
-BY_VIEW = {"T/1": ("letter_height",), "V2/1": ("stored_size",)}
+BY_VIEW = {"T/1": ("line_height",), "V2/1": ("stored_size",)}
 
 
 def settings(values, view):
