@@ -26,40 +26,42 @@ def _row(text, read, line="docA/p1/l01", doc="docA", set_name="headline"):
 # --- The Georgian view, one planted row per rule (and where it must not apply) --------------------------------------
 
 TABLE = [
-    # reference, reading, Georgian (errors, chars), Latin (errors, chars), why
-    ("გამარჯობა, მეგობარო!", "გამარჯობა მეგობარო", (0, 18), (0, 0), "punctuation is not scored"),
-    ("1892 წელი", "1893 წელი", (1, 8), (0, 0), "digits count; the space beside 1892 is not counted (c)"),
-    ("N 5 სახლი", "№5 სახლი", (0, 7), (0, 0), "N before a number is №, no Latin error"),
-    ("No 7 წერილი", "№ 7 წერილი", (0, 8), (0, 0), "No before a number is №"),
-    ("№ 5 სახლი", "N 5 სახლი", (0, 7), (0, 0), "a Latin N read for № costs nothing"),
-    ("ჶერი", "ფერი", (0, 4), (0, 0), "ჶ is ფ"),
-    ("ჷ", "ე", (1, 1), (0, 0), "ჷ stays itself"),
-    ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", (0, 9), (0, 0), "Mtavruli folds (Q17)"),
-    ("ჴელი", "ხელი", (0, 4), (0, 0), "an old letter folds (Q17)"),
-    ("  ორი   სამი ", "ორი სამი", (0, 8), (0, 0), "a: trimmed and collapsed"),
-    ("ორისამი", "ორი სამი", (1, 7), (0, 0), "a does not apply: an extra break inside a word"),
-    ("ორი სამი", "ორისამი", (1, 8), (0, 0), "b: a missing word break is one error"),
-    ("1892 წ", "1892წ", (0, 5), (0, 0), "b does not apply beside a digit (c does)"),
-    ("20 ივლისი", "20ივლისი", (0, 8), (0, 0), "c: a space beside a digit costs nothing"),
-    ("ა ბ", "აბ", (1, 3), (0, 0), "c does not apply between letters"),
-    ("სახლი ⁇ კარი", "სახლი კარი", (0, 9), (0, 0), "d: spaces beside ⁇ cost nothing"),
-    ("სახლი ⁇ კარი", "სახლი xyz კარი", (0, 9), (0, 0), "⁇ matches any reading there, foreign letters too"),
-    ("სახლი კარი ⁇", "სახლიკარი", (1, 10), (0, 0), "d does not apply to a space not beside ⁇"),
-    ("ქუჩა Golovin street", "ქუჩა Golovinstreet", (0, 5), (1, 14), "e: a space inside a foreign phrase is foreign"),
-    ("ქუჩა Golovin", "ქუჩაGolovin", (1, 5), (0, 7), "e does not apply between Georgian and Latin"),
-    ("ქუჩა Golovin", "ქუჩა Golovan", (0, 5), (1, 7), "a foreign word is scored in its own bucket"),
-    ("ა⁇ბ", "აXYZბ", (0, 2), (0, 0), "⁇ in the reference costs nothing"),
-    ("აბგ", "", (3, 3), (0, 0), "an empty reading costs every character"),
+    # reference, reading, Georgian (errors, chars), Latin (errors, chars), Cyrillic (errors, chars), why
+    ("გამარჯობა, მეგობარო!", "გამარჯობა მეგობარო", (0, 18), (0, 0), (0, 0), "punctuation is not scored"),
+    ("1892 წელი", "1893 წელი", (1, 8), (0, 0), (0, 0), "digits count; the space beside 1892 is not counted (c)"),
+    ("N 5 სახლი", "№5 სახლი", (0, 7), (0, 0), (0, 0), "N before a number is №, no Latin error"),
+    ("No 7 წერილი", "№ 7 წერილი", (0, 8), (0, 0), (0, 0), "No before a number is №"),
+    ("№ 5 სახლი", "N 5 სახლი", (0, 7), (0, 0), (0, 0), "a Latin N read for № costs nothing"),
+    ("ჶერი", "ფერი", (0, 4), (0, 0), (0, 0), "ჶ is ფ"),
+    ("ჷ", "ე", (1, 1), (0, 0), (0, 0), "ჷ stays itself"),
+    ("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", (0, 9), (0, 0), (0, 0), "Mtavruli folds (Q17)"),
+    ("ჴელი", "ხელი", (0, 4), (0, 0), (0, 0), "an old letter folds (Q17)"),
+    ("  ორი   სამი ", "ორი სამი", (0, 8), (0, 0), (0, 0), "a: trimmed and collapsed"),
+    ("ორისამი", "ორი სამი", (1, 7), (0, 0), (0, 0), "a does not apply: an extra break inside a word"),
+    ("ორი სამი", "ორისამი", (1, 8), (0, 0), (0, 0), "b: a missing word break is one error"),
+    ("1892 წ", "1892წ", (0, 5), (0, 0), (0, 0), "b does not apply beside a digit (c does)"),
+    ("20 ივლისი", "20ივლისი", (0, 8), (0, 0), (0, 0), "c: a space beside a digit costs nothing"),
+    ("ა ბ", "აბ", (1, 3), (0, 0), (0, 0), "c does not apply between letters"),
+    ("სახლი ⁇ კარი", "სახლი კარი", (0, 9), (0, 0), (0, 0), "d: spaces beside ⁇ cost nothing"),
+    ("სახლი ⁇ კარი", "სახლი xyz კარი", (0, 9), (0, 0), (0, 0), "⁇ matches any reading there, foreign letters too"),
+    ("სახლი კარი ⁇", "სახლიკარი", (1, 10), (0, 0), (0, 0), "d does not apply to a space not beside ⁇"),
+    ("ქუჩა Golovin street", "ქუჩა Golovinstreet", (0, 5), (1, 14), (0, 0), "e: a space inside a foreign phrase is foreign"),
+    ("ქუჩა Golovin", "ქუჩაGolovin", (1, 5), (0, 7), (0, 0), "e does not apply between Georgian and Latin"),
+    ("ქუჩა Golovin", "ქუჩა Golovan", (0, 5), (1, 7), (0, 0), "a foreign word is scored in its own bucket"),
+    ("ა⁇ბ", "აXYZბ", (0, 2), (0, 0), (0, 0), "⁇ in the reference costs nothing"),
+    ("აბგ", "", (3, 3), (0, 0), (0, 0), "an empty reading costs every character"),
+    ("ქუჩა Головинская", "ქუჩა Головинский", (0, 5), (0, 0), (2, 11), "a Cyrillic word is scored in its own bucket"),
+    ("Привет мир", "Приветмир", (0, 0), (0, 0), (1, 10), "a space inside a Cyrillic phrase is Cyrillic"),
 ]
 
 
-@pytest.mark.parametrize("reference, reading, georgian, latin, why", TABLE, ids=[r[4] for r in TABLE])
-def test_scoring_table(reference, reading, georgian, latin, why):
+@pytest.mark.parametrize("reference, reading, georgian, latin, cyrillic, why", TABLE, ids=[r[5] for r in TABLE])
+def test_scoring_table(reference, reading, georgian, latin, cyrillic, why):
     """scoring: One scorer, the Georgian view"""
     from ghtr import scoring
 
     got = scoring.line_errors(reference, reading)
-    assert (got["Georgian"], got["Latin"]) == (georgian, latin), why
+    assert (got["Georgian"], got["Latin"], got["Cyrillic"]) == (georgian, latin, cyrillic), why
 
 
 def test_fold_rule():
@@ -69,6 +71,7 @@ def test_fold_rule():
     assert scoring.view("ᲒᲐᲛᲐᲠᲯᲝᲑᲐ ჳ ჲ ჱ ჵ ჴ") == "გამარჯობა ვ ი ე ო ხ"
 
 
+@pytest.mark.xfail(strict=True, reason="not built yet (the shipped table gains the Cyrillic rows)")
 def test_known_numbers_are_the_table(sample_setup):
     """scoring: Every read-out says what it rests on"""
     from ghtr import scoring
@@ -313,3 +316,54 @@ def test_readout_shows_fold_and_absorption(two_reads):
     text = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]]}, "s1")["text"]
     assert "fold on test_v1: Mtavruli 0, ჳ→ვ 0, ჲ→ი 0, ჱ→ე 0, ჵ→ო 0, ჴ→ხ 0 reference characters" in text
     assert "A: ⁇ absorbed 0 read characters, longest 0" in text
+
+
+
+# --- Review notes of link 10 (htr-e8) -------------------------------------------------------------------------------
+
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
+
+
+@NOT_BUILT
+def test_known_table_has_cyrillic_counts():
+    """scoring: One scorer, the Georgian view"""
+    from ghtr import scoring
+
+    table = scoring.known_table()
+    assert all("cyrillic" in row for row in table)
+    assert sum(1 for row in table if row["cyrillic"][0] or row["cyrillic"][1]) >= 2
+
+
+@NOT_BUILT
+def test_interval_refuses_runs_of_different_lines():
+    """scoring: Judge by the wider interval only"""
+    from ghtr import scoring
+
+    a, b = _paired({"docX": [1] * 5, "docY": [1] * 5})
+    with pytest.raises(scoring.ScoreError, match=r"interval: line docY/p1/l004 is not in every run"):
+        scoring.interval([a], [b[:-1]], draws=100, seed=0)
+
+
+@NOT_BUILT
+def test_interval_redraws_draws_without_characters():
+    """scoring: Judge by the wider interval only"""
+    from ghtr import scoring
+
+    a, b = _paired({"docX": [1] * 5})
+    empty = [_row("⁇", "x", f"doc{k}/p1/l001", f"doc{k}") for k in "EFG"]   # three documents with nothing to score
+    result = scoring.interval([a + empty], [b + empty], draws=500, seed=0)
+    assert result["redrawn"] > 0                                       # a draw of only empty documents is drawn again
+    assert f"{result['redrawn']} draws redrawn (no scored characters)" in result["printed"]
+    assert result["low"] <= result["high"]
+
+
+@NOT_BUILT
+def test_alignment_charge_and_count_alone():
+    """scoring: One scorer, the Georgian view"""
+    from ghtr import scoring
+
+    ref, hyp = scoring.view("ორი სამი"), scoring.view("ორისამი")
+    steps, cost = scoring.align(ref, hyp)
+    assert cost == 1
+    assert scoring.charge(ref, hyp, steps)["errors"] == {"Georgian": 1, "Latin": 0, "Cyrillic": 0}
+    assert scoring.count_chars(ref) == {"Georgian": 8, "Latin": 0, "Cyrillic": 0}
