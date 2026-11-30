@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_import_split.py": "the teacher's veto page placed"}    # tests-first files of the step in progress
+BUILDING = {"test_import_split.py": "the teacher's veto page placed", "test_page_manifest.py": "pages added to a manifest"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 

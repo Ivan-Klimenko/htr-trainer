@@ -126,3 +126,32 @@ def test_a_layout_refuses_an_old_cutter_source(tmp_path):
     source.write_text(json.dumps({**PAGE_V1, "format": "old_boxes"}), encoding="utf-8")
     with pytest.raises(layouts.LayoutError, match=r"x__p01\.json: not a cutter page output \(format old_boxes\)"):
         layouts.from_page_output(source, cutter="obb chain s1")
+
+
+add_pages = pytest.mark.xfail(strict=True, reason="tests-first: pages added to a manifest (0.2.4)")
+
+
+@add_pages
+def test_pages_are_added_never_changed(sample_setup, tmp_path):
+    """catalogue: One record per physical line
+
+    A later registration adds pages to the manifest: a name already listed is refused (a listed page is never changed),
+    and a new page holding the picture of a listed one must say so (copy_of)."""
+    from ghtr import pages_layout
+    from ghtr.config import load
+    from ghtr.split import Split
+    from ghtr.stops import BuildStopped
+
+    cfg = load(sample_setup["config"])
+    entries = _entries(tmp_path)
+    pages_layout.register_pages(cfg, entries[:1])
+    added = pages_layout.register_pages(cfg, entries[1:], add=True)
+    assert [r["name"] for r in added] == ["docB/p1.jpg"]
+    assert sorted(n for p in pages_layout.read_pages(cfg, Split({})).values() for n in p["names"]) == \
+        ["docA/p1.jpg", "docB/p1.jpg"]
+    with pytest.raises(BuildStopped, match=r"docA/p1\.jpg is already in the pages manifest"):
+        pages_layout.register_pages(cfg, entries[:1], add=True)
+    twin = tmp_path / "twin.jpg"
+    twin.write_bytes(open(entries[0]["path"], "rb").read())
+    with pytest.raises(BuildStopped, match=r"docA/p1\.jpg and docC/p1\.jpg hold the same picture"):
+        pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.jpg", "path": str(twin)}], add=True)
