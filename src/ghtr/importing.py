@@ -129,7 +129,9 @@ def translate(row, table, rules, line_map=None, roles=None):
     rule = rules.get(entry["card"])
     if rule is None:
         return None, f"card {entry['card']} has no route", None
-    parts = [found.group(p) for p in rule["parts"]]
+    parts = [found.groupdict().get(p) or entry.get(p) for p in rule["parts"]]      # a fixed part from the table
+    if not all(parts):
+        return None, f"family {family}: its key gives no {rule['parts'][parts.index(None)]}", None
     return collection, "/".join([entry["card"], *parts]), fields_of(row, collection)
 
 
@@ -151,7 +153,9 @@ def fields_of(row, collection):
     if collection in ("answers", "messages", "notes") and ("text" in payload or "label" in payload):
         fields["text"] = payload["text"] if "text" in payload else payload["label"]   # a label-store row's label
     if collection == "flags":
-        fields["flag"] = payload.get("kind")
+        fields["flag"] = "exclude" if row["kind"] == "exclusion" else payload.get("kind")
+        if row["kind"] == "exclusion":
+            fields["reason"] = payload.get("reason")
     if collection == "cuts" and payload.get("corners"):
         fields["corners"] = payload["corners"]
     old = {k: payload[k] for k in OLD_CUT_FIELDS if k in payload}

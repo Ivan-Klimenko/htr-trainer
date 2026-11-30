@@ -304,3 +304,21 @@ def test_stems_outside_the_line_map_wait_for_c2(setup):
     assert acc["waiting"] == {"not in the old catalogue's line map: waits for the page map (c2)": 1}
     assert acc["waiting_detail"] == {"stems": 1, "with_owner_text": 1, "test_lines": 1}
     assert acc["unexplained"] == 0
+
+
+def test_exclusions_become_exclude_flags_and_a_family_may_fix_a_part(setup):
+    """routing: Old desk keys are translated by a table that is data"""
+    from ghtr import importing
+
+    table = TABLE.replace('[kinds]\n', '[kinds]\nexclusion = "flags"\nresponse = "taps"\n') + \
+        "\n[families.convention]\ncard = \"oldcard\"\ncollection = \"taps\"\nstem = '^(?P<family>convention)$'\n" \
+        'item = "answer"\n'
+    rows = _rows(extra=[("exclusion", "exclusion:rd1__d1__d1__p01__l02", "2026-01-06T09:00:00Z",
+                         {"reason": "made-up: printed", "source": "x"}),
+                        ("response", "convention", "2026-01-06T09:01:00Z", {"text": "made-up answer"})])
+    _register(setup, rows, table)
+    importing.dry_run(_cfg(setup), "fixed", NOW)
+    export = json.loads((setup["output_root"] / "import" / "fixed" / "export.json").read_text(encoding="utf-8"))
+    flags = {e["key"]: e["fields"] for e in export["collections"]["flags"]}
+    assert flags["read/d1/p01/l02"]["flag"] == "exclude" and flags["read/d1/p01/l02"]["reason"] == "made-up: printed"
+    assert [e["key"] for e in export["collections"]["taps"]] == ["oldcard/convention/answer"]
