@@ -130,3 +130,36 @@ def test_the_sample_is_the_same_picture_on_every_machine():
         record = json.loads(record_of(p).read_text(encoding="utf-8"))
         assert same_picture(record, p.read_bytes()) == ("bytes" if record["encoder"]["png_zlib"] ==
                                                         features.version("zlib") else "pixels"), p.name
+
+
+derive_c2 = pytest.mark.xfail(strict=True, reason="tests-first: ghtr layouts derive (0.2.2)")
+
+
+@derive_c2
+def test_layouts_derive_command(sample_setup, tmp_path, capsys):
+    """cuts-and-views: The cutter is applied, not trained here
+
+    One listing row per page: its name, the roots the rows name, the outputs each root holds and the cutter version of
+    each root. A page with one named root gets its layout file; a conflict writes no layout and is listed; outputs not
+    used are listed; nothing is written over an existing layout."""
+    from ghtr.cli import main
+
+    outputs = _outputs(tmp_path)
+    cutters = {"rp": "obb chain s1", "rr2": "obb chain s1, random re-cut 2"}
+    rows = [{"name": "docZ/p1.jpg", "named": ["rp"], "outputs": {k: str(v) for k, v in outputs.items()}, "cutters": cutters},
+            {"name": "docZ/p2.jpg", "named": ["rp", "rr2"], "outputs": {k: str(v) for k, v in outputs.items()},
+             "cutters": cutters}]
+    listing = tmp_path / "layouts.jsonl"
+    listing.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert main(["layouts", "derive", str(listing), "--report", str(tmp_path / "report"),
+                 "--config", str(sample_setup["config"])]) == 0
+    out = capsys.readouterr().out
+    assert "layouts derive: 1 written, 1 conflict, 1 other cut not used" in out
+    written = json.loads((sample_setup["data_root"] / "layout" / "docZ" / "p1.json").read_text(encoding="utf-8"))
+    assert written["cutter"] == "obb chain s1" and set(written["lines"]) == {"l1", "l2"}
+    assert not (sample_setup["data_root"] / "layout" / "docZ" / "p2.json").exists()
+    conflicts = [json.loads(x) for x in (tmp_path / "report" / "conflicts.jsonl").read_text().splitlines()]
+    assert conflicts == [{"page": "docZ/p2.jpg", "conflict": "docZ/p2.jpg: the rows name two cut roots for one page (rp, rr2)"}]
+    assert main(["layouts", "derive", str(listing), "--report", str(tmp_path / "report2"),
+                 "--config", str(sample_setup["config"])]) == 1
+    assert "docZ/p1.json exists; a layout is written once" in capsys.readouterr().out
