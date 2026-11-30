@@ -1,0 +1,345 @@
+# The research session's lessons (2026-11-30), written for a public file: each row is a fault that must not
+# return, mapped to the planted-fault test that fails if it does, or an owner decision (with its test), or a
+# process rule for how the sessions work (with a one-line reason). tests/test_lessons.py checks the map.
+
+[[lessons]]
+id = "A1"
+kind = "test"
+title = "a test line's position on the page is taken from its registered cut, never inherited unseen"
+test = "test_recut_page_keeps_line_ids"
+
+[[lessons]]
+id = "A2"
+kind = "test"
+title = "one copy of the truth: a test text is read from the catalogue, never from a second file"
+test = "test_test_text_and_picture_from_catalogue"
+
+[[lessons]]
+id = "A3"
+kind = "test"
+title = "better only by the interval that resamples documents"
+test = "test_interval_resamples_documents_and_seeds"
+
+[[lessons]]
+id = "A4"
+kind = "test"
+title = "printed and foreign lines cannot enter the headline; kind and script tags decide"
+test = "test_document_tag_decides_the_set"
+
+[[lessons]]
+id = "A5"
+kind = "test"
+title = "a new best or a tie is stated at once and recorded; side bars cannot veto the title"
+test = "test_best_model_record"
+
+[[lessons]]
+id = "A6"
+kind = "process"
+title = "bars and predictions are written before a run; a wrong bar goes to the owner"
+reason = "how the sessions plan runs; the cards hold bars and predictions"
+
+[[lessons]]
+id = "B1"
+kind = "test"
+title = "old-cutter pictures refused for new training sets and tests, hand-checked documents excepted"
+test = "test_old_cut_refused"
+
+[[lessons]]
+id = "B2"
+kind = "test"
+title = "owner text is never overwritten by a machine label; doubt marks are masked; every answer is counted"
+test = "test_label_order"
+
+[[lessons]]
+id = "B3"
+kind = "test"
+title = "the ledger is the only source of owner input; a stale copy fails the build"
+test = "test_known_bad_command_on_a_tampered_ledger_stops"
+
+[[lessons]]
+id = "B4"
+kind = "test"
+title = "the owner's cut fix reaches every user of the line"
+test = "test_cut_fix_used_everywhere"
+
+[[lessons]]
+id = "B5"
+kind = "test"
+title = "one page under two names is one page; near-copy screen"
+test = "test_page_under_two_names_is_one"
+
+[[lessons]]
+id = "B6"
+kind = "test"
+title = "a build is refused when the ledger is behind the desk"
+test = "test_stale_desk_refused"
+
+[[lessons]]
+id = "B7"
+kind = "test"
+title = "a label's source is recorded and compared before two labels are compared"
+test = "test_reference_difference_compares_label_sources"
+
+[[lessons]]
+id = "B8"
+kind = "test"
+title = "out-of-scope and typed lines leave the Georgian set by tag, with a recorded reason"
+test = "test_tagged_documents_leave_georgian_sets"
+
+[[lessons]]
+id = "C1"
+kind = "test"
+title = "one mechanic per card kind; card kinds and their writes are data"
+test = "test_templates"
+
+[[lessons]]
+id = "C2"
+kind = "test"
+title = "one hint format; a hint names its model and the cut it was made on"
+test = "test_hints_shown_openly_on_the_current_picture"
+
+[[lessons]]
+id = "C3"
+kind = "test"
+title = "a check is proven by a planted fault it must catch"
+test = "test_every_pattern_hits_its_example"
+
+[[lessons]]
+id = "C4"
+kind = "test"
+title = "a card holding a test line cannot be removed"
+test = "test_known_bad_shrink_without_a_recorded_reason"
+
+[[lessons]]
+id = "C5"
+kind = "test"
+title = "one answer card per line"
+test = "test_one_card_per_line"
+
+[[lessons]]
+id = "C6"
+kind = "test"
+title = "a hint made on an earlier cut shows being refreshed and a refresh is queued"
+test = "test_hint_of_an_earlier_cut_is_refreshed"
+
+[[lessons]]
+id = "D1"
+kind = "process"
+title = "a relayed statement is checked at its source before it reaches the owner"
+reason = "how the sessions report"
+
+[[lessons]]
+id = "D2"
+kind = "process"
+title = "short reports when nothing changed"
+reason = "how the sessions report"
+
+[[lessons]]
+id = "D3"
+kind = "test"
+title = "times are read from the clock and stored as full UTC moments"
+test = "test_offset_times_are_ordered_in_utc"
+
+[[lessons]]
+id = "D4"
+kind = "process"
+title = "standing rules are read before advising"
+reason = "how the sessions work"
+
+[[lessons]]
+id = "D5"
+kind = "process"
+title = "forecasts are logged with their outcomes"
+reason = "how the sessions work"
+
+[[lessons]]
+id = "R1"
+kind = "test"
+title = "the desk shows what the page really renders: every card's visible text is checked in a browser"
+test = "test_render_shows_what_the_owner_relies_on"
+
+[[lessons]]
+id = "R2"
+kind = "test"
+title = "a cut changed after the text was typed marks the text for a check"
+test = "test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text"
+
+[[lessons]]
+id = "R3"
+kind = "test"
+title = "test, validation and teacher lines are recorded as fully as training lines"
+test = "test_known_bad_validation_picture_replaced"
+
+[[lessons]]
+id = "R4"
+kind = "owner decision"
+title = "language suggestions are not labels: prefills come only from the owner's earlier text or the machine reader, each with its source"
+test = "test_prefills_have_sources"
+
+[[lessons]]
+id = "R5"
+kind = "test"
+title = "a card leaves the desk only on the owner's word for that card"
+test = "test_removal_only_on_the_owners_word_for_that_card"
+
+[[lessons]]
+id = "R6"
+kind = "test"
+title = "a count shown to the owner is read from the rebuilt state, and names its population"
+test = "test_known_bad_held_out_counts_that_differ"
+
+[[lessons]]
+id = "R7"
+kind = "test"
+title = "a cut stored turned is flagged and asks for a fix before any text"
+test = "test_turned_cut_flagged"
+
+[[lessons]]
+id = "R8"
+kind = "test"
+title = "the live desk is never used for testing: every button is exercised on a local copy with a recording store"
+test = "test_render_every_card"
+
+[[lessons]]
+id = "R9"
+kind = "test"
+title = "the desk is built from the catalogue by one command, never by hand"
+test = "test_desk_build_from_catalogue"
+
+[[lessons]]
+id = "R10"
+kind = "test"
+title = "one line cannot be answerable on two cards"
+test = "test_one_card_per_line"
+
+[[lessons]]
+id = "R11"
+kind = "test"
+title = "a text belongs to the cut it was typed on"
+test = "test_text_keyed_by_cut"
+
+[[lessons]]
+id = "R12"
+kind = "test"
+title = "a conflict is a barrier that stops the build, not a report"
+test = "test_known_bad_unknown_flag_value_is_a_conflict"
+
+[[lessons]]
+id = "R13"
+kind = "process"
+title = "time estimates are corrected and logged"
+reason = "how the sessions work"
+
+[[lessons]]
+id = "R14"
+kind = "test"
+title = "a hand-checked document is recorded as such with its source, and is not old cutter"
+test = "test_hand_checked_archive_test_lines_stay"
+
+[[lessons]]
+id = "R15"
+kind = "test"
+title = "a model is read only on the picture kind it trained on"
+test = "test_known_bad_version_of_another_picture_kind"
+
+[[lessons]]
+id = "R16"
+kind = "test"
+title = "every owner cut fix is reconciled against what uses it; a fix with no picture stops the build"
+test = "test_missing_fix_picture_fails"
+
+[[lessons]]
+id = "R17"
+kind = "test"
+title = "the backup is one command and reports what it holds and when"
+test = "test_backup_plan_never_deletes"
+
+[[lessons]]
+id = "R18"
+kind = "test"
+title = "a rule in force has its source: the owner's words or a decision record"
+test = "test_threshold_needs_a_source"
+
+[[lessons]]
+id = "R19"
+kind = "test"
+title = "a guard names what to do; a frozen file changed fails the job with the file named"
+test = "test_frozen_file_changed_while_pending"
+
+[[lessons]]
+id = "R20"
+kind = "test"
+title = "each model is scored in its own view, and the view is recorded in the read"
+test = "test_different_views_are_said"
+
+[[lessons]]
+id = "R21"
+kind = "test"
+title = "a Roman numeral and a number sign are Georgian-document content, not Latin"
+test = "test_language_edges"
+
+[[lessons]]
+id = "R22"
+kind = "test"
+title = "every save is logged before it becomes current; nothing a re-save replaces is lost"
+test = "test_every_save_is_logged_before_it_is_current"
+
+[[lessons]]
+id = "R23"
+kind = "test"
+title = "a line never leaves a test silently: held-out lines carry reasons, and a shrink is refused"
+test = "test_known_bad_headline_shrinks_without_reason"
+
+[[lessons]]
+id = "R24"
+kind = "test"
+title = "the loader reads exactly the planned rows and repeats; the receipt compares them before any model"
+test = "test_trainer_reads_the_plan"
+
+[[lessons]]
+id = "R25"
+kind = "test"
+title = "the start receipt covers everything the trainer loads, not only the set's contents"
+test = "test_receipt_names_its_files_and_augmentation"
+
+[[lessons]]
+id = "R26"
+kind = "test"
+title = "masking of doubtful parts is a card value checked at job start; a label method lists its side changes"
+test = "test_known_bad_masks_differ_from_the_card"
+
+[[lessons]]
+id = "R27"
+kind = "test"
+title = "the sample sheet shows data as the model receives it; no squeezed reading; out-of-scope documents cannot carry Georgian labels"
+test = "test_sheet_from_model_input"
+
+[[lessons]]
+id = "R28"
+kind = "test"
+title = "proofs of a run are deterministic, not noise-level thresholds"
+test = "test_same_seed_same_numbers_on_cpu"
+
+[[lessons]]
+id = "R29"
+kind = "test"
+title = "nothing is taken from or linked to the old project"
+test = "test_no_file_is_a_near_copy_of_old_code"
+
+[[lessons]]
+id = "R30"
+kind = "test"
+title = "the rehearsal runs the queued job from its first step to its last; a step that exits 0 without its output fails"
+test = "test_rehearsal_runs_job_end_to_end"
+
+[[lessons]]
+id = "R31"
+kind = "test"
+title = "every search pattern is shown to find its planted example; a result is stated as what was searched"
+test = "test_every_pattern_hits_its_example"
+
+[[lessons]]
+id = "R31a"
+kind = "test"
+title = "a planted example is made up, never a real value"
+test = "test_planted_numbers_are_made_up"

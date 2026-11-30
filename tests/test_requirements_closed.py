@@ -55,6 +55,9 @@ def test_every_requirement_has_a_test():
     found = named_tests()
     without = sorted(f"{spec}: {title}" for spec, title in requirements() - set(LATER) if (spec, title) not in found)
     assert without == []
+    marked = sorted(path.name for path in (ROOT / "tests").glob("test_*.py") if path.name != Path(__file__).name
+                    and "xfail(" in path.read_text(encoding="utf-8"))
+    assert marked == []                                                     # a test marked to fail does not pass
 
 
 def test_later_list_only_shrinks():
