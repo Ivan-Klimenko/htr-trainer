@@ -90,8 +90,10 @@ def test_hooks_run_the_guard():
     for hook in ("pre-commit", "pre-push"):
         text = (ROOT / ".githooks" / hook).read_text(encoding="utf-8")
         assert "guards/public_repo.py" in text, hook
-    assert subprocess.run(["git", "config", "core.hooksPath"], cwd=ROOT, capture_output=True,
-                          text=True).stdout.strip() == ".githooks"
+    hooks = subprocess.run(["git", "config", "core.hooksPath"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    assert hooks == ".githooks", ("the hooks are not enabled in this copy: run `uv run ghtr setup` (or "
+                                  "`git config core.hooksPath .githooks`)")   # a repository checkout only; an
+                                                                              # installed wheel has no hooks
 
 
 def test_every_pattern_hits_its_example():
