@@ -257,3 +257,19 @@ def test_an_empty_document_name_is_never_written():
 
     with pytest.raises(importing_split.SplitImportError, match="an empty document name"):
         importing_split.split_text({"": {"role": "test", "source": "decision:IMP-test_version"}})
+
+
+veto_page = pytest.mark.xfail(strict=True, reason="tests-first: the teacher's veto page placed (found 2026-12-01)")
+
+
+@veto_page
+def test_a_document_named_only_by_the_teachers_rows_is_teacher_test(setup):
+    """catalogue: The split is a records file changed only by decisions
+
+    The teacher's draw and veto rows belong to the teacher's pages; a document that only those rows name (the
+    word-list page of the veto set) is a teacher test document, never training by default."""
+    _with_test_rows(setup, [{"doc": None, "set": "held", "part": "veto", "line": "teacher__w3__p01__l1", "text": ""},
+                            {"doc": None, "set": "held", "part": "veto", "line": "teacher__w3__p01__l2", "text": ""}])
+    _, folder = _run(setup)
+    rows = tomllib.loads((folder / "split.toml").read_text(encoding="utf-8"))["documents"]
+    assert rows["w3"] == {"role": "teacher test", "source": "decision:IMP-test_version"}
