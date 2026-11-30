@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import L02_FIX, L05_FIX, add_saves, cut_id, layout_box, stamp_for, sync_exports
+NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -442,3 +443,21 @@ def test_saved_answer_survives_a_rebuild(made):
     assert card["answer"]["text"] == "ერთი, ორი" and card["saved"] == "✓" and card["prefill"] is None
     assert all(row["out"] == 0 for row in second.record["sections"].values())
     assert "answers" not in json.dumps(second.record.get("writes", {}))  # the build writes no answer
+
+
+
+@NOT_BUILT
+def test_render_shows_what_the_owner_relies_on(made):
+    """desk: The page is rewritten last, with render tests"""
+    from ghtr import desk
+
+    built = _build(made)
+    folder = made["tmp"] / "page"
+    desk.write(folder, built)
+    result = desk.render(folder)
+    assert result["problems"] == []
+    saved = _card_of(built, "docA/p1/l01", "read")
+    assert "✓ გამარჯობა, ჩემო მეგობარო" in result["shown"][saved["id"]]
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    (folder / "desk.js").write_text(script.replace('"✓ "', '""'), encoding="utf-8")       # a page that drops the tick
+    assert f"{saved['id']}: does not show ✓ and the saved text" in desk.render(folder)["problems"]

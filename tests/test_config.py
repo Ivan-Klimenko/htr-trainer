@@ -60,11 +60,11 @@ def test_missing_config_stops(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(io, "open", spy)
     monkeypatch.delenv("GHTR_CONFIG", raising=False)
 
-    assert main(["rehearse"]) == 2
+    assert main(["ledger", "check"]) == 2              # a command on real data: no default configuration
     assert "no configuration file given (--config or GHTR_CONFIG)" in capsys.readouterr().err
 
     missing = tmp_path / "nowhere.toml"
-    assert main(["rehearse", "--config", str(missing)]) == 2
+    assert main(["ledger", "check", "--config", str(missing)]) == 2
     assert f"configuration file not found: {missing}" in capsys.readouterr().err
     assert [f for f in opened if str(tmp_path) in f] == []
 
