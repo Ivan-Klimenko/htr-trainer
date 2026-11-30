@@ -10,6 +10,9 @@ limit is failed, its process group stopped.
 """
 import hashlib
 import json
+import os
+import signal
+import subprocess
 import sys
 import time
 
@@ -106,12 +109,67 @@ def test_a_job_past_its_time_limit_is_failed(sample_setup):
     from ghtr.config import load
 
     cfg = load(sample_setup["config"])
+    child_pid = sample_setup["output_root"] / "child.pid"
+    code = ("import subprocess, sys, time; "
+            "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            f"open({str(child_pid)!r}, 'w').write(str(c.pid)); time.sleep(60)")
     job = {"name": "slow", "kind": "other", "version": release.stamp(), "freeze": [], "wait_for": [],
-           "time_limit_minutes": 0.02,
-           "steps": [{"name": "sleep", "command": [sys.executable, "-c", "import time; time.sleep(60)"], "writes": []}]}
+           "time_limit_minutes": 0.05, "steps": [{"name": "sleep", "command": [sys.executable, "-c", code], "writes": []}]}
     queue.add(cfg, job)
     began = time.monotonic()
     assert queue.work_once(cfg, "cpu") == "slow"
     assert time.monotonic() - began < 30
     record = json.loads((sample_setup["output_root"] / "queue" / "failed" / "slow.json").read_text(encoding="utf-8"))
-    assert record["reason"] == "time limit 0.02 min"
+    assert record["reason"] == "time limit 0.05 min"
+    pid = int(child_pid.read_text())
+    time.sleep(0.2)
+    alive = subprocess.run(["ps", "-o", "pid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert alive == ""                                        # the step's children are gone too
+
+
+@unseen
+@pytest.mark.parametrize("source, ok", [("owner_words:w1", True), ("decision:IMP-by-a-session", False)])
+def test_label_method_sources(sample_setup, tmp_path, source, ok):
+    """labels: A labelling method comes with its whole list of changes"""
+    from datetime import datetime, timedelta, timezone
+
+    from conftest import SAMPLE_INPUTS, cut_id, layout_box, stamp_for, sync_exports, write_config
+    from ghtr import catalogue, trainset
+    from ghtr.config import load
+
+    _words(sample_setup)
+    (sample_setup["records_root"] / "decisions" / "IMP-by-a-session.json").write_text(json.dumps(
+        {"id": "IMP-by-a-session", "date": "2026-12-01", "decision": "made-up: a session chose this",
+         "by": "a made-up session"}), encoding="utf-8")
+    folder = sample_setup["data_root"] / "machine_labels"
+    folder.mkdir()
+    layout = sample_setup["data_root"] / "layout" / "docB" / "p1.json"
+    data = json.loads(layout.read_text(encoding="utf-8"))
+    data["lines"]["l02"] = layout_box("l02")
+    layout.write_text(json.dumps(data), encoding="utf-8")
+    row = {"line": "docB/p1/l02", "cut": cut_id(layout_box("l02")), "method": "base/1", "text": "მესამე",
+           "agreement": None, "doubt": [], "writer": None, "guard": "kept"}
+    blob = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
+    (folder / "base_1.jsonl").write_bytes(blob)
+    (sample_setup["records_root"] / "label_methods.toml").write_text(
+        '[methods."base/1"]\nkind = "base"\nthreshold = 0.0\nthreshold_source = "made-up: a base label"\n'
+        f'changes = []\nsource = "{source}"\nfiles = {{ "base_1.jsonl" = "{hashlib.sha256(blob).hexdigest()}" }}\n',
+        encoding="utf-8")
+    config = write_config(tmp_path / "ghtr_lm.toml", sample_setup["roots"], {**SAMPLE_INPUTS,
+                                                                              "machine_labels": ["read", "list"]})
+    cfg = load(config)
+    now = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
+                                                                          "export_3.json", "export_4.json"))
+    stamp = stamp_for(home, tmp_path, now - timedelta(minutes=30))
+    if not ok:
+        with pytest.raises(catalogue.BuildStopped, match="label method base/1 rests on no owner's words"):
+            catalogue.build(cfg, home, stamp, now)
+        return
+    cat = catalogue.build(cfg, home, stamp, now)
+    params = {"writer_cap": 300, "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 2}, "label_method": "base/1",
+              "arbiter_masks": False, "card": "C0001", "card_sha256": "0" * 64}
+    ts = trainset.build(cfg, cat, "lm-train", params, now)
+    assert {"what": "label method base/1", "rests_on": "owner_words:w1"} in ts.plan["pending_sources"]
