@@ -62,6 +62,23 @@ The project is done when every point below is true. Each point is checked by a c
   runs it. Nobody reports a point as met on someone else's word.
 - **Size.** About fifteen mechanisms. The research session's estimate on 2026-11-30 was one to two weeks.
 
+## Machine roles (owner, 2026-11-30 late evening: "yes, let's give each machine a stated role")
+
+The project runs on two machines, and each has a stated role. "Runs on both" never means "does everything on both".
+
+- **The server is the reference for data and models.** The page pictures and the base model exist only there. Cuts, the
+  catalogue built against real pages, real synthetic lines, training, reading and scoring are made there and nowhere
+  else. On the Mac those commands refuse to run on real data and say why; they do not produce something slightly
+  different.
+- **The Mac is for the desk and for development.** Building, checking and publishing the desk, syncing the owner's
+  saves into the ledger, the Drive backup, and writing and testing the code happen there. The Mac must pass the tests
+  and the level-1 rehearsal with the stand-in model, and nothing more is asked of it.
+- **Identical results are promised per role, not across machines.** A picture, a set or a model is reproducible on the
+  machine whose role makes it, with the versions of what made it recorded. The packaged sample is the one thing both
+  machines must reproduce alike.
+- Points 5, 6 and 7 are read with these roles: the tests and the level-1 rehearsal run anywhere; the level-2 rehearsal
+  and everything on real data run on the server; one numbered release is installed on both.
+
 ## What is carried over, and how
 
 - **The data** (pictures, labels, the owner ledger, model runs) stays where it is. The new project reaches it through
@@ -90,3 +107,8 @@ The project is done when every point below is true. Each point is checked by a c
   rehearsal that runs the queued job end to end; archiving after the new desk), the desk page rewritten, bot outside and
   backup inside, and the folder names — owner: "1-3 yes, 4 - only while building, then the old should become
   ~/Work/pet/georgian-htr-old and the new ~/Work/pet/georgian-htr".
+- 2026-11-30, late evening: the section "Machine roles" added, after the first server run showed two faults that
+  existed only because the machines differ (a library's version label; the text-shaping engine that draws synthetic
+  lines). Put to the owner as "should the goal page give each machine a stated role, with the server as the reference
+  for data and models and the Mac for the desk and development?" — owner: "yes, let's give each machine a stated role".
+  The nine points are unchanged in wording; points 5, 6 and 7 are read with the roles.
