@@ -51,6 +51,19 @@ def sample_lines(n):
     return pictures, texts
 
 
+
+def sized(image, settings):
+    """A picture at the size the model reads it: T views (and a row read in view "T") resized to the line height,
+    V2 views at their stored size."""
+    view = image.info.get("ghtr_view") or settings["view"]
+    image = image.convert("RGB")
+    if view in ("T", "T/1", "T/2"):
+        height = settings["line_height"]
+        width = round(image.width * height / image.height)
+        width = max(settings["min_width"], min(settings["max_width"], width))
+        return image.resize((width, height), Image.BICUBIC)
+    return image
+
 class Inputs:
     """What the real model is given for a picture: the card's picture rule and the base's processor, without the
     weights (the trainer, the reader, the sheet and the checks all use this one class)."""
@@ -73,13 +86,7 @@ class Inputs:
 
     def picture(self, image):
         """The one picture the model sees, for the trainer and the reader alike."""
-        image = image.convert("RGB")
-        if self.settings["view"] in ("T/1", "T/2"):
-            height = self.settings["line_height"]
-            width = round(image.width * height / image.height)
-            width = max(self.settings["min_width"], min(self.settings["max_width"], width))
-            return image.resize((width, height), Image.BICUBIC)
-        return image
+        return sized(image, self.settings)
 
     def prompt_text(self):
         conversation = [{"role": "user", "content": [{"type": "image"},

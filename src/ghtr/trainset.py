@@ -128,6 +128,10 @@ def synthetic_part(cfg, params, count):
     if not params.get("synthetic"):
         return [], [], {}, None
     try:
+        if params["synthetic"].get("carried"):          # the named exception: the approved run's own pool
+            from . import synth_carried
+
+            return synth_carried.draw(cfg, params["synthetic"], count)
         return synth.draw(cfg, params["synthetic"], count)
     except synth.SynthError as e:
         raise TrainSetError(str(e)) from None

@@ -29,4 +29,7 @@ def read_pass(folder):
 def open_picture(folder, row):
     """A row's picture, opened when the row is used."""
     with Image.open(Path(folder) / row["picture"]) as image:
-        return image.copy()
+        picture = image.copy()
+    if row.get("view"):                    # a row read in its own view (carried synthetic rows: "T")
+        picture.info["ghtr_view"] = row["view"]
+    return picture

@@ -16,7 +16,6 @@ import json
 
 import pytest
 
-carried = pytest.mark.xfail(strict=True, reason="tests-first: carried synthetic pool (0.2.10)")
 RENDERER = "a made-up old renderer v1"
 TEXTS = ["ერთი", "ორი", "სამი", "ოთხი", "ხუთი"]
 
@@ -79,12 +78,11 @@ def _set(sample_setup, tmp_path, extra=None):
     return trainset.build(cfg, cat, card.trainset, params, now)
 
 
-@carried
 def test_carried_rows_are_exactly_the_runs_draw(sample_setup, tmp_path):
     """synthetic: Every synthetic picture can be re-made"""
     rows, drawn = _pool(sample_setup)
     ts = _set(sample_setup, tmp_path)
-    synthetic = [r for r in ts.rows if r["label_source"] == "synthetic"]
+    synthetic = ts.synthetic                                      # the set keeps synthetic rows apart
     assert sorted(r["id"] for r in synthetic) == drawn
     assert all(r["made_by"] == RENDERER and r["remake"] == "not re-makeable by this package" for r in synthetic)
     assert all(r["view"] == "T" for r in synthetic)
@@ -96,7 +94,6 @@ def test_carried_rows_are_exactly_the_runs_draw(sample_setup, tmp_path):
     assert section["shares"]["handwriting"] == pytest.approx(17 / 20)
 
 
-@carried
 @pytest.mark.parametrize("case, want", [
     ("mixing", "glyph mixing"),
     ("retired", "a retired family: letters"),
@@ -116,7 +113,6 @@ def test_carried_pool_is_checked_on_its_own_rows(sample_setup, tmp_path, case, w
         _set(sample_setup, tmp_path)
 
 
-@carried
 def test_a_drawn_list_that_is_not_the_recorded_draw_stops(sample_setup, tmp_path):
     """synthetic: Every synthetic picture can be re-made"""
     from ghtr import trainset
@@ -128,7 +124,6 @@ def test_a_drawn_list_that_is_not_the_recorded_draw_stops(sample_setup, tmp_path
         _set(sample_setup, tmp_path)
 
 
-@carried
 def test_carried_rows_are_read_at_the_line_height_under_any_view(tmp_path):
     """synthetic: Every synthetic picture can be re-made"""
     from PIL import Image
