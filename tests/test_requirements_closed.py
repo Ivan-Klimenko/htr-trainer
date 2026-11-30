@@ -15,9 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-LATER = {("ledger", "The existing owner ledger is imported once, completely"): "(c) the one-time import",
-         ("routing", "Old desk keys are translated by a table that is data"): "(c) the one-time import",
-         ("release", "One numbered release on both machines"): "(d) the release",
+LATER = {("release", "One numbered release on both machines"): "(d) the release",
          ("release", "Every record names the version"): "(d) the release",
          ("release", "No uncommitted code runs"): "(d) the release"}
 

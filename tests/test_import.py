@@ -18,7 +18,6 @@ import pytest
 import stray
 from conftest import SAMPLE_INPUTS, write_config
 
-NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
 NOW = datetime(2026, 1, 9, 9, 0, tzinfo=timezone.utc)
 TABLE = r'''
 [kinds]
@@ -96,7 +95,6 @@ def _cfg(setup):
     return load(setup["config"])
 
 
-@NOT_BUILT
 def test_import_is_complete(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
@@ -112,7 +110,6 @@ def test_import_is_complete(setup):
         assert row["read"] == row["carried"] + sum(row["listed"].values()), kind
 
 
-@NOT_BUILT
 def test_owner_summary_comes_first(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
@@ -123,7 +120,6 @@ def test_owner_summary_comes_first(setup):
     assert text[-1] == "unexplained: 0"
 
 
-@NOT_BUILT
 def test_old_key_translation(setup):
     """routing: Old desk keys are translated by a table that is data"""
     from ghtr import importing
@@ -137,7 +133,6 @@ def test_old_key_translation(setup):
     assert first["fields"]["text"] == "made-up text one" and first["fields"]["old"]["for_cut_at"]
 
 
-@NOT_BUILT
 def test_untranslated_old_keys_listed(setup):
     """routing: Old desk keys are translated by a table that is data
 
@@ -151,7 +146,6 @@ def test_untranslated_old_keys_listed(setup):
     assert [x["seq"] for x in gap] == [4]                                  # listed, never guessed
 
 
-@NOT_BUILT
 def test_dry_run_changes_nothing_current_and_apply_syncs(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing, ledger
@@ -164,7 +158,6 @@ def test_dry_run_changes_nothing_current_and_apply_syncs(setup):
     assert len(ledger.read(home)) == 5
 
 
-@NOT_BUILT
 def test_rerun_is_byte_identical_and_a_later_export_only_adds(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing, ledger
@@ -184,7 +177,6 @@ def test_rerun_is_byte_identical_and_a_later_export_only_adds(setup):
     assert len(ledger.read(setup["records_root"] / "ledger")) == 6
 
 
-@NOT_BUILT
 def test_known_bad_import_input_changed(setup):
     """ledger: The existing owner ledger is imported once, completely
 
@@ -202,7 +194,6 @@ def test_known_bad_import_input_changed(setup):
         importing.dry_run(_cfg(setup), "first", NOW)
 
 
-@NOT_BUILT
 def test_import_writes_nothing_under_the_repository(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing

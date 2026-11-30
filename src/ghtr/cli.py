@@ -87,6 +87,20 @@ def cmd_removal(args):
     return 0
 
 
+def cmd_import(args):
+    from . import importing
+
+    cfg = from_args(args.config)
+    if args.step == "dry-run":
+        importing.dry_run(cfg, args.name, datetime.now(timezone.utc))
+        print((existing_run(cfg, "import", args.name) / "accounting.txt").read_text(encoding="utf-8"), end="")
+        print(f"dry run {args.name}: nothing is current until `ghtr import apply {args.name}`")
+    else:
+        importing.apply(cfg, args.name)
+        print(f"import {args.name}: synced into the records ledger")
+    return 0
+
+
 def cmd_version(args):
     print(__version__)
     return 0
@@ -311,6 +325,11 @@ def parser():
     bk.add_argument("--status", action="store_true", help="print the backup's age")
     bk.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     bk.set_defaults(run=cmd_backup)
+    im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
+    im.add_argument("step", choices=["dry-run", "apply"])
+    im.add_argument("name", help="the dry run's name under the output root's import folder")
+    im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    im.set_defaults(run=cmd_import)
     rm = sub.add_parser("removal", help="list, the owner's yes, apply (rename into _to_delete, verify)")
     rm.add_argument("step", choices=["list", "yes", "apply"])
     rm.add_argument("--id", required=True)
