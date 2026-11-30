@@ -252,6 +252,7 @@ def cmd_desk_stamp(args):
     except ledger.StampRefused as e:
         print(f"desk stamp: {e}")
         return 1
+    folder.mkdir(parents=True, exist_ok=True)         # a new machine has no stamp folder yet
     path.write_text(json.dumps(stamp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"desk stamp {path.name}: taken at {stamp['taken_at']}, read by {stamp['read_by']}; newest: "
           + ", ".join(f"{k} {v}" for k, v in sorted(stamp["newest"].items())))

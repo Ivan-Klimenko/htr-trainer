@@ -179,7 +179,6 @@ def test_desk_stamp_refuses(sample_setup, tmp_path, capsys, case):
     assert not (sample_setup["data_root"] / "desk_stamp" / "s.json").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the stamp folder made on first use (0.2.8)")
 def test_desk_stamp_makes_its_folder_the_first_time(sample_setup, tmp_path):
     """ledger: Builds start from a fresh desk
 
