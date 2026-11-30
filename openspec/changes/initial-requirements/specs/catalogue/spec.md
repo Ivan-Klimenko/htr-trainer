@@ -1,0 +1,49 @@
+## ADDED Requirements
+
+### Requirement: One record per physical line
+`ghtr catalogue build` SHALL make one record per physical line, identified by its page's picture hash and its place on the page; a page stored under two names SHALL be one page, and every test, training set and desk card SHALL refer to catalogue lines.
+Source: register `desk_is_a_projection` (owner 2026-11-28 "the info about it should be in exact one place"); lessons B5, A2. Mark: **RIGHT**. Test: `test_page_under_two_names_is_one`.
+
+#### Scenario: The same page under two file names
+- **WHEN** the catalogue is built
+- **THEN** it holds one page with both names listed, and its lines once
+
+### Requirement: A text belongs to the cut it was checked on
+Each owner text SHALL be stored with the cut (outline) it was typed or checked on; a line's current owner text is the latest text on its current cut; a text from another cut SHALL be only a starting text, shown as "typed on an earlier picture".
+Source: register `text_belongs_to_its_cut` (owner 2026-11-28 "but they have different crops now"), `reconfirm_on_the_cut`; lessons R11. Mark: **RIGHT**. Test: `test_text_keyed_by_cut`.
+
+#### Scenario: Known-bad: an old text on a re-cut line
+- **WHEN** a test version or training set is built
+- **THEN** the old text is not used as the label of the new cut
+
+### Requirement: The owner's own cut fix counts as a look
+When the owner fixes a cut and a text was saved on the same card before the fix (within the session window of Q4), the text SHALL count as checked on the new cut.
+Source: owner 2026-11-29 (a cut fix is a look at the text, relayed by the research session); lessons R23. Mark: **UNDECIDED Q4** for the 2-minute window (recommended: keep). Test: `test_own_cut_fix_confirms_text`.
+
+#### Scenario: Text saved, then the cut fixed 90 seconds later on the same card
+- **WHEN** the catalogue is built
+- **THEN** the text is the line's text on the new cut
+
+### Requirement: Every line has one role and every test line a state with a reason
+Each line SHALL have one role (training, test, test candidate, development, teacher test, teacher training, excluded) from rules, never by hand; a line SHALL never train and test. Each test or test-candidate line SHALL carry a state (in test, needs a check, unanswered, unreadable, teacher block, excluded, old-style kept) with a one-sentence reason; a line with no explainable state SHALL stop the build.
+Source: register `one_role_per_line`, `split_by_document` (Q11); owner 2026-11-29 "we silently remove the data from the test, it's unacceptable"; lessons R23. Mark: **RIGHT**. Test: `test_one_role`, `test_every_test_line_has_reason`.
+
+#### Scenario: Known-bad: a document with a training line and a test line
+- **WHEN** the catalogue is built
+- **THEN** the build stops and names the document
+
+### Requirement: Conflicts block work, not just reports
+Conflicts the catalogue finds (two owner texts on one cut, a frozen test text older than the owner's newest text, owner work attached to no line) SHALL be listed with the line; a desk card that would ask the owner to work on a line with an open conflict SHALL not be built until the conflict is fixed by rule or decided by the owner.
+Source: lessons R10, R12. Mark: **RIGHT**. Test: `test_conflict_blocks_card`.
+
+#### Scenario: Known-bad: a line with two different owner texts on the same cut
+- **WHEN** a card containing it is built
+- **THEN** the desk build fails and names the line
+
+### Requirement: Every piece of owner work is accounted for
+Each catalogue build SHALL print, for every kind of owner work (answers, cut fixes, tags, placed boxes), how many are saved, applied, and used by which test version and training set, and list by line the ones used nowhere.
+Source: lessons R16. Mark: **FIXED** (old: a one-off reconciliation). Test: `test_owner_work_reconciled`.
+
+#### Scenario: Known-bad: a cut fix whose picture was never made
+- **WHEN** the catalogue is built
+- **THEN** it is listed as "saved, not applied" with its line

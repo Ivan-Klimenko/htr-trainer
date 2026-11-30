@@ -1,0 +1,58 @@
+## ADDED Requirements
+
+### Requirement: Built from the catalogue, never from the desk
+`ghtr testset build` SHALL build a new test version from the catalogue. Each line takes the owner's latest text on its current cut and its current picture. Each test picture SHALL be the picture the owner's text was checked on.
+Source: register `test_from_source_of_truth` (owner 2026-11-29 "not from the desk but from source of truth"). Mark: **RIGHT**. Test: `test_test_text_and_picture_from_catalogue`.
+
+#### Scenario: Known-bad: a line whose stored picture is turned, while the owner checked the upright one
+- **WHEN** the test is built
+- **THEN** the picture check fails for that line
+
+### Requirement: Sets inside a version
+A version SHALL hold:
+- the headline: modern-style Georgian lines;
+- the old-style set: every old-style Georgian line, kept apart, not scored, never marked for the owner's check;
+- the foreign set: kept apart, scored apart;
+- the fixed 10-line teacher draw in the headline;
+- the teacher's other test lines outside every version's headline.
+Source: owner 2026-11-30 "Also could we make the new test with all our test data except old-style rows? We should keep them separately like another language, we won't score them since we focus on the modern writings now.", "Let's keep 10 teachers rows in our test"; retired `old_style_in_headline`, `foreign_lines_in_georgian_test`. Mark: **RIGHT**. Test: `test_version_sets`.
+
+#### Scenario: Known-bad: an old-style line with text saved on an earlier cut
+- **WHEN** the test is built
+- **THEN** it is in the old-style set with the text and picture of the current version, and nothing asks the owner to check it
+
+### Requirement: No line leaves a test silently
+A build SHALL list every candidate line left out, with its reason. It SHALL refuse while any line has no reason, and refuse when the headline shrinks against the previous version without a visible reason for every dropped line. A held-out line SHALL say so on its desk card.
+Source: owner 2026-11-29 "we silently remove the data from the test, it's unacceptable"; lessons R23. Mark: **RIGHT**. Test: `test_every_left_out_line_has_reason`.
+
+#### Scenario: Known-bad: a line with no state
+- **WHEN** the test is built
+- **THEN** the build refuses and names it
+
+### Requirement: Frozen versions; the newest is current
+A registered version SHALL never be rewritten; any change is a new version, built when the owner's newer saves exist, right before a real read-out. The newest registered version SHALL be the current, official test from registration; every earlier version is "previous".
+Source: register `fixed_test_versions` (Q11), `growth_freeze_before_scoring` (owner 2026-11-25 "Yes, let's make this rule for the future scoring runs"), `newest_test_is_current` (owner 2026-11-30 "Each last test should become current, we should remove the other meaning"). Mark: **RIGHT**. Test: `test_versions_frozen`, `test_newest_is_current`.
+
+#### Scenario: Known-bad: a registry where an older version is current
+- **WHEN** the registry check runs
+- **THEN** it fails
+
+#### Scenario: Known-bad: a registered file edited
+- **WHEN** any job's preflight runs
+- **THEN** it fails on the hash
+
+### Requirement: Owner changes enter only through the ledger
+A correction or exclusion SHALL enter a new version only as a ledger record; a decision said only in chat SHALL first be written as a record.
+Source: old spec "Owner changes are rows". Mark: **RIGHT**. Test: `test_exclusion_needs_record`.
+
+#### Scenario: An exclusion said only in chat
+- **WHEN** the test is built
+- **THEN** it is not applied until it is a record
+
+### Requirement: The teacher block outside the draw
+The teacher's test lines outside the 10-line draw SHALL be handled as Q8 decides.
+Source: owner 2026-11-30 "Let's keep 10 teachers rows in our test". Mark: **UNDECIDED Q8** (recommended: not in read-outs; used as the soup veto set). Test: `test_teacher_block_rule`.
+
+#### Scenario: A read-out on a version
+- **WHEN** it is written
+- **THEN** the teacher block follows the decided rule

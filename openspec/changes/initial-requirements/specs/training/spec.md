@@ -1,0 +1,41 @@
+## ADDED Requirements
+
+### Requirement: Start receipt
+In its first minute every training job SHALL write what it actually loaded (files, real and synthetic rows, shares, repeat histogram, picture kind, masks, synthetic draw identity, excluded and empty rows, label source, starting model hash, learning rate, steps, batch, augmentation, package version) and SHALL stop before the model loads on any difference from its card's plan.
+Source: lessons R25 (four seeds trained on a regime nobody chose). Mark: **RIGHT** (written anew). Test: `test_receipt_stops_on_difference`.
+
+#### Scenario: Known-bad: the right training set with the wrong starting model
+- **WHEN** the job starts
+- **THEN** it stops at "init"
+
+### Requirement: One seed first
+After a new or changed training-set builder, further seeds of a package SHALL wait for seed 1's receipt and its first evaluations.
+Source: lessons R25. Mark: **RIGHT**. Test: `test_further_seeds_wait`.
+
+#### Scenario: Two seeds of a new package queued together
+- **WHEN** the queue picks the second
+- **THEN** it waits for the first seed's step-500 evaluation
+
+### Requirement: Early band and stop-both
+Each seed's evaluations at steps 250 and 500 SHALL be checked against a band from earlier seeds of the same family, and the job stopped outside it; when seeds of one package run together, a fault in any of them (receipt, band, crash) SHALL stop all of them.
+Source: owner 2026-11-29 (stop both, relayed); old specs "Early band", "Stop both". Mark: **RIGHT**. Test: `test_band_stops_run`, `test_pair_stops_both`.
+
+#### Scenario: Known-bad: validation loss 0.55 at step 250
+- **WHEN** the band guard reads the curve
+- **THEN** the job is stopped and the reason written
+
+### Requirement: Saved model and evaluation
+A run SHALL keep its checkpoints at the card's steps and save the average the card names; validation loss every 250 steps and validation accuracy every 500 SHALL be logged; test lines are never used to pick a checkpoint.
+Source: the project's method (loss / accuracy cadence, test never picks); register `test_numbers_steer_choices`. Mark: **RIGHT**. Test: `test_checkpoint_choice_never_uses_test`.
+
+#### Scenario: A test set passed as validation
+- **WHEN** the job starts
+- **THEN** the receipt refuses it
+
+### Requirement: The same model evaluated by any code gives the same numbers
+Equivalence between two pieces of training or reading code SHALL be decided by deterministic checks (identical batches, parameters, receipts; the same saved model evaluated by both); a statistical comparison of runs is used only with its noise measured and its false-fail rate stated.
+Source: lessons R28. Mark: **FIXED** (old: noisy end-to-end comparisons used as pass / fail). Test: `test_same_model_same_eval`.
+
+#### Scenario: A rehearsal comparison of two runs
+- **WHEN** it is used as a proof
+- **THEN** its rule states the measured noise and false-fail rate, or it is not accepted
