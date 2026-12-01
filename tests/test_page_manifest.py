@@ -153,13 +153,13 @@ def test_pages_are_added_never_changed(sample_setup, tmp_path):
         pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.jpg", "path": str(twin)}], add=True)
 
 
-def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_path):
+def test_with_real_pages_a_document_missing_from_the_split_is_listed_with_its_lines(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
-    With pages from a manifest (real data), every document with a page, a layout or a ledger save must appear in the
-    split by name with a source; any that does not is listed and the build stops (the sample's folder of pages keeps
-    "a document not listed is training"). When the machine-label import lands, a label for a document absent from the
-    split stops the training-set build the same way (htr-e8, 2026-12-01)."""
+    With pages from a manifest (real data), every document with a page, a layout or a ledger save is to appear in the
+    split by name with a source; one that does not is refused, never trained by default, and listed by name with its
+    line count while the build goes on (the owner 2026-12-01; the sample's folder of pages keeps "a document not listed
+    is training"). A document absent from the split that has only machine labels is listed the same way."""
     import shutil
     from datetime import datetime, timedelta, timezone
 
@@ -192,12 +192,14 @@ def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_p
 
 
 
-def test_a_document_named_only_by_ledger_saves_is_listed_until_it_has_a_page(sample_setup, tmp_path):
+def test_a_document_named_only_by_ledger_saves_is_listed_and_with_a_page_listed_as_not_in_the_split(sample_setup,
+                                                                                                    tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
     A document named only by ledger saves (no page in the manifest, no layout, no machine label) cannot give a line: it
     is listed in the build's first lines as "not placed: no role, no page" with its saves and owner texts counted, and
-    does not stop the build. Once a page is registered for it, the next build stops until it has a role."""
+    does not stop the build. Once a page is registered for it, the next build lists it as not in the split, with its
+    line count, until it has a role."""
     import shutil
     from datetime import datetime, timedelta, timezone
 

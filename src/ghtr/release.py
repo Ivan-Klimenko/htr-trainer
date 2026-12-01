@@ -167,6 +167,10 @@ INSTALL = """Install ghtr {number} (tag {tag}, commit {commit}) on this machine:
     <environment>/bin/ghtr version --check
 
 The last line must print: installed files match release {number}
+
+For an acceptance run (the suite in the release environment), also:
+
+    uv pip install --python <environment>/bin/python --require-hashes -r dev-requirements.txt
 """
 
 
@@ -197,6 +201,9 @@ def build(repo, out, now):
         subprocess.run([uv, "export", "--quiet", "--frozen", "--no-dev", "--no-emit-project", "--no-header", "--no-annotate", "--all-extras",
                         "--format", "requirements-txt", "--project", str(repo), "-o",
                         str(work / "requirements.txt")], check=True, capture_output=True, text=True)
+        subprocess.run([uv, "export", "--quiet", "--frozen", "--only-dev", "--no-emit-project", "--no-header",
+                        "--no-annotate", "--format", "requirements-txt", "--project", str(repo), "-o",
+                        str(work / "dev-requirements.txt")], check=True, capture_output=True, text=True)
         [wheel] = list(work.glob(f"ghtr-{number}-*.whl"))
         import zipfile
         with zipfile.ZipFile(wheel) as z:
@@ -205,7 +212,8 @@ def build(repo, out, now):
             raise ReleaseError(f"the wheel's build record says {inner['commit']} dirty={inner['dirty']} "
                                f"tag={inner['tag']}, not {commit} clean {tag}")
         record = {"number": number, "tag": tag, "commit": commit, "wheel": wheel.name, "wheel_sha256": sha256(wheel),
-                  "requirements_sha256": sha256(work / "requirements.txt"), "files": len(inner["files"]),
+                  "requirements_sha256": sha256(work / "requirements.txt"),
+                  "dev_requirements_sha256": sha256(work / "dev-requirements.txt"), "files": len(inner["files"]),
                   "built_at": now.isoformat()}
         (work / "release.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
         (work / "INSTALL.txt").write_text(INSTALL.format(number=number, tag=tag, commit=commit, wheel=wheel.name),

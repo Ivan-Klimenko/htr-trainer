@@ -593,6 +593,14 @@ def cmd_trainset_check(args):
     return 0
 
 
+def cmd_card_legacy_add(args):
+    """A card naming no end rule added to records/legacy_picture_rule.toml, once."""
+    entry = cards.add_legacy(from_args(args.config), args.card, args.approved, args.owner_words)
+    print(f"legacy card {args.card}: listed with sha256 {entry['sha256'][:12]}..."
+          + (" (approved before the rule)" if entry["approved"] else "") + f", on the owner's words {args.owner_words}")
+    return 0
+
+
 def cmd_card_sheet(args):
     cfg = from_args(args.config)
     card = cards.load(cfg, args.card)
@@ -985,6 +993,14 @@ def parser():
     owa.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     owa.set_defaults(run=cmd_records_owner_words)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
+    lg = cd.add_parser("legacy", help="the cards that may omit their end rule").add_subparsers(
+        dest="legacy_command", required=True)
+    la = lg.add_parser("add", help="list a card naming no end rule, once, with its sha256 (append-only)")
+    la.add_argument("card")
+    la.add_argument("--approved", action="store_true", help="the card was approved before the rule")
+    la.add_argument("--owner-words", required=True, help="the owner's words: a file name in records/owner_words")
+    la.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    la.set_defaults(run=cmd_card_legacy_add)
     for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
                                  ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),
                                  ("approve-unseen", "record an approval made unseen on the owner's words (a file)",

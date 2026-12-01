@@ -165,7 +165,7 @@ test = "test_render_shows_what_the_owner_relies_on"
 id = "R2"
 kind = "test"
 title = "a cut changed after the text was typed marks the text for a check"
-test = "test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text"
+test = "test_a_cutter_recut_test_line_keeps_its_text_only_as_a_starting_text"
 
 [[lessons]]
 id = "R3"

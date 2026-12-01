@@ -126,9 +126,10 @@ def test_text_keyed_by_cut(sample_setup, home):
                                                             (fixed, "მეორე ჭრაზე")}
 
 
-def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup, tmp_path):
+def test_an_old_text_on_a_line_the_owner_recut_is_current_on_the_fix(sample_setup, tmp_path):
     """catalogue: A text belongs to the cut it was checked on
-    Known-bad: an old text on a re-cut line"""
+    The owner's own re-cut (a cut fix a day after the text): the text is current on the fix (decision 5); a cutter's
+    re-cut keeps it a starting text (that known-bad is in tests/test_cutter_recut.py)."""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l04", "2026-01-07T09:30:00Z", box=[20, 200, 620, 252])
     l04 = _line(_build(sample_setup, home), "docA", "p1", "l04")
@@ -151,7 +152,7 @@ def test_own_cut_fix_confirms_text(sample_setup, tmp_path):
         {k: t[k] for k in ("cut", "text", "checked_by")} for t in l02["texts"]]
 
 
-def test_cut_fix_after_the_window_is_not_a_look(sample_setup, tmp_path):
+def test_an_owner_fix_after_the_window_still_carries_the_text(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look"""
     home = _sync(sample_setup, tmp_path / "ledger", EXPORTS[:2])
     _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:00:00Z", text="ახალი", cut=cut_id(layout_box("l01")))
@@ -234,7 +235,7 @@ def test_test_line_states(sample_setup, tmp_path, planted, state):
     assert t["state"] == state and t["reason"].endswith(".")
 
 
-def test_test_line_needs_a_check(sample_setup, home):
+def test_a_test_line_the_owner_fixed_after_its_text_stays_in_test(sample_setup, home):
     """catalogue: Every line has one role and every test line a state with a reason"""
     _add_save(sample_setup, home, "cuts", "cutfix/docT/p1/l01", "2026-01-07T09:20:00Z", box=[20, 24, 620, 74])
     cat = _build(sample_setup, home)

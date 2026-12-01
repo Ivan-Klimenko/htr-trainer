@@ -56,8 +56,9 @@ def _before_and_after(sample_setup, tmp_path, doc):
 
 def test_a_cutter_recut_test_line_keeps_its_text_only_as_a_starting_text(sample_setup, tmp_path):
     """catalogue: A text belongs to the cut it was checked on
+    Known-bad: an old text on a re-cut line
 
-    Known-bad: an old text on a re-cut line (the cutter's): docT/p1/l01 needs a check, its text a starting text."""
+    The cutter's re-cut: docT/p1/l01 needs a check, its text a starting text."""
     _, before, after = _before_and_after(sample_setup, tmp_path, "docT")
     old, line = _line(before, "docT/p1/l01"), _line(after, "docT/p1/l01")
     assert line["id"] == old["id"] and line["current_cut"] == cut_id([23, 23, 623, 73])     # matched, re-cut
