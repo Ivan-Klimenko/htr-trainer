@@ -19,7 +19,6 @@ from .split import load as load_split
 
 METHOD = "p2f/1"
 FILE = "p2f_1.jsonl"
-TRAINING_ROLES = ("training", "teacher training")
 WORDS = ("labels decided by the P2 builder (arbiter, or a base label kept by a named guard); per-row agreement was not "
          "kept, so the weak-agreement rule cannot be applied to them and was applied by that builder")
 REPEAT = re.compile(r"__r\d+$")
@@ -39,6 +38,18 @@ def carried(cfg, name):
     return [json.loads(x) for x in data.decode("utf-8").splitlines() if x.strip()], listed[name]
 
 
+def carried_text(cfg, name):
+    """A carried text input, its bytes checked against import.toml."""
+    folder = check_input(cfg, "import", "read")
+    listed = tomllib.loads((folder / "import.toml").read_text(encoding="utf-8"))["files"]
+    if name not in listed:
+        raise ImportStopped(f"{name}: not listed in import.toml")
+    data = (folder / listed[name]["path"]).read_bytes()
+    if hashlib.sha256(data).hexdigest() != listed[name]["sha256"]:
+        raise ImportStopped(f"{listed[name]['path']}: sha256 is not the one import.toml lists")
+    return data.decode("utf-8")
+
+
 def key_of(stem):
     parts = stem.split("__")
     return f"{parts[-3]}/{parts[-2]}/{parts[-1]}", parts[-3]
@@ -56,20 +67,29 @@ def cut_for(line, kind, made_before):
     return (layout[-1]["cut"], None) if layout else (None, "the line has no layout cut")
 
 
-def import_labels(cfg, name, catalogue_run, made_before, owner_words):
+def import_labels(cfg, name, catalogue_run, made_before, owner_words, lines="p2f_mix", only=None, method=METHOD,
+                  file=FILE, roles="training"):
     """-> the summary; writes the labels, the method entry, its decision and the listing."""
     out_folder = check_input(cfg, "machine_labels", "read")
-    target = out_folder / FILE
+    target = out_folder / file
     if target.exists():
-        raise ImportStopped(f"{FILE} exists; machine labels are written once")
+        raise ImportStopped(f"{file} exists; machine labels are written once")
+    from .split import TRAINING_ROLES as TRAINS, VALIDATION_ROLES
+
+    allowed = {"training": TRAINS, "validation": VALIDATION_ROLES}.get(roles)
+    if allowed is None:
+        raise ImportStopped(f"--roles {roles!r}: training or validation")
     from .owner_sources import owner_words_file
 
     if not owner_words or not owner_words_file(cfg, owner_words).is_file():
         raise ImportStopped(f"the labels rest on the owner's words: no owner's words {owner_words!r} in "
                             "records/owner_words")
     made_before = ledger.to_utc(made_before, "--made-before")
-    mix, mix_entry = carried(cfg, "p2f_mix")
-    rules = {r["stem"]: r for r in carried(cfg, "p2f_rules")[0]}
+    mix, mix_entry = carried(cfg, lines)
+    rules = {r["stem"]: r for r in carried(cfg, "p2f_rules")[0]} if lines == "p2f_mix" else {}
+    if only:
+        wanted = {x.strip() for x in carried_text(cfg, only).splitlines() if x.strip()}
+        mix = [r for r in mix if REPEAT.sub("", r["stem"]) in wanted]
     built = catalogue.read_build(catalogue_run)
     lines = {x["label"]: x for x in built.lines.values()}
     with_manifest = manifest_rows(cfg) is not None
@@ -94,7 +114,7 @@ def import_labels(cfg, name, catalogue_run, made_before, owner_words):
         if with_manifest and doc not in split.rows:
             listed.append({"stem": base, "why": "its document is not in the split"})
             continue
-        if role not in TRAINING_ROLES:
+        if role not in allowed:
             listed.append({"stem": base, "why": f"its document's role is {role}"})
             continue
         if line is None:
@@ -104,7 +124,8 @@ def import_labels(cfg, name, catalogue_run, made_before, owner_words):
         if why:
             listed.append({"stem": base, "why": why})
             continue
-        reading = {"line": key, "cut": cut, "method": METHOD, "text": row["text"], "agreement": None,
+        reading = {"line": key, "cut": cut, "method": method, "text": row.get("text", row.get("label")),
+                   "agreement": None,
                    "doubt": row.get("mask_spans") or [], "writer": rule.get("writer"), "guard": "kept",
                    "rule": rule["rule"], "repeats": entry["repeats"], "stem": base}
         if base.startswith("teacher__"):                 # the old builder weighted teacher-page rows as owner rows
@@ -119,18 +140,18 @@ def import_labels(cfg, name, catalogue_run, made_before, owner_words):
     out_folder.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     (report / "provenance.json").write_text(json.dumps({
-        "what": f"the approved run's rows as machine labels of method {METHOD}", "made": datetime.now().isoformat(),
+        "what": f"the approved run's rows ({lines}{', only ' + only if only else ''}) as machine labels of method {method}", "made": datetime.now().isoformat(),
         "chosen_by": "the sessions under the owner's words, not yet seen by the owner; pending their review",
         "rests_on": f"owner_words:{owner_words}", "inputs": {"p2f_mix": mix_entry, "made_before": made_before}},
         ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     methods = records_home(cfg, "label_methods.toml")
     text = methods.read_text(encoding="utf-8") if methods.exists() else ""
-    if f'[methods."{METHOD}"]' in text:
-        raise ImportStopped(f"label method {METHOD} is already listed")
+    if f'[methods."{method}"]' in text:
+        raise ImportStopped(f"label method {method} is already listed")
     q = lambda v: json.dumps(v, ensure_ascii=False)       # noqa: E731
-    methods.write_text(text + ("\n" if text else "") + f'[methods."{METHOD}"]\nkind = "base"\nthreshold = 0.0\n'
+    methods.write_text(text + ("\n" if text else "") + f'[methods."{method}"]\nkind = "base"\nthreshold = 0.0\n'
                        f"threshold_source = {q(WORDS)}\nchanges = {q(['no per-row agreement'])}\n"
-                       f'source = "owner_words:{owner_words}"\npending = true\nfiles = {{ {q(FILE)} = "{hashlib.sha256(data).hexdigest()}" }}\n',
+                       f'source = "owner_words:{owner_words}"\npending = true\nfiles = {{ {q(file)} = "{hashlib.sha256(data).hexdigest()}" }}\n',
                        encoding="utf-8")
     owner = sum(1 for r in rows if r.get("owner_row"))
     masked = sum(1 for r in rows if r["doubt"])

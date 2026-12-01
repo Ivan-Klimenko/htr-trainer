@@ -200,7 +200,6 @@ def test_teacher_page_rows_are_owner_rows(sample_setup, tmp_path, capsys):
     assert row["owner_row"] is True and row["rule"] == "a teacher-page row (an owner row of the old builder)"
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: base readings' doubt masked (0.2.16)")
 def test_a_base_readings_doubt_is_masked_like_the_run_masked_it(sample_setup, tmp_path):
     """labels: Doubtful parts of machine labels
 

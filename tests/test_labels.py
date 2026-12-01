@@ -340,6 +340,10 @@ def test_known_bad_masks_differ_from_the_card(labels_setup, monkeypatch, tmp_pat
     from ghtr import train, trainset
 
     monkeypatch.setattr(trainset, "machine_mask", planted)                # the set disagrees with its card
+    if masks:      # since 2026-12-01 the set build itself counts the readings with doubt and stops first
+        with pytest.raises(trainset.TrainSetError, match=r"^masks: 1 entered row's reading carries doubt, 0 rows"):
+            _card_ready(labels_setup, masks)
+        return
     cfg, _, _, _ = _card_ready(labels_setup, masks)
     with pytest.raises(train.TrainingStopped, match=message):
         train.run(cfg, "C0001", tmp_path / "run")

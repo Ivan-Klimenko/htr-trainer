@@ -10,6 +10,7 @@ from . import script
 from .cuts import PICTURE_KIND
 from .pictures import baseline_of, line_picture
 from .pages import NEAR_COPY_BITS, dhash, distance
+from . import split as split_roles
 from .split import check_source
 from .texts import FLAGS, flags
 from .trainset_base import TrainSetError
@@ -40,7 +41,8 @@ def near_copy_pairs(pages, role_of, pages_dir):
     for page in pages:
         role = role_of(page["doc"])
         name = page["names"][0]
-        (training if role == "training" else kept).append((name, role, dhash((pages_dir / name).read_bytes())))
+        (training if role in split_roles.TRAINING_ROLES else kept).append(
+            (name, role, dhash((pages_dir / name).read_bytes())))
     return [{"training": name, "kept": other, "role": role, "distance": distance(bits, other_bits)}
             for name, _, bits in training for other, role, other_bits in kept
             if role in KEPT_OUT and distance(bits, other_bits) <= NEAR_COPY_BITS]

@@ -180,9 +180,10 @@ def test_pages_holding_unplaced_owner_text_are_held_out_of_training(sample_setup
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     card = cards.load(cfg, "C0001")
     ts = trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW)
-    held = [x for x in cat.lines.values() if x["page_names"][0] == "docA/p1.png" and x["role"] == "training"]
+    held = [x for x in cat.lines.values() if x["page_names"][0] == "docA/p1.png" and x["role"] == "training"
+            and x["text"] is None and x["starting_text"] is None]       # since 2026-12-01: owner-texted lines train
     assert ts.plan["exclusions"]["page holds owner text not yet placed"] == len(held) > 0
-    assert not any(r["label"].startswith("docA/p1/") for r in ts.rows)
+    assert not any(r["label"] in {x["label"] for x in held} for r in ts.rows)
 
 
 

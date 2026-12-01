@@ -12,6 +12,8 @@ ROLES = ("training", "test", "test candidate", "development", "validation", "tea
          "excluded", "held")
 HELD_REASON = "held by the owner to look at closely"     # role "held": only an owner's decision sets it
 TEST_ROLES = ("test", "test candidate", "teacher test")
+TRAINING_ROLES = ("training", "teacher training")          # the one list of roles whose lines train
+VALIDATION_ROLES = ("validation",)                         # the one list of roles whose lines validate
 SOURCE = re.compile(r"^(decision):(\S+)$|^(ledger):(\d+)$")
 
 

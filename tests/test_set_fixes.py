@@ -16,7 +16,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-fixes = pytest.mark.xfail(strict=True, reason="tests-first: the set's second dry-run fixes (0.2.16)")
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -44,7 +43,6 @@ def _set(cfg, cat):
     return trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW)
 
 
-@fixes
 def test_teacher_training_lines_train(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads"""
     cfg, cat = _build(sample_setup, tmp_path, split_rows='\n[documents.docA]\nrole = "teacher training"\n'
@@ -53,7 +51,6 @@ def test_teacher_training_lines_train(sample_setup, tmp_path):
     assert any(r["label"] == "docA/p1/l01" for r in ts.rows)
 
 
-@fixes
 def test_the_roles_are_one_list(monkeypatch, sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads"""
     from ghtr import split
@@ -67,7 +64,6 @@ def test_the_roles_are_one_list(monkeypatch, sample_setup, tmp_path):
     assert any(r["label"] == "docA/p1/l01" for r in ts.rows)
 
 
-@fixes
 def test_a_waiting_page_keeps_its_lines_with_a_placed_owner_text(sample_setup, tmp_path):
     """labels: Order of truth for a training label"""
     data = sample_setup["data_root"]
@@ -82,7 +78,6 @@ def test_a_waiting_page_keeps_its_lines_with_a_placed_owner_text(sample_setup, t
     assert ts.plan["exclusions"].get("page holds owner text not yet placed", 0) == len(others)
 
 
-@fixes
 def test_masked_rows_must_equal_the_readings_with_doubt(monkeypatch, sample_setup, tmp_path):
     """labels: Doubtful parts of machine labels"""
     from test_machine_import import MIX, _import, _rebuild, _setup
@@ -104,7 +99,6 @@ def test_masked_rows_must_equal_the_readings_with_doubt(monkeypatch, sample_setu
         trainset.build(s["cfg"], cat, card.trainset, params, s["now"])
 
 
-@fixes
 def test_the_validation_lines_import_as_their_own_method(sample_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     import tomllib

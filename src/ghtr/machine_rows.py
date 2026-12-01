@@ -40,6 +40,11 @@ def machine_mask(doubt, text, masks_on):
     return [list(span) for span in doubt] if masks_on else []
 
 
+def doubt_of(reading):
+    """A reading's doubtful spans, whatever its kind (an imported base label keeps the masks its builder gave)."""
+    return list(reading.get("doubt") or [])
+
+
 def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, picture_of=None):
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
     baseline = baseline_of(line, line["current_cut"])
@@ -48,13 +53,14 @@ def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, p
         picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
     else:
         picture = picture_of(line, line["current_cut"], outline, kind, baseline)
-    doubt = reading["doubt"] if reading["kind"] == "arbiter" else []
+    doubt = doubt_of(reading)
     mask = sorted(mask_of(reading["text"]) + mask_rule(doubt, reading["text"], params["arbiter_masks"]))
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": reading["text"],
            "cut": line["current_cut"], "page": line["page_names"][0], "outline": outline, "baseline": baseline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": reading["kind"],
            "method": reading["method"], "writer": reading["writer"], "doubt": doubt,
+           "reading_doubt": list(reading.get("doubt") or []),
            "weight": params["weights"]["machine"], "weight_name": "machine", "mask": mask,
            "script": script.script_of(reading["text"])}
     return row, picture
@@ -94,6 +100,7 @@ def machine_plan(params, machine_in, machine_out, with_readings):
     return {"method": params["label_method"], "arbiter_masks": params["arbiter_masks"], "rows": len(machine_in),
             "lines_with_readings": with_readings, "out": dict(Counter(x["reason"] for x in machine_out)),
             "rows_with_doubt": sum(1 for r in machine_in if r["doubt"]),
+            "readings_with_doubt": sum(1 for r in machine_in if r.get("reading_doubt")),
             "rows_doubt_masked": sum(1 for r in machine_in if r["doubt"] and doubt_masked(r))}
 
 

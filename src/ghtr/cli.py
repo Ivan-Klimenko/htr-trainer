@@ -127,7 +127,9 @@ def cmd_import(args):
         from . import importing_labels
 
         try:
-            print(importing_labels.import_labels(cfg, args.name, args.catalogue, args.made_before, args.owner_words))
+            print(importing_labels.import_labels(cfg, args.name, args.catalogue, args.made_before, args.owner_words,
+                                                 lines=args.lines, only=args.only, method=args.method,
+                                                 file=args.file, roles=args.roles))
         except importing.ImportStopped as e:
             print(f"machine labels: {e}")
             return 1
@@ -637,6 +639,11 @@ def parser():
     im.add_argument("--catalogue", help="machine-labels: a written catalogue build (its folder)")
     im.add_argument("--made-before", help="machine-labels: when the approved set was made (UTC)")
     im.add_argument("--owner-words", help="machine-labels: the owner's words (records/owner_words/<name>.txt) they rest on")
+    im.add_argument("--lines", default="p2f_mix", help="machine-labels: the carried lines file (import.toml name)")
+    im.add_argument("--only", help="machine-labels: a carried list of the stems to use (import.toml name)")
+    im.add_argument("--method", default="p2f/1", help="machine-labels: the method's name")
+    im.add_argument("--file", default="p2f_1.jsonl", help="machine-labels: the file written under machine_labels")
+    im.add_argument("--roles", default="training", help="machine-labels: training or validation")
     im.add_argument("--whole-document-when-unfound", action="store_true",
                     help="waiting-pages: a stem whose exact page is not in the manifest holds its whole document")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

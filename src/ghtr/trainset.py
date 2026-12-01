@@ -15,6 +15,7 @@ from .loader import read_manifest
 from .machine_rows import (without_writer, cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
                            machine_outcome, machine_plan, make_machine_row, readings)
 
+from . import split as split_roles
 from .cuts import PICTURE_KIND
 from .texts import FLAGS
 from .texts import flags as flags_of
@@ -85,7 +86,7 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
     kind = params.get("picture_kind", PICTURE_KIND)
     by_page = {}
     for line in catalogue.lines.values():
-        if line["role"] not in ("training", "validation"):
+        if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
             continue
         cuts = {line["current_cut"]} | ({line["starting_text"]["cut"]} if line.get("starting_text") else set())
         for cut in sorted(cuts):
@@ -112,7 +113,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         if line["role"] == "held":                         # counted under its reason, never silently skipped
             reasons[line["id"]] = HELD_REASON
             continue
-        if line["role"] not in ("training", "validation"):
+        if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
             continue
         if line["label"] in awaiting and line["text"] is None and line["starting_text"] is None:
             reasons[line["id"]] = AWAITING                  # a person's text exists, not confirmed: never a machine label
@@ -123,7 +124,8 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         if (line["text"] is None and line["starting_text"] is None
                 and any(m.get("owner_row") for m in line.get("machine", []))):
             raise TrainSetError(f"{line['label']}: the approved run had the owner's text here, and the ledger has none")
-        if waiting and set(line["page_names"]) & waiting:   # B2: no machine label beside an owner text not placed
+        if (waiting and set(line["page_names"]) & waiting      # B2: no machine label beside an owner text not placed
+                and line["text"] is None and line["starting_text"] is None):
             reasons[line["id"]] = WAITING_OWNER
             continue
         unknown = sorted(v for v in flags_of(line) - set(FLAGS) if v)
@@ -155,7 +157,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         else:
             row, picture = make_row(line, params["weights"], pages_dir, params.get("picture_kind", PICTURE_KIND),
                                     picture_of=picture_of)
-        (rows if line["role"] == "training" else validation).append(row)
+        (rows if line["role"] in split_roles.TRAINING_ROLES else validation).append(row)
         pictures[row["picture"]] = picture
         if empty_on and line.get("empty_candidate") and owner_typed(line):    # the owner's text beats the check
             disagree.append({"label": line["label"], "state": "needs a check",
@@ -190,6 +192,17 @@ def returned_group(rows, returned):
     for r in mine:
         sources[r["label_source"]] = sources.get(r["label_source"], 0) + 1
     return {"rows": len(mine), "label_sources": sources, "check": sorted({returned[r["label"]]["check"] for r in mine})}
+
+
+def check_masks(machine, params):
+    """With masking on, every entered row whose reading carries doubt is masked by it: counted from the readings, not
+    from the rows (the dry run of 2026-12-01 dropped a base reading's doubt and counted nothing)."""
+    if not params.get("arbiter_masks") or not machine.get("method"):
+        return
+    want, got = machine["readings_with_doubt"], machine["rows_doubt_masked"]
+    if want != got:
+        said = "1 entered row's reading carries doubt" if want == 1 else f"{want} entered rows' readings carry doubt"
+        raise TrainSetError(f"masks: {said}, {got} row{'s are' if got != 1 else ' is'} masked by it")
 
 
 def pending_sources(cfg, params, section, count):
@@ -254,6 +267,7 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
                      (synthetic, synthetic_validation, section))
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
+    check_masks(plan["machine"], params)
     plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
