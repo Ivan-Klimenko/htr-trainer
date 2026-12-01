@@ -160,3 +160,62 @@ def test_the_acceptance_shows_every_line_and_passes_only_when_all_match():
     missing = oldtest.acceptance(rows[:1], entries)
     assert not missing["passed"] and missing["lines"][1]["state"] == "missing from the new test"
     json.dumps(report)                                                   # the view is a plain record
+
+
+@ot
+def test_an_owner_fix_v2_picture_has_no_ends_and_a_quarter_body_above_and_below():
+    """cuts-and-views: One outline per line, two pictures
+
+    V2/2 is what the model reads: the owner's fix as saved, plus a quarter body (height / 2.3 / 4) above and below, no
+    ends (the old fix script)."""
+    from PIL import Image
+
+    from ghtr import pictures
+
+    page = _png(800, 400)
+    corners = [[100, 100], [500, 100], [500, 140], [100, 140]]
+    v2 = Image.open(io.BytesIO(pictures.line_picture(page, corners, "V2/2", owner_fix=True)))
+    want = 400 / (40 * (1 + 2 * 0.25 / 2.3))                         # the width / height of the sampled region
+    assert abs(v2.size[0] / v2.size[1] - want) <= 0.01 * want
+    cutter = Image.open(io.BytesIO(pictures.line_picture(page, corners, "V2/2")))
+    assert cutter.size[0] / cutter.size[1] > v2.size[0] / v2.size[1]
+
+
+@ot
+def test_lines_kept_out_of_the_scored_set_enter_with_their_status(tmp_path):
+    """test-sets: No line leaves a test silently
+
+    The old test's left-out lines enter the input with their state and reason; the acceptance's summary counts each
+    state; a line the owner excluded never comes out as scored, even with a text and a crop."""
+    from ghtr import oldtest
+
+    rows, crops, line_map, page_map = _rows(tmp_path)
+    left = [{"stem": "nplg__docOD__docOD__p01__l01", "doc": "docOD", "state": "owner excluded", "reason": "made-up",
+             "text": "h i", "image": "a.png"},
+            {"stem": "nplg__docOE__docOE__p01__l01", "doc": "docOE", "state": "never read", "reason": "made-up"}]
+    line_map.update({"nplg__docOD__docOD__p01__l01": "aaaa000000000004|l1", "nplg__docOE__docOE__p01__l01": "aaaa000000000005|l1"})
+    page_map.update({"aaaa000000000004": "docOD/p01.jpg", "aaaa000000000005": "docOE/p01.jpg"})
+    entries = oldtest.build_input(rows, crops, line_map, page_map, left=left)
+    excluded = next(e for e in entries if e["stem"].startswith("nplg__docOD"))
+    assert excluded["state"] == "owner excluded" and excluded["set"] is None
+    rows_new = [{"label": e["label"], "set": e["set"], "text": e["text"], "picture_sha256": e["crop"]["sha256"],
+                 "compare": {"within": True}} for e in entries if e["set"]]
+    report = oldtest.acceptance(rows_new, entries)
+    assert report["summary"]["owner excluded"] == 1 and report["summary"]["never read"] == 1
+    assert report["summary"]["headline"] == 2 and report["summary"]["old-style"] == 1
+    scored = dict(rows_new[0], label=excluded["label"], set="headline")
+    report = oldtest.acceptance(rows_new + [scored], entries)
+    assert not report["passed"]
+    assert next(x for x in report["lines"] if x["label"] == excluded["label"])["state"] == "excluded line came out as scored"
+
+
+@ot
+def test_the_comparison_records_its_measure_and_tolerance():
+    """test-sets: No line leaves a test silently"""
+    from ghtr import oldtest
+
+    got = oldtest.compare(_png(400, 40, 200), _png(400, 40, 190))
+    assert set(got) >= {"new_size", "old_size", "max_abs", "mean_abs", "tolerance", "within"}
+    assert got["max_abs"] == 10 and got["mean_abs"] == 10
+    assert set(got["tolerance"]) == {"size_px", "mean_abs"}
+    json.dumps(got)
