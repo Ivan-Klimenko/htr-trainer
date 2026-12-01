@@ -3,7 +3,9 @@
 `ghtr trainset check` (trainset_folder.check_folder) reads the owner's page copies (records/page_copies.toml) and the
 registered near-copy hold-out list as the build does: a set built with them passes, and the check states why the
 copy pages' lines and the held pages' lines are absent, with the plan's reasons and counts. A set holding a line of a
-recorded copy page, or of a held page, fails the check by the line's name (planted here as a fault in the build).
+recorded copy page, or of a held page, fails the check by the line's name (planted here as a fault in the build). A
+count that differs from the plan's fails by its reason with both counts; a set written before a copy record was added
+is stale against the records: the check names the page and never passes it.
 """
 import json
 from datetime import datetime, timedelta, timezone
@@ -128,4 +130,41 @@ def test_known_bad_a_held_pages_line_in_the_written_set_fails_the_check_by_name(
         cfg, cat, folder = _written(sample_setup, tmp_path)
     assert any(r["label"] == "docB/p1/l01" for r in trainset.read_manifest(folder, "train"))   # the plant holds
     with pytest.raises(trainset.TrainSetError, match=r"docB/p1/l01: .*held.*docT/p1\.png.*training"):
+        trainset.check_folder(cfg, folder, cat)
+
+
+@CHECK
+def test_known_bad_a_count_that_differs_from_the_plan_fails_the_check_by_reason(sample_setup, tmp_path):
+    """training-set: The plan is what the trainer reads
+
+    Known-bad: nothing misplaced, but the plan says 3 lines out as "a copy of docA/p1.png" where the records give 2
+    (the plan edited after the set was written): the check names the reason and both counts."""
+    from ghtr import trainset
+
+    _copy_of_a(sample_setup)
+    cfg, cat, folder = _written(sample_setup, tmp_path)
+    path = folder / "plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    assert plan["exclusions"][COPY_OF_A] == 2                                   # the plant holds
+    plan["exclusions"][COPY_OF_A] = 3
+    path.chmod(0o644)
+    path.write_text(json.dumps(plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    path.chmod(0o444)
+    with pytest.raises(trainset.TrainSetError, match=r"a copy of docA/p1\.png: 2 lines, the plan says 3"):
+        trainset.check_folder(cfg, folder, cat)
+
+
+@CHECK
+def test_a_set_built_before_a_copy_record_is_reported_stale_never_passed(sample_setup, tmp_path):
+    """training-set: Split by document; test lines never train
+
+    The set is written with docV/p1 in validation; afterwards docV/p1 is recorded as a copy of docA/p1. The check
+    does not pass the set: it names the page and says the set predates the record."""
+    from ghtr import trainset
+
+    cfg, cat, folder = _written(sample_setup, tmp_path)
+    assert any(r["page"] == "docV/p1.png" for r in trainset.read_manifest(folder, "validation"))   # the plant holds
+    trainset.check_folder(cfg, folder, cat)                                     # passes before the record
+    _copy_of_a(sample_setup)
+    with pytest.raises(trainset.TrainSetError, match=r"docV/p1\.png: .*the set predates the record"):
         trainset.check_folder(cfg, folder, cat)
