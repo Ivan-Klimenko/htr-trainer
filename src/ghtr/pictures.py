@@ -126,17 +126,17 @@ def writing_frame(outline, baseline=None):
     return points[k:] + points[:k]
 
 
-def _sampled(frame, above, below):
+def _sampled(frame, above, below, ends=ENDS):
     """The page region a picture samples: the frame with its ends and extra height, as tl, tr, bl and the size."""
     tl, tr, _, bl = frame
     width, height = math.dist(tl, tr), math.dist(tl, bl)
     ux, uy = (tr[0] - tl[0]) / width, (tr[1] - tl[1]) / width
     nx, ny = (bl[0] - tl[0]) / height, (bl[1] - tl[1]) / height
-    e = ENDS * width
+    e = ends * width
     a = [tl[0] - e * ux - above * nx, tl[1] - e * uy - above * ny]
     b = [tr[0] + e * ux - above * nx, tr[1] + e * uy - above * ny]
     c = [tl[0] - e * ux + (height + below) * nx, tl[1] - e * uy + (height + below) * ny]
-    return a, b, c, width * (1 + 2 * ENDS), height + above + below
+    return a, b, c, width * (1 + 2 * ends), height + above + below
 
 
 def _edge_extended(image, margin):
@@ -210,9 +210,10 @@ def _png_bytes(image):
     return out.getvalue()
 
 
-def make_straight(page_bytes, outline, baseline=None, image=None):
+def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=False):
     """{"T", "V2", "edge", "decoder"}: the line straightened from its frame (T/2) and the taller picture (V2/2) stored
-    at the old builder's height rule; the edge record says how far the frame reaches past the page."""
+    at the old builder's height rule; the edge record says how far the frame reaches past the page. An owner's fixed
+    cut is taken as saved, without end padding (the old fix script, scripts/509); a cutter's cut gets the ends."""
     from PIL import Image
 
     if image is None:                                      # a caller making many lines decodes the page once
@@ -226,13 +227,14 @@ def make_straight(page_bytes, outline, baseline=None, image=None):
     if math.dist(frame[0], frame[1]) < 1 or math.dist(frame[0], frame[3]) < 1:
         raise PictureError(f"an empty outline {outline}")
     source = "corners re-ordered to the cutter's baseline" if baseline else "corners as given"
-    t_image, past = _warp(image, _sampled(frame, 0, 0))
+    ends = 0.0 if owner_fix else ENDS
+    t_image, past = _warp(image, _sampled(frame, 0, 0, ends))
     height = math.dist(frame[0], frame[3])
     extra = V2_EXTRA * height * BODY_PER_HEIGHT
-    v_image, past_v = _warp(image, _sampled(frame, extra, extra))
+    v_image, past_v = _warp(image, _sampled(frame, extra, extra, ends))
     stored = max(STORED_HEIGHT, round(STORED_HEIGHT * v_image.height / t_image.height))
     v_image = v_image.resize((max(1, round(v_image.width * stored / v_image.height)), stored), Image.LANCZOS)
-    rule = {**T_RULE, "frame": source}
+    rule = {**T_RULE, "frame": source, "ends": ends}
     t_bytes, v_bytes = _png_bytes(t_image), _png_bytes(v_image)
     far = past                                       # the frame with its ends; V2's extra height is by design
     return {"T": {"kind": STRAIGHT["T"], "bytes": t_bytes, "sha256": hashlib.sha256(t_bytes).hexdigest(),
@@ -244,13 +246,14 @@ def make_straight(page_bytes, outline, baseline=None, image=None):
             "decoder": decoder_of(fmt)}
 
 
-def line_picture(page_bytes, outline, kind, baseline=None, image=None):
+def line_picture(page_bytes, outline, kind, baseline=None, image=None, owner_fix=False):
     """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened); `image` is
     the page already decoded (a caller making many lines of one page)."""
     if kind == "T/1":
         return crop(page_bytes, outline)
     if kind in ("T/2", "V2/2"):
-        return make_straight(page_bytes, outline, baseline, image=image)["T" if kind == "T/2" else "V2"]["bytes"]
+        return make_straight(page_bytes, outline, baseline, image=image,
+                             owner_fix=owner_fix)["T" if kind == "T/2" else "V2"]["bytes"]
     raise PictureError(f"no picture kind {kind!r} (T/1, T/2, V2/2)")
 
 

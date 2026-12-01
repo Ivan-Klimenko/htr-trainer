@@ -234,6 +234,17 @@ def make_row(line, set_name, text, cut, pages, why=None, kind=PICTURE_KIND):
     return row, picture
 
 
+def frozen_row(entry, crop_bytes):
+    """A test line whose picture is the one frozen in the old test: no cut on the page, never re-cut."""
+    from .oldtest import FROZEN_NOTE
+
+    row = {"id": entry["label"], "label": entry["label"], "doc": entry["doc"], "set": entry["set"],
+           "text": entry["text"], "cut": "frozen", "script": script_of(entry["text"]), "page": entry["page"],
+           "picture": f"pictures/{entry['label'].replace('/', '_')}.png", "note": FROZEN_NOTE,
+           "picture_sha256": hashlib.sha256(crop_bytes).hexdigest()}
+    return row, crop_bytes
+
+
 def left(line, state, reason):
     return {"id": line["id"], "label": line["label"], "state": state, "reason": reason}
 

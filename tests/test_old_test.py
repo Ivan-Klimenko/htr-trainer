@@ -13,7 +13,6 @@ import json
 
 import pytest
 
-ot = pytest.mark.xfail(strict=True, reason="tests-first: the old test carried (test step, 2026-12-01)")
 
 
 def _png(w, h, value=255):
@@ -44,7 +43,6 @@ def _rows(tmp_path):
     return rows, crops, line_map, page_map
 
 
-@ot
 def test_old_test_rows_become_a_registered_input_by_hash(tmp_path):
     """test-sets: Built from the catalogue, never from the desk"""
     from ghtr import oldtest
@@ -61,7 +59,6 @@ def test_old_test_rows_become_a_registered_input_by_hash(tmp_path):
         oldtest.read_crop(entries[1], crops)
 
 
-@ot
 def test_a_test_line_the_layout_lacks_gets_a_stable_label_of_its_own(tmp_path):
     """test-sets: Built from the catalogue, never from the desk"""
     from ghtr import oldtest
@@ -72,7 +69,6 @@ def test_a_test_line_the_layout_lacks_gets_a_stable_label_of_its_own(tmp_path):
     assert entries[2]["no_layout_line"] is True and entries[2]["box"] == [10, 20, 210, 60]
 
 
-@ot
 @pytest.mark.parametrize("key", ["testread/docOC/aaaa000000000003/o1", "cutfix/docOC/aaaa000000000003/o1",
                                  "ar1__nplg__docOC__docOC__p01__l01", "nplg__docOC__docOC__p01__l01"])
 def test_every_desk_key_form_names_the_same_test_line(tmp_path, key):
@@ -87,7 +83,6 @@ def test_every_desk_key_form_names_the_same_test_line(tmp_path, key):
     assert oldtest.line_of_key(key, entries) == "docOC/p01/o1"
 
 
-@ot
 def test_an_owner_fix_picture_gets_no_end_padding():
     """cuts-and-views: One outline per line, two pictures
 
@@ -104,7 +99,6 @@ def test_an_owner_fix_picture_gets_no_end_padding():
     assert cutter.size[0] > own.size[0]
 
 
-@ot
 def test_a_frozen_line_carries_the_frozen_picture_and_says_so(tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest, testset
@@ -117,7 +111,6 @@ def test_a_frozen_line_carries_the_frozen_picture_and_says_so(tmp_path):
     assert row["picture_sha256"] == entry["crop"]["sha256"] == hashlib.sha256(picture).hexdigest()
 
 
-@ot
 def test_owner_fix_pictures_are_compared_with_the_old_crops():
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest
@@ -130,7 +123,6 @@ def test_owner_fix_pictures_are_compared_with_the_old_crops():
     assert not far["within"] and far["new_size"] == [440, 40] and far["old_size"] == [400, 40]
 
 
-@ot
 def test_a_text_that_differs_from_the_owners_last_save_needs_a_named_source():
     """test-sets: Owner changes enter only through the ledger"""
     from ghtr import oldtest
@@ -143,7 +135,6 @@ def test_a_text_that_differs_from_the_owners_last_save_needs_a_named_source():
     assert oldtest.text_for(sourced, "a b c") == ("a b", "desk thread: made-up message 7")
 
 
-@ot
 def test_the_acceptance_shows_every_line_and_passes_only_when_all_match():
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import oldtest
@@ -162,7 +153,6 @@ def test_the_acceptance_shows_every_line_and_passes_only_when_all_match():
     json.dumps(report)                                                   # the view is a plain record
 
 
-@ot
 def test_an_owner_fix_v2_picture_has_no_ends_and_a_quarter_body_above_and_below():
     """cuts-and-views: One outline per line, two pictures
 
@@ -181,7 +171,6 @@ def test_an_owner_fix_v2_picture_has_no_ends_and_a_quarter_body_above_and_below(
     assert cutter.size[0] / cutter.size[1] > v2.size[0] / v2.size[1]
 
 
-@ot
 def test_lines_kept_out_of_the_scored_set_enter_with_their_status(tmp_path):
     """test-sets: No line leaves a test silently
 
@@ -209,7 +198,6 @@ def test_lines_kept_out_of_the_scored_set_enter_with_their_status(tmp_path):
     assert next(x for x in report["lines"] if x["label"] == excluded["label"])["state"] == "excluded line came out as scored"
 
 
-@ot
 def test_the_comparison_records_its_measure_and_tolerance():
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest
