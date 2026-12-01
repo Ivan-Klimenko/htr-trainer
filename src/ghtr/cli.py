@@ -92,6 +92,21 @@ def cmd_removal(args):
     return 0
 
 
+def import_old_test(cfg, args):
+    """The old test into its input, written once; a refusal is printed by name and exits 1, nothing written."""
+    if not (args.rows and args.left and args.crops_root):
+        print("old test: --rows, --left and --crops-root are needed")
+        return 1
+    try:
+        done = oldtest.import_old_test(cfg, args.name, args.rows, args.left, Path(args.crops_root), args.text_sources)
+    except oldtest.OldTestError as e:
+        print(f"old test: {e}")
+        return 1
+    parts = ", ".join(f"{k} {v}" for k, v in sorted({**done["by_set"], **done["by_state"]}.items()))
+    print(f"old test {args.name}: {done['entries']} lines ({parts}); {done['crops']} crops copied by sha256")
+    return 0
+
+
 def cmd_import(args):
     from . import importing
 
@@ -116,6 +131,8 @@ def cmd_import(args):
             importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
             print((existing_run(cfg, "import-split", args.name) / "owner.txt").read_text(encoding="utf-8"), end="")
         return 0
+    if args.step == "old-test":
+        return import_old_test(cfg, args)
     if args.step == "awaiting-lines":
         try:
             n, rows = importing.write_awaiting_lines(cfg, args.name)
@@ -688,7 +705,7 @@ def parser():
     bk.set_defaults(run=cmd_backup)
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
     im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply", "waiting-pages",
-                                         "machine-labels", "awaiting-lines"])
+                                         "machine-labels", "awaiting-lines", "old-test"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
     im.add_argument("--words", help="split-apply: the owner's words approving the imported lists")
     im.add_argument("--via", default="the owner, to this session", help="split-apply: who relayed the words")
@@ -704,6 +721,10 @@ def parser():
     im.add_argument("--method", default="p2f/1", help="machine-labels: the method's name")
     im.add_argument("--file", default="p2f_1.jsonl", help="machine-labels: the file written under machine_labels")
     im.add_argument("--roles", default="training", help="machine-labels: training or validation")
+    im.add_argument("--rows", help="old-test: the old test's rows (jsonl)")
+    im.add_argument("--left", help="old-test: the old test's left-out lines with state and reason (jsonl)")
+    im.add_argument("--crops-root", help="old-test: the folder the rows' picture paths are relative to")
+    im.add_argument("--text-sources", help="old-test: stem -> the named source of its text (json)")
     im.add_argument("--whole-document-when-unfound", action="store_true",
                     help="waiting-pages: a stem whose exact page is not in the manifest holds its whole document")
     im.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

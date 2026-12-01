@@ -101,9 +101,99 @@ def read_input(cfg):
     return data["entries"], folder / CROPS
 
 
+def _jsonl(path):
+    return [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def _sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _maps(cfg):
+    """(line map, page map) from the registered inputs: the import input's line_map (through its hash-checked
+    manifest when it has one) and the page map."""
+    from .catalogue import load_page_map
+    from .roots import check_input
+
+    folder = check_input(cfg, "import", "read")
+    if (folder / "import.toml").is_file():
+        from .importing import inputs
+
+        path = inputs(cfg)["line_map"]
+    else:
+        path = folder / "line_map.json"
+    page_map = load_page_map(cfg)
+    if page_map is None:
+        raise OldTestError("page_map: not registered; the old test's page ids cannot be named")
+    return json.loads(path.read_text(encoding="utf-8")), page_map
+
+
+def _apply_text_sources(entries, sources):
+    """A named text source on the stems it names only; a stem the old test does not hold is refused."""
+    by_stem = {e["stem"]: e for e in entries}
+    for stem in sorted(sources):
+        if stem not in by_stem:
+            raise OldTestError(f"names a line that is not in the old test: {stem}")
+        by_stem[stem]["text_source"] = sources[stem]
+
+
+def _copy_crops(entries, crops_root, folder):
+    """Each crop copied unchanged into <folder>/crops/<sha256><its extension>, the copy's sha256 checked; the entry
+    names the copy and keeps the old path in "from". -> how many files were copied."""
+    copied = {}
+    (folder / CROPS).mkdir(parents=True, exist_ok=True)
+    for e in entries:
+        if not e.get("crop"):
+            continue
+        old = e["crop"]["path"]
+        data = (Path(crops_root) / old).read_bytes()
+        sha = _sha256(data)
+        if sha != e["crop"]["sha256"]:
+            raise OldTestError(f"{old}: the file changed while it was imported")
+        name = f"{CROPS}/{sha}{Path(old).suffix}"
+        if name not in copied:
+            (folder / name).write_bytes(data)
+            if _sha256((folder / name).read_bytes()) != sha:
+                raise OldTestError(f"{name}: the copy differs from {old}")
+            copied[name] = old
+        e["crop"] = {"path": name, "sha256": sha, "from": old}
+    return len(copied)
+
+
+def import_old_test(cfg, name, rows_path, left_path, crops_root, text_sources_path=None):
+    """The old test's rows and left-out lines -> the old-test input, written once: each stem named through the line
+    and page maps, a named text source on its stems, every crop copied into the input by its sha256 (bytes unchanged,
+    the old path kept), entries.json with where it all came from. Every check runs before anything is written.
+    -> a summary {"entries", "by_set", "by_state", "crops"}."""
+    from .roots import check_input
+
+    folder = check_input(cfg, INPUT, "read")
+    if (folder / ENTRIES).exists():
+        raise OldTestError(f"{INPUT}/{ENTRIES} exists; the old-test input is written once")
+    line_map, page_map = _maps(cfg)
+    rows, left = _jsonl(rows_path), _jsonl(left_path)
+    entries = build_input(rows, crops_root, line_map, page_map, left=left)
+    source = {"name": name, "rows_sha256": _sha256(Path(rows_path).read_bytes()),
+              "left_sha256": _sha256(Path(left_path).read_bytes()), "crops_root": str(crops_root)}
+    if text_sources_path:
+        _apply_text_sources(entries, json.loads(Path(text_sources_path).read_text(encoding="utf-8")))
+        source["text_sources_sha256"] = _sha256(Path(text_sources_path).read_bytes())
+    copied = _copy_crops(entries, crops_root, folder)
+    write_input(folder, entries, source)
+    by_set, by_state = {}, {}
+    for e in entries:
+        if e["set"]:
+            by_set[e["set"]] = by_set.get(e["set"], 0) + 1
+        else:
+            by_state[e["state"]] = by_state.get(e["state"], 0) + 1
+    return {"entries": len(entries), "by_set": by_set, "by_state": by_state, "crops": copied}
+
+
 def read_crop(entry, crops):
-    """The registered crop's bytes, refused when they changed since registration."""
-    data = (Path(crops) / entry["crop"]["path"]).read_bytes()
+    """The registered crop's bytes, refused when they changed since registration. An imported crop (one that keeps
+    its old path in "from") is named inside the input folder, the parent of `crops`; any other, inside `crops`."""
+    root = Path(crops).parent if "from" in entry["crop"] else Path(crops)
+    data = (root / entry["crop"]["path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != entry["crop"]["sha256"]:
         raise OldTestError(f"{entry['crop']['path']}: the file changed since registration")
     return data

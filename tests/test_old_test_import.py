@@ -13,8 +13,6 @@ import json
 
 import pytest
 
-imp = pytest.mark.xfail(strict=True, reason="tests-first: the old-test import (2026-12-01)")
-
 
 def _png(w, h, value=255, fmt="PNG"):
     from PIL import Image
@@ -60,7 +58,6 @@ def _run(sample_setup, tmp_path, *extra):
                  "--config", str(sample_setup["config"])])
 
 
-@imp
 def test_the_import_writes_every_line_with_its_crop_by_hash_once(sample_setup, tmp_path):
     """test-sets: Built from the catalogue, never from the desk"""
     old = _files(sample_setup, tmp_path)
@@ -95,7 +92,6 @@ def test_the_import_writes_every_line_with_its_crop_by_hash_once(sample_setup, t
     assert _run(sample_setup, tmp_path) == 1                                     # written once
 
 
-@imp
 def test_a_named_text_source_applies_to_its_stem_only_and_an_unknown_stem_is_refused(sample_setup, tmp_path, capsys):
     """test-sets: Owner changes enter only through the ledger"""
     _files(sample_setup, tmp_path)
@@ -113,7 +109,6 @@ def test_a_named_text_source_applies_to_its_stem_only_and_an_unknown_stem_is_ref
     assert "names a line that is not in the old test: nplg__nobody__nobody__p01__l01" in capsys.readouterr().out
 
 
-@imp
 def test_a_stem_missing_from_the_line_map_is_refused_by_name(sample_setup, tmp_path, capsys):
     """test-sets: No line leaves a test silently"""
     _files(sample_setup, tmp_path)
