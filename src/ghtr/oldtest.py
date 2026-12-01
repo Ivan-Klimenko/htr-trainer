@@ -13,9 +13,11 @@ from pathlib import Path
 
 FROZEN_NOTE = "no cut on the page; picture as frozen in the old test"
 SETS = {"main": "headline", "oldstyle": "old-style", "foreign": "foreign"}
-SIZE_TOLERANCE_PX = 2          # resampling may differ by this much in either side
-MEAN_TOLERANCE = 8.0           # PROVISIONAL (research session 2026-12-01): decides nothing on real lines until the
-                               # 117-line comparison's spread is reported and a threshold is set from it, with its reason
+SIZE_TOLERANCE_PX = 1          # sizes equal within this many pixels
+MEAN_TOLERANCE = 6.0           # mean absolute grey difference (0-255) at most this
+SHIFT_PX = 2                   # the difference must not fall when the new picture is shifted this far in x or y
+THRESHOLD_REASON = ("set by the research session 2026-12-01, observed on 123 owner-fix lines of the old test: sizes "
+                    "identical, mean 0.81-4.10; the residual is the two resamplers and the old JPEG")
 STEM = re.compile(r"(?:^|__)nplg__(?P<doc>[^_]+(?:_[^_]+)*?)__(?P=doc)__(?P<page>p\d+)__l(?P<n>\d+)$")
 
 
@@ -101,9 +103,26 @@ def line_of_key(key, entries):
     return None
 
 
+def _shifted(a, dx, dy):
+    """The picture moved by (dx, dy), the edge repeated."""
+    import numpy as np
+
+    out = np.roll(a, (dy, dx), axis=(0, 1))
+    if dy > 0:
+        out[:dy] = out[dy:dy + 1]
+    elif dy < 0:
+        out[dy:] = out[dy - 1:dy]
+    if dx > 0:
+        out[:, :dx] = out[:, dx:dx + 1]
+    elif dx < 0:
+        out[:, dx:] = out[:, dx - 1:dx]
+    return out
+
+
 def compare(new_png, old_png):
     """Two pictures of one line: the sizes, the max and mean absolute grey difference (the new picture resized to the
-    old one's size), the tolerance used and whether they are the same crop within it."""
+    old one's size), the shift check (the difference must not fall when the new picture is shifted by SHIFT_PX in x or
+    y), the threshold as numbers with its reason, and whether they are the same crop within it."""
     import numpy as np
     from PIL import Image
 
@@ -113,9 +132,14 @@ def compare(new_png, old_png):
     b = np.asarray(old, dtype=np.float64)
     diff = np.abs(a - b)
     mean_abs, max_abs = round(float(diff.mean()), 3), round(float(diff.max()), 3)
+    shifts = {f"{dx},{dy}": round(float(np.abs(_shifted(a, dx, dy) - b).mean()), 3)
+              for dx, dy in ((SHIFT_PX, 0), (-SHIFT_PX, 0), (0, SHIFT_PX), (0, -SHIFT_PX))}
+    shift_check = "passes" if min(shifts.values()) >= mean_abs else "fails: the difference falls when shifted"
     return {"new_size": list(new.size), "old_size": list(old.size), "max_abs": max_abs, "mean_abs": mean_abs,
-            "tolerance": {"size_px": SIZE_TOLERANCE_PX, "mean_abs": MEAN_TOLERANCE},
-            "within": bool(size_ok and mean_abs <= MEAN_TOLERANCE)}
+            "shifted_mean_abs": shifts, "shift_check": shift_check,
+            "tolerance": {"size_px": SIZE_TOLERANCE_PX, "mean_abs": MEAN_TOLERANCE, "shift_px": SHIFT_PX,
+                          "reason": THRESHOLD_REASON},
+            "within": bool(size_ok and mean_abs <= MEAN_TOLERANCE and shift_check == "passes")}
 
 
 def text_for(entry, owner_last):

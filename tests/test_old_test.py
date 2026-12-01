@@ -205,11 +205,10 @@ def test_the_comparison_records_its_measure_and_tolerance():
     got = oldtest.compare(_png(400, 40, 200), _png(400, 40, 190))
     assert set(got) >= {"new_size", "old_size", "max_abs", "mean_abs", "tolerance", "within"}
     assert got["max_abs"] == 10 and got["mean_abs"] == 10
-    assert set(got["tolerance"]) == {"size_px", "mean_abs"}
+    assert set(got["tolerance"]) >= {"size_px", "mean_abs", "shift_px", "reason"}   # corrected 2026-12-01: the shift check
     json.dumps(got)
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the shift check and the set threshold (2026-12-01)")
 def test_the_comparison_has_a_shift_check_and_the_set_threshold():
     """test-sets: No line leaves a test silently
 
