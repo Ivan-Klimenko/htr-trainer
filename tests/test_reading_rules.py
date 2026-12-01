@@ -29,18 +29,18 @@ def test_the_official_picture_is_the_cut_as_saved_whatever_the_model(sample_setu
     from ghtr import oldtest, pictures, reading
 
     cfg, cat, version = _version(sample_setup, tmp_path)
-    rows = {r["label"]: r for r in version.rows}
+    rows = {r["label"]: r for r in version.lines}
     pages = sample_setup["data_root"] / "pages"
-    for label in ["docU/p1/o1"] + [r["label"] for r in version.rows if r["label"].startswith("docT/")][:1]:
+    for label in ["docU/p1/o1"] + [r["label"] for r in version.lines if r["label"].startswith("docT/")][:1]:
         row = rows[label]                                            # an owner fix, and a cutter's cut
-        got, rule = reading.official_picture(cfg, version, row)
+        got, rule = reading.official_picture(cfg, version.record, row)
         want = pictures.line_picture((pages / row["page"]).read_bytes(), row["outline"], "T/2", row.get("baseline"),
                                      owner_fix=True)                 # the cut as saved: no ends, no extra height
         assert got == want and rule == "as labelled: the cut as saved"
     entry = next(e for e in oldtest.read_input(cfg)[0] if e["label"] == "docU/p1/o2")
-    got, rule = reading.official_picture(cfg, version, rows["docU/p1/o2"])
+    got, rule = reading.official_picture(cfg, version.record, rows["docU/p1/o2"])
     assert got == oldtest.read_crop(entry, oldtest.read_input(cfg)[1]) and rule == "as labelled: frozen"
-    own, own_rule = reading.own_rule_picture(cfg, version, rows["docU/p1/o1"], set_rule)
+    own, own_rule = reading.own_rule_picture(cfg, version.record, rows["docU/p1/o1"], set_rule)
     assert own_rule == "owner fix: none"                            # the second read keeps the earlier rule
 
 
@@ -50,7 +50,10 @@ def trained_on_docu(sample_setup, tmp_path):
     (o2) and the sample's cutter lines."""
     from ghtr import cards, testset, train, trainset
 
+    from conftest import sync_exports
+
     cfg, home = _setup(sample_setup, tmp_path)
+    sync_exports(sample_setup["data_root"], home, ("export_4.json",))      # corrected: validation rows for the trainer
     cat = _catalogue(cfg, home, tmp_path)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))

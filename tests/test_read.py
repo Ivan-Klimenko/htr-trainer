@@ -9,6 +9,7 @@ reads.jsonl (one row per test line: id, label, set, the owner's text, the readin
 refuses a read without its record; scoring calls it. `reading.export_bot_rule` writes the reading rule for the bot's
 own project. Averaged models (their view from their members) come with the soups link.
 """
+import hashlib
 import inspect
 import json
 from datetime import datetime, timedelta, timezone
@@ -92,12 +93,19 @@ def test_known_bad_version_of_another_picture_kind(trained):
 
 # --- No 160 px reads; no default kind -------------------------------------------------------------------------------
 
+@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_no_fixed_160_mode(capsys):
     """reading: No 160 px bridge reads"""
     from ghtr import reading
+
+    assert set(inspect.signature(reading.read).parameters) == {"cfg", "train_run", "test_version", "folder", "read"}
+    # corrected 2026-12-01: the read mode (official "as labelled" / "own rule"), never a size
+
+
+def test_the_read_command_offers_no_size():
+    """reading: No 160 px bridge reads"""
     from ghtr.cli import parser
 
-    assert set(inspect.signature(reading.read).parameters) == {"cfg", "train_run", "test_version", "folder"}
     help_text = parser()._subparsers._group_actions[0].choices["read"].format_help()
     assert "height" not in help_text and "160" not in help_text and "size" not in help_text
 
@@ -165,27 +173,36 @@ def test_cli_read(trained, capsys):
     assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view T/1, height 32)"
 
 
+@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import loader, models, reading, testset
 
-    calls = {"open_picture": 0, "processor": 0}
-    real_open, real_processor = loader.open_picture, models.PROCESSORS["tiny-sample"]
+    # corrected 2026-12-01 (the owner's test rule): the official read makes each picture from page and outline as
+    # labelled; "the same input" is that picture, equal by hash to the version's registered plain picture, through
+    # the trainer's own processor.
+    calls = {"official_picture": 0, "processor": 0}
+    real_official, real_processor = reading.official_picture, models.PROCESSORS["tiny-sample"]
 
-    def spy_open(folder, row):
-        calls["open_picture"] += 1
-        return real_open(folder, row)
+    def spy_official(cfg, version, row):
+        calls["official_picture"] += 1
+        return real_official(cfg, version, row)
 
     def spy_processor(image):
         calls["processor"] += 1
         return real_processor(image)
 
-    monkeypatch.setattr(loader, "open_picture", spy_open)
+    monkeypatch.setattr(reading, "official_picture", spy_official)
     monkeypatch.setitem(models.PROCESSORS, "tiny-sample", spy_processor)
     _read(trained)
     monkeypatch.undo()
     rows, _ = testset.read_version(trained["tests_home"], "test_v1")
-    assert calls["open_picture"] == len(rows) and calls["processor"] >= len(rows)
+    assert calls["official_picture"] == len(rows) and calls["processor"] >= len(rows)
+    rows, version = testset.read_version(trained["tests_home"], "test_v1")   # the version record
+    for row in rows:                                               # made from page and outline = registered, by hash
+        made, _ = reading.official_picture(trained["cfg"], version, row)
+        stored = (trained["tests_home"] / "test_v1" / row["picture"]).read_bytes()
+        assert hashlib.sha256(made).hexdigest() == hashlib.sha256(stored).hexdigest()
     reads = [json.loads(x) for x in (trained["tmp"] / "reads" / "reads.jsonl").read_text().splitlines()]
     for row, got in zip(rows, reads):                              # the trainer's two functions on the same picture
         made = models.model_input("tiny-sample", loader.open_picture(trained["tests_home"] / "test_v1", row))
@@ -195,17 +212,25 @@ def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
 
 
+@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_known_bad_reader_that_resizes_first(trained, monkeypatch):
     """reading: Read the way the model trained"""
-    from ghtr import loader, reading
+    from ghtr import reading
 
-    real_open = loader.open_picture
+    import io
 
-    def shrinking(folder, row):                                    # a reader resizing before the processor
-        image = real_open(folder, row)
-        return image.resize((image.size[0] // 2, image.size[1] // 2))
+    from PIL import Image
 
-    monkeypatch.setattr(loader, "open_picture", shrinking)
+    real_official = reading.official_picture
+
+    def shrinking(cfg, version, row):                              # a reader resizing before the processor
+        made, rule = real_official(cfg, version, row)              # corrected 2026-12-01: the official picture
+        image = Image.open(io.BytesIO(made))
+        out = io.BytesIO()
+        image.resize((image.size[0] // 2, image.size[1] // 2)).save(out, format="PNG")
+        return out.getvalue(), rule
+
+    monkeypatch.setattr(reading, "official_picture", shrinking)
     _read(trained)
     monkeypatch.undo()
     with pytest.raises(reading.ReadError, match=r"docT/p1/l01: the model input differs from the trainer's"):
