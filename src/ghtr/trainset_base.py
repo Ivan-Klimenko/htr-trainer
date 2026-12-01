@@ -21,6 +21,11 @@ class TrainingSet:
 def check_params(params):
     if "writer_cap" not in params:
         raise TrainSetError("writer_cap is not given (a card value)")
+    from .pictures import ENDS_RULES
+
+    if params.get("picture_ends") is not None and params["picture_ends"] not in ENDS_RULES:
+        raise TrainSetError(f"picture_ends {params['picture_ends']!r} is not an end padding rule "
+                            f"({', '.join(ENDS_RULES)})")
     weights = params.get("weights", {})
     if params.get("label_method") and "arbiter_masks" not in params:
         raise TrainSetError("arbiter_masks is not given (a card value)")

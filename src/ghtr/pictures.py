@@ -91,6 +91,9 @@ def turned(outline):
 
 STRAIGHT = {"T": "T/2", "V2": "V2/2"}
 ENDS = 0.05                     # of the width at each end (old builder: scripts/284 crop "frame", lpad 0.05)
+ENDS_RULES = ("5 % of the width", "1 body")     # a cutter cut's end padding, named on the card (the first: the default)
+ENDS_VALUES = {"5 % of the width": "5 % of the frame width at each end",
+               "1 body": "the frame height / 2.3 at each end"}
 BODY_PER_HEIGHT = 1 / 2.3       # body = frame height / 2.3, measured equal to the cutter's body (ratio 1.000 +- 0.001)
 V2_EXTRA = 0.25                 # bodies above and below for the taller picture (old builder: hpad = body / (2 h))
 STORED_HEIGHT = 160             # the taller picture is stored at max(160, 160 x its height / T height) (old builder)
@@ -210,10 +213,21 @@ def _png_bytes(image):
     return out.getvalue()
 
 
-def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=False):
+def ends_of(frame, ends_rule):
+    """The end padding at each end, as a share of the frame's width, by its named rule: "5 % of the width" (the old
+    builder's, the default) or "1 body" (one letter-body height, the frame height / 2.3); an unknown rule is refused."""
+    if ends_rule is None or ends_rule == ENDS_RULES[0]:
+        return ENDS
+    if ends_rule == "1 body":
+        return math.dist(frame[0], frame[3]) * BODY_PER_HEIGHT / math.dist(frame[0], frame[1])
+    raise PictureError(f"no end padding rule '{ends_rule}'")
+
+
+def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=False, ends_rule=None):
     """{"T", "V2", "edge", "decoder"}: the line straightened from its frame (T/2) and the taller picture (V2/2) stored
     at the old builder's height rule; the edge record says how far the frame reaches past the page. An owner's fixed
-    cut is taken as saved, without end padding (the old fix script, scripts/509); a cutter's cut gets the ends."""
+    cut is taken as saved, without end padding (the old fix script, scripts/509); a cutter's cut gets the ends of its
+    named rule (`ends_rule`, ENDS_RULES; None is the old builder's 5 % of the width)."""
     from PIL import Image
 
     if image is None:                                      # a caller making many lines decodes the page once
@@ -227,7 +241,8 @@ def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=Fals
     if math.dist(frame[0], frame[1]) < 1 or math.dist(frame[0], frame[3]) < 1:
         raise PictureError(f"an empty outline {outline}")
     source = "corners re-ordered to the cutter's baseline" if baseline else "corners as given"
-    ends = 0.0 if owner_fix else ENDS
+    ends = ends_of(frame, ends_rule)                       # an unknown rule is refused even for an owner's fix
+    ends = 0.0 if owner_fix else ends
     t_image, past = _warp(image, _sampled(frame, 0, 0, ends))
     height = math.dist(frame[0], frame[3])
     if owner_fix:                                          # the old fix script (509): body from the plain crop's rounded height
@@ -238,6 +253,8 @@ def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=Fals
     stored = max(STORED_HEIGHT, round(STORED_HEIGHT * v_image.height / t_image.height))
     v_image = v_image.resize((max(1, round(v_image.width * stored / v_image.height)), stored), Image.LANCZOS)
     rule = {**T_RULE, "frame": source, "ends": ends}
+    if ends_rule is not None:                              # named on the card; the default keeps the old record
+        rule["ends_rule"] = "owner fix: none" if owner_fix else ends_rule
     t_bytes, v_bytes = _png_bytes(t_image), _png_bytes(v_image)
     far = past                                       # the frame with its ends; V2's extra height is by design
     return {"T": {"kind": STRAIGHT["T"], "bytes": t_bytes, "sha256": hashlib.sha256(t_bytes).hexdigest(),
@@ -249,14 +266,16 @@ def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=Fals
             "decoder": decoder_of(fmt)}
 
 
-def line_picture(page_bytes, outline, kind, baseline=None, image=None, owner_fix=False):
-    """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened); `image` is
-    the page already decoded (a caller making many lines of one page)."""
+def line_picture(page_bytes, outline, kind, baseline=None, image=None, owner_fix=False, ends_rule=None):
+    """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened, a cutter
+    cut's ends by `ends_rule`); `image` is the page already decoded (a caller making many lines of one page)."""
+    if ends_rule is not None and ends_rule not in ENDS_RULES:
+        raise PictureError(f"no end padding rule '{ends_rule}'")
     if kind == "T/1":
         return crop(page_bytes, outline)
     if kind in ("T/2", "V2/2"):
-        return make_straight(page_bytes, outline, baseline, image=image,
-                             owner_fix=owner_fix)["T" if kind == "T/2" else "V2"]["bytes"]
+        return make_straight(page_bytes, outline, baseline, image=image, owner_fix=owner_fix,
+                             ends_rule=ends_rule)["T" if kind == "T/2" else "V2"]["bytes"]
     raise PictureError(f"no picture kind {kind!r} (T/1, T/2, V2/2)")
 
 
@@ -271,6 +290,26 @@ def owner_fix_of(line, cut):
     """Whether a cut of a line is an owner's fix from the ledger (its pictures are cut as saved, without end padding)."""
     entry = next((c for c in line["cuts"] if c["cut"] == cut), None)
     return entry is not None and str(entry["by"]).startswith("ledger")
+
+
+OWNER_FIX_ENDS = "owner fix: none"         # a row's end rule when its cut is the owner's fix
+
+
+def ends_named(params):
+    """The end rule a set's params name (the old builder's 5 % of the width when none)."""
+    return params.get("picture_ends") or ENDS_RULES[0]
+
+
+def row_ends(line, cut, ends_rule):
+    """(owner_fix, the row's "picture_ends") of a line's cut: an owner's fix has no ends whatever the rule."""
+    owner_fix = owner_fix_of(line, cut)
+    return owner_fix, OWNER_FIX_ENDS if owner_fix else ends_rule
+
+
+def set_rule(params, kind):
+    """The picture rule a set's plan records: its end rule in plain words, the owner fix's none, the kind."""
+    rule = ends_named(params)
+    return {"ends": rule, "ends_value": ENDS_VALUES[rule], "owner_fix_ends": "none", "kind": kind}
 
 
 def summary_straight(made):

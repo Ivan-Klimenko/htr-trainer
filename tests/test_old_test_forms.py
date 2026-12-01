@@ -127,3 +127,22 @@ def test_a_failure_mid_copy_leaves_nothing_under_the_inputs_name(sample_setup, t
     folder = sample_setup["data_root"] / "old_test"
     assert not (folder / "entries.json").exists() and not (folder / "crops").exists()
     assert not [p for p in folder.parent.iterdir() if p.name.startswith(".old_test")]   # no temporary folder left
+
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: a teacher line id with a letter suffix (2026-12-01)")
+def test_a_teacher_line_id_may_carry_a_letter_suffix(crops):
+    """test-sets: The fixed teacher draw is a records file
+
+    The real teacher block has a line "l49b" (a line split after the draw); its stem parses, the label keeps the
+    suffix; a line id that is not l<number>[letter] stays refused."""
+    from ghtr import oldtest
+
+    good = "teacher__botX__p01__l49b"
+    left = [{"stem": good, "doc": "botX", "state": "teacher", "reason": "made-up"}]
+    e = oldtest.build_input([], crops, {good: f"teacher|{good}"}, PAGE_MAP, left=left, page_names=PAGES)[0]
+    assert e["label"] == "botX/p01/l49b"
+    bad = "teacher__botX__p01__x"
+    with pytest.raises(oldtest.OldTestError, match="a teacher stem that does not parse"):
+        oldtest.build_input([], crops, {bad: f"teacher|{bad}"}, PAGE_MAP,
+                            left=[{"stem": bad, "doc": "botX", "state": "teacher", "reason": "made-up"}], page_names=PAGES)

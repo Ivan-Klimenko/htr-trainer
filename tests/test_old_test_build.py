@@ -203,16 +203,29 @@ def test_a_frozen_line_without_an_owner_text_is_listed_and_not_scored(sample_set
     assert line["state"] == "no owner text in the ledger" and not report["passed"]
 
 
-def test_a_cut_fix_on_a_frozen_line_stops_the_build_by_name(sample_setup, tmp_path):
-    """test-sets: No line leaves a test silently"""
-    from ghtr import catalogue
+@pytest.mark.xfail(strict=True, reason="tests-first: a re-cut frozen line is listed, not stopped (2026-12-01)")
+def test_a_cut_fix_on_a_frozen_line_keeps_the_old_picture_and_is_listed_for_the_owner(sample_setup, tmp_path):
+    """test-sets: No line leaves a test silently
+
+    Corrected 2026-12-01 (the research session, after two real old-style lines were found re-cut by the owner after
+    the old test froze their pictures): the build does not stop; the line is carried as the old test read it (frozen),
+    and the version names it for the owner: "the old test read a fixed picture; you later fixed this line's cut -
+    which picture should the test read?"."""
+    from ghtr import testset
 
     cfg, home = _setup(sample_setup, tmp_path)
     add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docU/p1/o2", "2026-01-08T12:00:00Z",
                                                           {"box": [10, 80, 510, 118]})], "u_frozen_fix")
-    with pytest.raises(catalogue.CatalogueError,
-                       match=r"docU/p1/o2: cut fix on a frozen line: the old test read a fixed picture"):
-        _catalogue(cfg, home, tmp_path)
+    cat = _catalogue(cfg, home, tmp_path)
+    o2 = next(x for x in cat.lines.values() if x["label"] == "docU/p1/o2")
+    assert o2["current_cut"] == "frozen"
+    assert cat.record["old_test"]["frozen_but_recut"] == ["docU/p1/o2"]
+    version = testset.build(cfg, cat, NOW, sample_setup["records_root"] / "tests")
+    row = next(r for r in version.rows if r["label"] == "docU/p1/o2")
+    assert row["cut"] == "frozen"
+    assert version.record["for_the_owner"] == [{
+        "label": "docU/p1/o2", "question": "the old test read a fixed picture; you later fixed this line's cut - "
+                                           "which picture should the test read?"}]
 
 
 def test_exclude_and_no_text_are_counted_apart_and_never_scored(sample_setup, tmp_path):

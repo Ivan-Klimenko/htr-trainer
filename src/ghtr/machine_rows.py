@@ -6,7 +6,7 @@ from collections import Counter
 
 from . import script
 from .cuts import PICTURE_KIND
-from .pictures import baseline_of, line_picture
+from .pictures import baseline_of, ends_named, line_picture, row_ends
 from .real_rows import mask_of
 from .trainset_base import TrainSetError
 
@@ -49,8 +49,10 @@ def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, p
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
     baseline = baseline_of(line, line["current_cut"])
     kind = params.get("picture_kind", PICTURE_KIND)
+    owner_fix, ends = row_ends(line, line["current_cut"], ends_named(params))
     if picture_of is None:
-        picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+        picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline,
+                               owner_fix=owner_fix, ends_rule=ends_named(params))
     else:
         picture = picture_of(line, line["current_cut"], outline, kind, baseline)
     doubt = doubt_of(reading)
@@ -62,7 +64,7 @@ def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, p
            "method": reading["method"], "writer": reading["writer"], "doubt": doubt,
            "reading_doubt": list(reading.get("doubt") or []),
            "weight": params["weights"]["machine"], "weight_name": "machine", "mask": mask,
-           "script": script.script_of(reading["text"])}
+           "script": script.script_of(reading["text"]), "picture_ends": ends}
     return row, picture
 
 

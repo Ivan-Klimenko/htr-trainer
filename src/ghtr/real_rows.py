@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import script
 from .cuts import PICTURE_KIND
-from .pictures import baseline_of, line_picture
+from .pictures import ENDS_RULES, baseline_of, line_picture, owner_fix_of, row_ends
 from .pages import NEAR_COPY_BITS, dhash, distance
 from . import split as split_roles
 from .split import check_source
@@ -137,24 +137,26 @@ def exclusion(line, tags):
     return None
 
 
-def default_picture(pages_dir):
-    """line, cut, outline, kind, baseline -> the picture bytes, made here (the serial path)."""
+def default_picture(pages_dir, ends_rule=None):
+    """line, cut, outline, kind, baseline -> the picture bytes, made here (the serial path): a cutter cut's ends by
+    the set's rule, an owner's fix as saved."""
     return lambda line, cut, outline, kind, baseline: line_picture(
-        (pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+        (pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline, owner_fix=owner_fix_of(line, cut),
+        ends_rule=ends_rule)
 
 
-def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None):
+def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None, ends_rule=ENDS_RULES[0]):
     if line["text"] is not None:
         text, cut, weight_name = line["text"], line["current_cut"], "confirmed"
     else:
         text, cut, weight_name = line["starting_text"]["text"], line["starting_text"]["cut"], "unconfirmed"
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
     baseline = baseline_of(line, cut)
-    picture = (picture_of or default_picture(pages_dir))(line, cut, outline, kind, baseline)
+    picture = (picture_of or default_picture(pages_dir, ends_rule))(line, cut, outline, kind, baseline)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut, "baseline": baseline,
            "page": line["page_names"][0], "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": "owner",
            "weight": weights[weight_name], "weight_name": weight_name, "mask": mask_of(text),
-           "script": script.script_of(text)}
+           "script": script.script_of(text), "picture_ends": row_ends(line, cut, ends_rule)[1]}
     return row, picture

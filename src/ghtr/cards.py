@@ -71,7 +71,7 @@ class Card:
     def trainset_params(self):
         params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
                   "card_sha256": self.sha256}
-        for name in ("label_method", "arbiter_masks"):
+        for name in ("label_method", "arbiter_masks", "picture_ends"):
             if self.optional(name) is not None:
                 params[name] = self.value(name)
         if self.optional("view") is not None:            # the training set is made in the model's view
@@ -214,7 +214,9 @@ def make_sheet(cfg, card, tests_home):
     current = testset.current(tests_home)
     test_rows = pick(testset.read_version(tests_home, current)[0], card.id) if current else []
     make_input = models.input_maker(cfg, card)
+    plan = json.loads((ts_folder / "plan.json").read_text(encoding="utf-8"))
     sheet = {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "test_version": current,
+             "picture_rule": plan.get("picture_rule"),
              "training": [entry(ts_folder, r, make_input) for r in training],
              "extra_weight": [entry(ts_folder, r, make_input) for r in extra],
              "test": [entry(Path(tests_home) / current, r, make_input) for r in test_rows],

@@ -26,7 +26,6 @@ def _png(w=800, h=400):
     return out.getvalue()
 
 
-@t1
 @pytest.mark.parametrize("rule, ends_px", [("5 % of the width", 20.0), ("1 body", 40 / 2.3)])
 def test_the_end_padding_of_a_cutter_cut_follows_the_named_rule(rule, ends_px):
     """cuts-and-views: One outline per line, two pictures"""
@@ -42,7 +41,6 @@ def test_the_end_padding_of_a_cutter_cut_follows_the_named_rule(rule, ends_px):
         pictures.line_picture(_png(), corners, "T/2", ends_rule="made-up")
 
 
-@t1
 def test_the_default_end_padding_is_the_old_builders():
     """cuts-and-views: One outline per line, two pictures"""
     from ghtr import pictures
@@ -86,7 +84,6 @@ def test_an_owner_fixed_line_in_the_training_set_uses_the_owner_fix_rule(sample_
     assert ts.plan["validation_picture_rule"] == ts.plan["picture_rule"]       # the curve on pictures like the training's
 
 
-@t1
 def test_a_card_names_its_end_rule_and_the_default_is_the_old_builders(sample_setup):
     """training: Start receipt"""
     from ghtr import cards
@@ -103,7 +100,6 @@ def test_a_card_names_its_end_rule_and_the_default_is_the_old_builders(sample_se
 
 
 
-@t1
 def test_the_sample_sheet_states_the_end_rule(sample_setup, tmp_path):
     """training: Start receipt
 

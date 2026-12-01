@@ -22,6 +22,7 @@ from .texts import flags as flags_of
 from .real_rows import (NEAR_COPY_HELD, KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .pages_layout import page_store
+from .pictures import ends_named, set_rule
 from .roots import existing_run, records_home
 from .split import HELD_REASON, check_source, load_tags
 from .trainset_base import TrainingSet, TrainSetError, check_params
@@ -61,7 +62,8 @@ def optional_input(cfg, name, file, default):
 
 
 def set_pictures_of_page(page_bytes, items):
-    """A worker's part of the set: each (key, outline, kind, baseline) of one page, the page decoded once."""
+    """A worker's part of the set: each (key, outline, kind, baseline, owner_fix, ends_rule) of one page, the page
+    decoded once."""
     import io
 
     from PIL import Image
@@ -69,10 +71,11 @@ def set_pictures_of_page(page_bytes, items):
     from .pictures import line_picture
 
     image = None
-    if any(kind != "T/1" for _, _, kind, _ in items):
+    if any(item[2] != "T/1" for item in items):
         with Image.open(io.BytesIO(page_bytes)) as opened:
             image = opened.convert("RGB")
-    return [(key, line_picture(page_bytes, outline, kind, baseline, image)) for key, outline, kind, baseline in items]
+    return [(key, line_picture(page_bytes, outline, kind, baseline, image, owner_fix=owner_fix, ends_rule=ends_rule))
+            for key, outline, kind, baseline, owner_fix, ends_rule in items]
 
 
 def pictures_in_workers(catalogue, params, pages_dir, workers):
@@ -81,9 +84,9 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
     from concurrent.futures import ProcessPoolExecutor
     from multiprocessing import get_context
 
-    from .pictures import baseline_of
+    from .pictures import baseline_of, ends_named, owner_fix_of
 
-    kind = params.get("picture_kind", PICTURE_KIND)
+    kind, ends_rule = params.get("picture_kind", PICTURE_KIND), ends_named(params)
     by_page = {}
     for line in catalogue.lines.values():
         if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
@@ -92,7 +95,8 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
         for cut in sorted(cuts):
             outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
             by_page.setdefault(line["page_names"][0], []).append(((line["id"], cut), outline, kind,
-                                                                   baseline_of(line, cut)))
+                                                                   baseline_of(line, cut), owner_fix_of(line, cut),
+                                                                   ends_rule))
     made = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
         futures = [pool.submit(set_pictures_of_page, (pages_dir / name).read_bytes(), items)
@@ -156,7 +160,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             row, picture = make_machine_row(line, reading, params, pages_dir, machine_mask, picture_of=picture_of)
         else:
             row, picture = make_row(line, params["weights"], pages_dir, params.get("picture_kind", PICTURE_KIND),
-                                    picture_of=picture_of)
+                                    picture_of=picture_of, ends_rule=ends_named(params))
         (rows if line["role"] in split_roles.TRAINING_ROLES else validation).append(row)
         pictures[row["picture"]] = picture
         if empty_on and line.get("empty_candidate") and owner_typed(line):    # the owner's text beats the check
@@ -272,6 +276,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
+    plan["picture_rule"] = set_rule(params, plan["picture_kind"])
+    plan["validation_picture_rule"] = set_rule(params, plan["picture_kind"])   # validation pictures by the same rule
     plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
     plan["config_sha256"] = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
     return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)
