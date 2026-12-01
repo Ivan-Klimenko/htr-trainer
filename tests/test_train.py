@@ -842,10 +842,8 @@ def test_a_resume_needs_a_resume_point(ready):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "empty", resume=True)
 
 
-keep = pytest.mark.xfail(strict=True, reason="tests-first: a run removes only its own older resume points (0.2.20)")
 
 
-@keep
 def test_the_trainer_deletes_only_its_own_older_resume_points(ready, monkeypatch):
     """training: Saved model and evaluation
 
@@ -876,7 +874,6 @@ def test_the_trainer_deletes_only_its_own_older_resume_points(ready, monkeypatch
                            for p in deleted)
 
 
-@keep
 def test_a_resume_keeps_the_interrupted_runs_curve_and_first_evaluation(ready, monkeypatch):
     """training: Saved model and evaluation
 

@@ -496,12 +496,16 @@ def loop(cfg, card, model, folder, state=None):
         optimiser.load_state_dict(state["optimiser"])
         if schedule is not None:
             schedule.load_state_dict(state["schedule"])
-        curve = [json.loads(x) for x in (folder / "curve.jsonl").read_text(encoding="utf-8").splitlines()
-                 if json.loads(x)["step"] <= done]
+        text = (folder / "curve.jsonl").read_text(encoding="utf-8")
+        kept = folder / f"curve_interrupted_{done}.jsonl"      # the interrupted run's curve, kept as it was
+        n = 1
+        while kept.exists():                                   # never overwritten: a second resume gets a number
+            n += 1
+            kept = folder / f"curve_interrupted_{done}_{n}.jsonl"
+        kept.write_text(text, encoding="utf-8")
+        curve = [json.loads(x) for x in text.splitlines() if json.loads(x)["step"] <= done]
         (folder / "curve.jsonl").write_text("".join(json.dumps(p) + "\n" for p in curve), encoding="utf-8")
-        first = folder / "first_evaluation.json"
-        if first.exists() and json.loads(first.read_text(encoding="utf-8"))["step"] > done:
-            first.unlink()                                 # written after the resume point: made again
+        # first_evaluation.json stays as written: the first evaluation the run made
         for step in card.value("checkpoints"):
             if step <= done:
                 checkpoints[step] = torch.load(folder / f"checkpoint_{step}.pt", weights_only=False)
