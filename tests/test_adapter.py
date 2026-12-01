@@ -583,3 +583,34 @@ def test_real_one_step_at_the_recipe_batch_fits():
     loss.backward()
     torch.optim.AdamW(model.trainable(), lr=1e-4).step()
     assert torch.isfinite(loss)
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: no key-value cache in training and validation (0.2.18)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=10)
+def test_real_loss_forward_builds_no_cache(tmp_path):
+    """training: Every model provides one interface
+
+    Training and validation forwards pass use_cache=False (the old trainer's checkpointing set it): no key-value cache is
+    built for a loss."""
+    from ghtr import real
+    from ghtr.real import sample_lines
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")
+    model = _model(dtype="float32", base=tiny)
+    pictures, texts = sample_lines(2)
+    assert model._batch(pictures, texts, [[], []])["use_cache"] is False
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: trainable parameters counted by group (0.2.18)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=40, minutes=10)
+def test_real_trainable_parameters_equal_the_old_runs():
+    """training: Every model provides one interface
+
+    The old run's log (P2f s3): 104,987,648 trainable parameters, 504 language tensors, 232 vision. Same base, rank and
+    targets: the same numbers exactly, or the adapter sits somewhere else than the old one did."""
+    from ghtr import train
+
+    got = train.trainable_counts(_model().named_trainable())
+    assert (got["language"]["tensors"], got["vision"]["tensors"], got["total_parameters"]) == (504, 232, 104_987_648)

@@ -616,3 +616,83 @@ def test_the_worst_batch_needs_a_margin(peak, total, ok):
 
     assert train.fits(peak, total) is ok
     assert train.MARGIN_GB == 4.0
+
+
+val = pytest.mark.xfail(strict=True, reason="tests-first: validation in batches, no reads, V2 rule, no cache (0.2.18)")
+
+
+@val
+def test_validation_runs_in_batches_with_the_same_loss_and_never_reads(ready, monkeypatch):
+    """training: Saved model and evaluation
+
+    The old trainer validated in batches of 16, the loss weighted by what each batch's mean is over (tokens); ours ran
+    every validation row in one forward and read them all greedily at every validation, discarding the reads (the
+    old-trainer table, 2026-12-01). Batched, the loss equals the one-forward loss; evaluate never reads."""
+    from ghtr import models, train
+
+    cfg, card = ready["cfg"], ready["card"]
+    model = models.for_card(cfg, card, train.charset_of(cfg, card))
+    rows = train.validation_rows(cfg, card)
+    assert len(rows) >= 2
+    whole = train.evaluate(model, rows, batch=len(rows))["validation_loss"]
+    monkeypatch.setattr(type(model), "read", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read in validation")))
+    batched = train.evaluate(model, rows, batch=1)["validation_loss"]
+    assert abs(batched - whole) <= 1e-5
+
+
+@val
+@pytest.mark.parametrize("size, want", [((3000, 196), (2400, 196)), ((900, 150), (960, 160))])
+def test_v2_pictures_follow_the_old_loaders_rule(size, want):
+    """cuts-and-views: One outline per line, two pictures
+
+    The old loader read a V2 crop at h = max(160, stored height), its width scaled with it and clamped to 32-2,400
+    (BICUBIC), unchanged when it already fit (loader.py:167, 174-175 of the old release)."""
+    from PIL import Image
+
+    from ghtr import real
+
+    settings = {"view": "V2/2", "line_height": 160, "min_width": 32, "max_width": 2400}
+    assert real.sized(Image.new("RGB", size, "white"), settings).size == want
+
+
+def test_a_v2_picture_that_fits_is_unchanged():
+    """cuts-and-views: One outline per line, two pictures"""
+    from PIL import Image
+
+    from ghtr import real
+
+    settings = {"view": "V2/2", "line_height": 160, "min_width": 32, "max_width": 2400}
+    assert real.sized(Image.new("RGB", (900, 196), "white"), settings).size == (900, 196)
+
+
+@val
+def test_the_v2_rule_counts_what_it_changes():
+    """training: Start receipt
+
+    How many of the set's pictures the V2 rule squeezes (wider than the card's max width at their height) and raises
+    (under the line height): recorded, because a squeeze distorts letters and the owner may one day change the rule."""
+    from ghtr import train
+
+    settings = {"view": "V2/2", "line_height": 160, "min_width": 32, "max_width": 2400}
+    sizes = [(3000, 196), (900, 150), (900, 196), (2400, 160)]
+    assert train.v2_rule_counts(sizes, settings) == {"pictures": 4, "squeezed": 1, "raised": 1}
+
+
+@val
+def test_the_trainable_parameters_are_counted_by_group_in_the_receipt_and_the_check(ready):
+    """training: Start receipt
+
+    The receipt and the worst-batch check state the trainable tensors and parameters by group (language, vision) and
+    in total, as the old trainer's log did; for the first training they must equal the old run's exactly."""
+    from ghtr import cards, train
+
+    cfg, card = ready["cfg"], ready["card"]
+    folder = cfg.output_root / "train" / "counted"
+    folder.mkdir(parents=True)
+    got, model = train.start(cfg, card, folder)
+    want = train.trainable_counts(model.named_trainable())
+    assert want["total_parameters"] == sum(p.numel() for p in model.trainable())
+    assert want["language"]["tensors"] + want.get("vision", {}).get("tensors", 0) == len(model.trainable())
+    assert json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["trainable"] == want
+    record = train.check_worst_batch(cfg, cards.load(cfg, card.id), cfg.output_root / "train-checks" / "counted")
+    assert record["trainable"] == want and set(record["v2_rule"]) == {"pictures", "squeezed", "raised"}
