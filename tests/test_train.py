@@ -597,6 +597,9 @@ def test_the_worst_batch_check_records_its_rows_and_verdict(ready, capsys):
     Before the seeds, one optimizer step on the set's largest pictures as the model receives them (the batch the
     sampler could at worst draw), its peak memory recorded against the device's total; on a CPU the peak is not
     measured and says so."""
+    import torch
+
+    from ghtr import train
     from ghtr.cli import main
 
     assert main(["train", "check", "--card", "C0001", "--name", "check1", "--config", str(ready["cfg"].path)]) == 0
@@ -605,8 +608,12 @@ def test_the_worst_batch_check_records_its_rows_and_verdict(ready, capsys):
     assert len(record["rows"]) == min(ready["card"].value("batch"), 5)          # the sample set has 5 real rows
     areas = [r["pixels"] for r in record["rows"]]
     assert areas == sorted(areas, reverse=True)
-    assert record["verdict"] == "fits (not measured on cpu)" and record["peak_gb"] is None
-    assert "check1: fits (not measured on cpu)" in capsys.readouterr().out
+    if torch.cuda.is_available():                     # measured where a GPU is (corrected 2026-12-01: the server)
+        assert record["verdict"] == "fits" and 0 < record["peak_gb"] <= record["total_gb"] - train.MARGIN_GB
+        assert "check1: fits (peak " in capsys.readouterr().out
+    else:
+        assert record["verdict"] == "fits (not measured on cpu)" and record["peak_gb"] is None
+        assert "check1: fits (not measured on cpu)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("peak, total, ok", [(70.0, 80.0, True), (76.5, 80.0, False)])
