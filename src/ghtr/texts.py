@@ -10,6 +10,7 @@ from importlib.resources import files
 
 from . import ledger
 from .cuts import cut_id
+from .oldtest import NO_OWNER_TEXT
 from .split import TEST_ROLES
 from .stops import BuildStopped
 
@@ -143,13 +144,21 @@ FLAGS = load_flags()
 def flags(line):
     return {s["fields"].get("flag") for s in line["saves"] if s["kind"] == "flag"}
 
+def state_flag(line):
+    """The flag that decides a line's state: the first known flag with a state in the vocabulary's order (a flag
+    without a state, handwritten, sets none), or None."""
+    return next((value for value, row in FLAGS.items() if value in flags(line) and row.get("state")), None)
+
+
 def test_state(line):
     """(state, one-sentence reason) of a test line: the first known flag in the vocabulary's order, else the text."""
     if line.get("unmatched") and line["starting_text"] is not None:
         return "needs a check", "no line of the new layout matches it."
-    for value, row in FLAGS.items():
-        if value in flags(line) and row.get("state"):           # a flag without a state (handwritten) sets none
-            return row["state"], row["reason"]
+    flag = state_flag(line)
+    if flag is not None:
+        return FLAGS[flag]["state"], FLAGS[flag]["reason"]
+    if line.get("no_owner_text"):                               # a frozen old-test line the owner never typed
+        return NO_OWNER_TEXT, NO_OWNER_TEXT
     if line["text"] is not None and set(line["text"]) <= UNREADABLE:
         return "unreadable", "The owner could read no letter of this line on its current cut."
     if line["text"] is not None:

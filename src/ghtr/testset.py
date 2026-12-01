@@ -21,6 +21,7 @@ from .roots import records_home, write_record
 from .script import script_of
 from .sealed import open_sealed, sealed_status
 from .split import HELD_REASON, TEST_ROLES, load_tags
+from .texts import state_flag
 
 TEACHER_DRAW = 10
 
@@ -294,7 +295,10 @@ def place(line, draw, tags, pages, kind=PICTURE_KIND, crops=None):
             return "left", left(line, "old-style kept", "This old-style line has no owner text yet."), None
         return ("row", *make_row(line, "old-style", text, cut, pages, kind=kind, crops=crops))
     if line["state"] != "in test":
-        return "left", left(line, line["state"], line["reason"]), None
+        entry, flag = left(line, line["state"], line["reason"]), state_flag(line)
+        if flag is not None:
+            entry["flag"] = flag                       # the owner's flag behind the state ("exclude", "no text", ...)
+        return "left", entry, None
     if line["role"] == "teacher test" and line["id"] not in draw:
         return "left", left(line, "teacher block", TEACHER_BLOCK), None
     tag = tags.get(line["doc"])
@@ -373,6 +377,7 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
               "frozen_lines": frozen_counts(rows), "old_test_comparison": comparison,
+              "no_owner_text": sorted(x["label"] for x in left_out if x["state"] == oldtest.NO_OWNER_TEXT),
               "teacher_draw": draw, "picture_kind": picture_kind,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}

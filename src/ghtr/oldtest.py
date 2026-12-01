@@ -28,7 +28,8 @@ ENTRIES = "entries.json"
 CROPS = "crops"
 FROZEN_CUT = "frozen"              # the current cut of a line whose picture is the old test's crop
 FROZEN_VIEW = "plain (frozen; no taller picture exists)"
-TEXT_SOURCE = "the old test (the ledger holds no owner text on this line)"
+NO_OWNER_TEXT = "no owner text in the ledger"     # a frozen line's state (and reason) without an owner text
+NO_TEXT = "no text (owner)"                       # the acceptance's count of lines the owner flagged "no text"
 STEM = re.compile(r"(?:^|__)nplg__(?P<doc>[^_]+(?:_[^_]+)*?)__(?P=doc)__(?P<page>p\d+)__l(?P<n>\d+)$")
 
 
@@ -202,9 +203,21 @@ def add_lines(entries, pages, layout_names, lines, by_key, split):
     return record
 
 
+def check_frozen_fixes(lines):
+    """An owner's cut fix on a frozen line is a conflict that stops the build by name: the old test read a picture
+    that was fixed, and no cut on the page reproduces it."""
+    from .stops import CatalogueError
+
+    for line in sorted(lines.values(), key=lambda x: x["label"]):
+        if line.get("from_old_test") and line["old_test"]["cut_source"] == "frozen" and \
+                any(s["kind"] == "cut fix" for s in line["saves"]):
+            raise CatalogueError(f"{line['label']}: cut fix on a frozen line: the old test read a fixed picture")
+
+
 def settle_line(line):
-    """After the texts, for a line the old test made: an owner fix needs its cut in the ledger; with no owner text in
-    the ledger at all, a scored old-test line keeps the old test's text, its source named."""
+    """After the texts, for a line the old test made: an owner fix needs its cut in the ledger. A line's text is the
+    owner's ledger text or a text with a named source (`text_for`); a frozen line with neither has no text and is
+    marked NO_OWNER_TEXT (its state, never scored)."""
     from .stops import BuildStopped
 
     if not line.get("from_old_test"):
@@ -212,8 +225,12 @@ def settle_line(line):
     if line["current_cut"] is None:
         raise BuildStopped(f"{line['label']}: an old-test owner fix with no cut fix in the ledger")
     entry = line["old_test"]
-    if not line["texts"] and line["starting_text"] is None and entry["set"] is not None and entry["text"] is not None:
-        line["text"], line["text_source"] = entry["text"], TEXT_SOURCE
+    if line["texts"] or line["starting_text"] is not None or entry["set"] is None:
+        return
+    try:
+        line["text"], line["text_source"] = text_for(entry, None)
+    except OldTestError:
+        line["no_owner_text"] = frozen(line)
 
 
 def frozen(line):
@@ -284,27 +301,41 @@ EXCLUDED = "excluded by the owner"
 SCORED_BY_MISTAKE = "excluded line came out as scored"
 
 
-def acceptance(rows, entries, excluded=None):
+def _kept_out(label, excluded, no_text, no_owner_text):
+    """(summary key, state, reason) of a line the owner kept out of the score or that has no owner text, or None."""
+    if label in excluded:
+        return EXCLUDED, EXCLUDED, excluded[label]
+    if label in no_text:
+        return NO_TEXT, NO_TEXT, no_text[label]
+    if label in no_owner_text:
+        return NO_OWNER_TEXT, NO_OWNER_TEXT, NO_OWNER_TEXT
+    return None
+
+
+def acceptance(rows, entries, excluded=None, no_text=None, no_owner_text=()):
     """Every old-test line against the new test's rows: present, the same text, the same picture (frozen: by hash;
-    owner fix: within the comparison's tolerance). A line the owner excluded (`excluded`: label -> reason) is counted as
-    such and must not be scored. -> {"passed", "lines", "summary", "headline"}; the headline counts its lines with and
-    without the frozen ones."""
-    excluded = excluded or {}
+    owner fix: within the comparison's tolerance). Lines the owner excluded (`excluded`, flag "exclude") or marked
+    without text (`no_text`, flag "no text"), each label -> reason, are counted apart and must not be scored; a line
+    with no owner text in the ledger (`no_owner_text`, labels) is reported as such and fails the acceptance.
+    -> {"passed", "lines", "summary", "headline"}; the headline counts its lines with and without the frozen ones."""
+    excluded, no_text, no_owner_text = excluded or {}, no_text or {}, set(no_owner_text)
     by_label = {r["label"]: r for r in rows}
     lines, passed = [], True
     summary, headline = {}, {"lines": 0, "without_frozen": 0}
     for e in entries:
-        key = EXCLUDED if e["label"] in excluded else (e["set"] or e["state"])
+        kept = _kept_out(e["label"], excluded, no_text, no_owner_text)
+        key = kept[0] if kept else (e["set"] or e["state"])
         summary[key] = summary.get(key, 0) + 1
         r = by_label.get(e["label"])
-        if e["label"] in excluded or e["set"] is None:
-            state = SCORED_BY_MISTAKE if r is not None else (EXCLUDED if e["label"] in excluded else e["state"])
-            passed &= r is None
-            lines.append({"label": e["label"], "state": state, "reason": excluded.get(e["label"], e.get("reason"))})
-            continue
-        if e["set"] == "headline":
+        if e["set"] == "headline" and not (kept and kept[0] in (EXCLUDED, NO_TEXT)):
             headline["lines"] += 1
             headline["without_frozen"] += e["cut_source"] != "frozen"
+        if kept or e["set"] is None:
+            state, reason = (kept[1], kept[2]) if kept else (e["state"], e.get("reason"))
+            state = SCORED_BY_MISTAKE if r is not None else state
+            passed &= r is None and not (kept and kept[0] == NO_OWNER_TEXT)
+            lines.append({"label": e["label"], "state": state, "reason": reason})
+            continue
         if r is None:
             passed = False
             lines.append({"label": e["label"], "state": "missing from the new test"})

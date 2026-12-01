@@ -190,6 +190,12 @@ def straight_counts(lines, geometry):
             "outline_far_past_the_page": far}
 
 
+def same_bytes(pages):
+    """Groups of page names whose bytes are identical (one page under several names), each sorted: a decision made by
+    a page's name (such as "a page without a layout") is visible here."""
+    return sorted(sorted(page["names"]) for page in pages.values() if len(page["names"]) > 1)
+
+
 def page_sizer(page_bytes):
     """line -> (width, height) of its page, each page measured once."""
     import io
@@ -228,6 +234,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
     not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout)
+    oldtest.check_frozen_fixes(lines)
     for doc in not_placed_documents:
         for r in records:
             if doc_of_record(r) == doc["doc"]:
@@ -255,7 +262,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
               "ledger_head": ledger.head(records), "ledger_count": len(records),
               "added_since_previous": len(records) - (previous["ledger_count"] if previous else 0),
-              "split": split.rows, "pages": len(pages), "pages_without_layout": without_layout, "lines": len(lines),
+              "split": split.rows, "pages": len(pages), "pages_without_layout": without_layout,
+              "pages_same_bytes": same_bytes(pages), "lines": len(lines),
               "conflicts": len(conflicts), "test_states": test_states(lines), "hand_checked": cutters["hand_checked"],
               "cutter_changes": cutter_changes(changes, lines),
               "unmatched_owner_lines": sum(1 for x in lines.values() if x["unmatched"] and x["starting_text"]),

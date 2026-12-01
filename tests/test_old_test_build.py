@@ -95,7 +95,6 @@ def test_the_test_version_carries_both_lines_and_marks_the_frozen_one(sample_set
     assert set(version.record["old_test_comparison"]) == {"docU/p1/o1"}
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the headline line names both counts (2026-12-01)")
 def test_the_acceptance_command_reports_every_line_and_the_headline_with_and_without_frozen(sample_setup, tmp_path,
                                                                                          capsys):
     """test-sets: Frozen versions; the newest is current"""
@@ -185,10 +184,6 @@ def test_an_owner_excluded_old_test_line_stays_excluded_after_a_later_cut_fix(sa
 
 
 
-fix = pytest.mark.xfail(strict=True, reason="tests-first: frozen-line rules, the split counts, a passing acceptance (2026-12-01)")
-
-
-@fix
 def test_a_frozen_line_without_an_owner_text_is_listed_and_not_scored(sample_setup, tmp_path):
     """test-sets: Owner changes enter only through the ledger
 
@@ -208,7 +203,6 @@ def test_a_frozen_line_without_an_owner_text_is_listed_and_not_scored(sample_set
     assert line["state"] == "no owner text in the ledger" and not report["passed"]
 
 
-@fix
 def test_a_cut_fix_on_a_frozen_line_stops_the_build_by_name(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import catalogue
@@ -221,7 +215,6 @@ def test_a_cut_fix_on_a_frozen_line_stops_the_build_by_name(sample_setup, tmp_pa
         _catalogue(cfg, home, tmp_path)
 
 
-@fix
 def test_exclude_and_no_text_are_counted_apart_and_never_scored(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest, testset
@@ -267,7 +260,6 @@ def test_the_acceptance_exits_0_only_when_every_line_matches(sample_setup, tmp_p
     capsys.readouterr()
 
 
-@fix
 def test_pages_registered_under_two_names_are_noted_in_the_record(sample_setup, tmp_path):
     """test-sets: Built from the catalogue, never from the desk
 
