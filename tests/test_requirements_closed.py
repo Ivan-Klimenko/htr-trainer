@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_card_a_pictures.py": "card A T1", "test_old_test_build.py": "re-cut frozen lines", "test_old_test_forms.py": "l49b", "test_reading_rules.py": "T1b", "test_official_read_rules.py": "official read", "test_read.py": "corrected for the official read"}    # tests-first files of the step in progress
+BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_card_a_pictures.py": "card A T1", "test_old_test_build.py": "re-cut frozen lines", "test_old_test_forms.py": "l49b", "test_reading_rules.py": "T1b", "test_official_read_rules.py": "official read", "test_read.py": "corrected for the official read", "test_card_scoring.py": "scoring on every card"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
