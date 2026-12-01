@@ -10,9 +10,6 @@ import io
 
 import pytest
 
-form = pytest.mark.xfail(strict=True, reason="tests-first: the line-map forms and the atomic import (2026-12-01)")
-
-
 def _png(w=200, h=30):
     from PIL import Image
 
@@ -37,7 +34,6 @@ PAGES = {"docOA/p01.jpg", "botX/p01.jpg", "tch_wl/p02.jpg", "docOD/p01.jpg"}
 PAGE_MAP = {"pa": "docOA/p01.jpg", "pd": "docOD/p01.jpg"}
 
 
-@form
 @pytest.mark.parametrize("value", ["pa|box|10,20,300,60", "pa|10,20,300,60"])
 def test_a_box_line_gets_a_label_of_its_own_in_both_spellings(crops, value):
     """test-sets: Built from the catalogue, never from the desk"""
@@ -48,7 +44,6 @@ def test_a_box_line_gets_a_label_of_its_own_in_both_spellings(crops, value):
     assert (e["label"], e["no_layout_line"], e["box"], e["map_form"]) == ("docOA/p01/o3", True, [10, 20, 300, 60], "box")
 
 
-@form
 @pytest.mark.parametrize("prefix", ["teacher", "old"])
 def test_teacher_and_old_lines_resolve_their_page_by_name_from_the_stem(crops, prefix):
     """test-sets: The fixed teacher draw is a records file"""
@@ -61,7 +56,6 @@ def test_teacher_and_old_lines_resolve_their_page_by_name_from_the_stem(crops, p
         ("botX/p01/l13", "botX/p01.jpg", prefix), ("tch_wl/p02/l1", "tch_wl/p02.jpg", prefix)]
 
 
-@form
 def test_a_teacher_line_whose_page_is_not_registered_is_refused_by_name(crops):
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest
@@ -71,7 +65,6 @@ def test_a_teacher_line_whose_page_is_not_registered_is_refused_by_name(crops):
         oldtest.build_input([_row(stem, "botY")], crops, {stem: f"teacher|{stem}"}, PAGE_MAP, page_names=PAGES)
 
 
-@form
 def test_a_whole_document_entry_is_never_a_line(crops):
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest
@@ -84,7 +77,6 @@ def test_a_whole_document_entry_is_never_a_line(crops):
         oldtest.build_input([_row("docOD", "docOD")], crops, {"docOD": "modern|docOD"}, PAGE_MAP, page_names=PAGES)
 
 
-@form
 @pytest.mark.parametrize("value, message", [("dev|rp__docOA__p01__l1", "a development-line key in an old test: {stem}"),
                                             ("weird|x", "{stem}: an unknown line map form 'weird|x'")])
 def test_development_keys_and_unknown_forms_are_refused_by_name(crops, value, message):
@@ -98,7 +90,6 @@ def test_development_keys_and_unknown_forms_are_refused_by_name(crops, value, me
         oldtest.build_input([_row(stem, "docOA")], crops, {stem: value}, PAGE_MAP, page_names=PAGES)
 
 
-@form
 def test_the_form_count_check_prints_its_table_and_stops_on_an_unknown_form():
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest
@@ -112,7 +103,6 @@ def test_the_form_count_check_prints_its_table_and_stops_on_an_unknown_form():
         oldtest.map_forms({**good, "s7": "weird|x"})
 
 
-@form
 def test_a_failure_mid_copy_leaves_nothing_under_the_inputs_name(sample_setup, tmp_path, monkeypatch, capsys):
     """test-sets: Owner changes enter only through the ledger
 

@@ -109,6 +109,19 @@ class PageStore:
         return _ListedPage(self.rows[name])
 
 
+PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
+
+
+def page_names(cfg):
+    """Every registered page's name: the pages manifest's names, or for a folder of pictures (the packaged sample) the
+    picture files in it."""
+    listed = manifest_rows(cfg)
+    if listed is not None:
+        return sorted(listed)
+    folder = check_input(cfg, "pages", "read")
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.suffix.lower() in PICTURE_SUFFIXES)
+
+
 def page_store(cfg):
     return PageStore(cfg)
 

@@ -13,7 +13,10 @@ line of its own, cut by the owner's fix in the ledger or frozen as the old test'
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 FROZEN_NOTE = "no cut on the page; picture as frozen in the old test"
@@ -41,33 +44,119 @@ def _cut_source(cut):
     return "owner fix" if str(cut or "").startswith("owner fix") else "frozen"
 
 
-def _label(stem, line_map, page_map):
-    """-> (label, page name, page id, box or None) for an old stem."""
-    value = line_map.get(stem)
-    if value is None:
-        raise OldTestError(f"{stem}: not in the line map")
-    page_id, line = value.rsplit("|", 1)
+TEACHER_STEM = re.compile(r"^teacher__(?P<doc>.+)__(?P<page>p\d+)__(?P<line>l\d+)$")
+BOX = re.compile(r"^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){3}$")
+PREFIXES = {"teacher": "teacher", "old": "old", "dev": "dev", "modern": "document"}
+FORMS = ("layout line", "box", "teacher", "old", "dev", "document")
+
+
+def map_form(value):
+    """The form of one line-map value: "layout line" (<page id>|l<n>), "box" (<page id>|box|x0,y0,x1,y1 or the plain
+    <page id>|x0,y0,x1,y1), "teacher" or "old" (<prefix>|<teacher stem>), "dev" (dev|<stem>), "document"
+    (modern|<doc>); None for anything else."""
+    parts = str(value).split("|")
+    if len(parts) == 2 and parts[0] in PREFIXES and parts[1]:
+        return PREFIXES[parts[0]]
+    if len(parts) == 2 and re.fullmatch(r"l\d+", parts[1]):
+        return "layout line"
+    if (len(parts) == 2 and BOX.match(parts[1])) or (len(parts) == 3 and parts[1] == "box" and BOX.match(parts[2])):
+        return "box"
+    return None
+
+
+def map_forms(line_map):
+    """How many values of a line map are in each form (the forms present); an unknown form is refused, counted and
+    shown by its first key."""
+    counts, unknown = {}, []
+    for key, value in line_map.items():
+        found = map_form(value)
+        if found is None:
+            unknown.append((key, value))
+        else:
+            counts[found] = counts.get(found, 0) + 1
+    if unknown:
+        n, (key, value) = len(unknown), unknown[0]
+        raise OldTestError(f"the line map holds an unknown form: {n} value{'s' if n != 1 else ''} "
+                           f"(e.g. {key} = '{value}')")
+    return {f: counts[f] for f in FORMS if f in counts}
+
+
+def forms_table(counts):
+    """The form counts as a printable table, one form per row."""
+    width = max([len("form")] + [len(f) for f in counts])
+    rows = [f"{'form'.ljust(width)}  values"] + [f"{f.ljust(width)}  {n}" for f, n in counts.items()]
+    return "\n".join(rows + [f"{'all'.ljust(width)}  {sum(counts.values())}"])
+
+
+def _page_of(stem, page_id, page_map):
     page_name = page_map.get(page_id)
     if page_name is None:
         raise OldTestError(f"{stem}: no page for the page id {page_id}")
+    return page_name
+
+
+def _named_page(stem, doc, page, page_names):
+    """A page found by name (doc/page, any picture suffix) among the registered pages."""
+    found = sorted(n for n in page_names or () if n.rsplit(".", 1)[0] == f"{doc}/{page}")
+    if not found:
+        raise OldTestError(f"{stem}: no page {doc}/{page} among the registered pages")
+    return found[0]
+
+
+def _place(stem, line_map, page_map, page_names):
+    """An old stem's place by its line-map value -> {"map_form", "label", and for a line "page", "page_id", "box",
+    "no_layout_line"}."""
+    value = line_map.get(stem)
+    if value is None:
+        raise OldTestError(f"{stem}: not in the line map")
+    found = map_form(value)
+    parts = str(value).split("|")
+    if found is None:
+        raise OldTestError(f"{stem}: an unknown line map form '{value}'")
+    if found == "dev":
+        raise OldTestError(f"a development-line key in an old test: {stem}")
+    if found == "document":
+        return {"map_form": found, "label": parts[1]}
+    if found in ("teacher", "old"):
+        m = TEACHER_STEM.match(parts[1])
+        if m is None:
+            raise OldTestError(f"{stem}: a teacher stem that does not parse '{value}'")
+        page_name = _named_page(stem, m["doc"], m["page"], page_names)
+        return {"map_form": found, "label": f"{m['doc']}/{m['page']}/{m['line']}", "page": page_name, "page_id": None,
+                "box": None, "no_layout_line": False}
+    page_name = _page_of(stem, parts[0], page_map)
     stem_page = page_name.rsplit(".", 1)[0]
-    if re.fullmatch(r"l\d+", line):
-        return f"{stem_page}/{line}", page_name, page_id, None
+    if found == "layout line":
+        return {"map_form": found, "label": f"{stem_page}/{parts[1]}", "page": page_name, "page_id": parts[0],
+                "box": None, "no_layout_line": False}
     m = STEM.search(stem)
     n = int(m.group("n")) if m else 0
-    return f"{stem_page}/o{n}", page_name, page_id, [int(float(v)) for v in line.split(",")]
+    box = [int(float(v)) for v in parts[-1].split(",")]
+    return {"map_form": found, "label": f"{stem_page}/o{n}", "page": page_name, "page_id": parts[0], "box": box,
+            "no_layout_line": True}
 
 
-def build_input(rows, crops, line_map, page_map, left=()):
-    """The old test's rows (and left-out lines, with their state and reason) -> entries, each crop by sha256."""
+def build_input(rows, crops, line_map, page_map, left=(), page_names=None):
+    """The old test's rows (and left-out lines, with their state and reason) -> entries, each crop by sha256. Each
+    stem is placed by its line-map value's form (`map_form`); a teacher or old stem's page is found by name among
+    `page_names`; a whole document ("modern|<doc>") is a document entry, never a line, and only among the left-out
+    lines."""
     crops = Path(crops)
     out = []
     for r in list(rows) + list(left):
-        label, page_name, page_id, box = _label(r["stem"], line_map, page_map)
-        entry = {"stem": r["stem"], "doc": r["doc"], "label": label, "page": page_name, "page_id": page_id,
-                 "text": r.get("text"), "cut_source": _cut_source(r.get("cut")), "cut": r.get("cut"),
-                 "no_layout_line": box is not None, "box": box}
-        if r in rows:
+        scored = r in rows
+        place = _place(r["stem"], line_map, page_map, page_names)
+        if place["map_form"] == "document":
+            if scored:
+                raise OldTestError(f"{place['label']}: a whole-document entry among the scored rows")
+            out.append({"stem": r["stem"], "doc": r["doc"], "kind": "document", "label": place["label"],
+                        "map_form": "document", "set": None, "state": r["state"], "reason": r["reason"]})
+            continue
+        entry = {"stem": r["stem"], "doc": r["doc"], "label": place["label"], "page": place["page"],
+                 "page_id": place["page_id"], "text": r.get("text"), "cut_source": _cut_source(r.get("cut")),
+                 "cut": r.get("cut"), "no_layout_line": place["no_layout_line"], "box": place["box"],
+                 "map_form": place["map_form"]}
+        if scored:
             entry.update({"set": SETS[r["set"]], "state": "in test"})
         else:
             entry.update({"set": None, "state": r["state"], "reason": r["reason"]})
@@ -137,6 +226,11 @@ def _apply_text_sources(entries, sources):
         by_stem[stem]["text_source"] = sources[stem]
 
 
+def _copy_crop(src, dst):
+    """One crop copied byte for byte (never decoded or re-encoded)."""
+    shutil.copyfile(src, dst)
+
+
 def _copy_crops(entries, crops_root, folder):
     """Each crop copied unchanged into <folder>/crops/<sha256><its extension>, the copy's sha256 checked; the entry
     names the copy and keeps the old path in "from". -> how many files were copied."""
@@ -152,7 +246,7 @@ def _copy_crops(entries, crops_root, folder):
             raise OldTestError(f"{old}: the file changed while it was imported")
         name = f"{CROPS}/{sha}{Path(old).suffix}"
         if name not in copied:
-            (folder / name).write_bytes(data)
+            _copy_crop(Path(crops_root) / old, folder / name)
             if _sha256((folder / name).read_bytes()) != sha:
                 raise OldTestError(f"{name}: the copy differs from {old}")
             copied[name] = old
@@ -160,26 +254,53 @@ def _copy_crops(entries, crops_root, folder):
     return len(copied)
 
 
-def import_old_test(cfg, name, rows_path, left_path, crops_root, text_sources_path=None):
-    """The old test's rows and left-out lines -> the old-test input, written once: each stem named through the line
-    and page maps, a named text source on its stems, every crop copied into the input by its sha256 (bytes unchanged,
-    the old path kept), entries.json with where it all came from. Every check runs before anything is written.
-    -> a summary {"entries", "by_set", "by_state", "crops"}."""
+def _write_atomically(folder, entries, crops_root, source):
+    """The crops and entries.json written into a temporary folder beside the input, renamed into place only when all
+    of it is written; on any failure the temporary folder is removed and nothing is left under the input's name.
+    -> how many crops were copied."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    temporary = Path(tempfile.mkdtemp(prefix=f".{INPUT}.being-written-", dir=folder.parent))
+    try:
+        copied = _copy_crops(entries, crops_root, temporary)
+        write_input(temporary, entries, source)
+        if folder.exists():
+            folder.rmdir()                       # an empty input folder only (checked before)
+        os.rename(temporary, folder)
+    except OSError as e:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise OldTestError(f"the import stopped and wrote nothing: {e}") from None
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+    return copied
+
+
+def import_old_test(cfg, name, rows_path, left_path, crops_root, text_sources_path=None, say=None):
+    """The old test's rows and left-out lines -> the old-test input, written once: first the line map's form counts
+    (`say`, an unknown form stops it), then each stem placed by its form (a teacher page found by name among the
+    registered pages), a named text source on its stems, every crop copied into the input by its sha256 (bytes
+    unchanged, the old path kept), entries.json with where it all came from. Every check runs before anything is
+    written, and the input appears whole or not at all. -> a summary {"entries", "by_set", "by_state", "crops"}."""
+    from .pages_layout import page_names
     from .roots import check_input
 
     folder = check_input(cfg, INPUT, "read")
+    line_map, page_map = _maps(cfg)
+    counts = map_forms(line_map)
+    if say:
+        say(forms_table(counts))
     if (folder / ENTRIES).exists():
         raise OldTestError(f"{INPUT}/{ENTRIES} exists; the old-test input is written once")
-    line_map, page_map = _maps(cfg)
+    if folder.exists() and any(folder.iterdir()):
+        raise OldTestError(f"{INPUT} holds files but no {ENTRIES}; it is not written over")
     rows, left = _jsonl(rows_path), _jsonl(left_path)
-    entries = build_input(rows, crops_root, line_map, page_map, left=left)
+    entries = build_input(rows, crops_root, line_map, page_map, left=left, page_names=page_names(cfg))
     source = {"name": name, "rows_sha256": _sha256(Path(rows_path).read_bytes()),
               "left_sha256": _sha256(Path(left_path).read_bytes()), "crops_root": str(crops_root)}
     if text_sources_path:
         _apply_text_sources(entries, json.loads(Path(text_sources_path).read_text(encoding="utf-8")))
         source["text_sources_sha256"] = _sha256(Path(text_sources_path).read_bytes())
-    copied = _copy_crops(entries, crops_root, folder)
-    write_input(folder, entries, source)
+    copied = _write_atomically(folder, entries, crops_root, source)
     by_set, by_state = {}, {}
     for e in entries:
         if e["set"]:
@@ -211,7 +332,8 @@ def _key_parts(key):
 
 def _names_page(entry, doc, page):
     """A key's page part names the entry's page: its old page id, or its name (doc/page without the suffix)."""
-    return entry["page_id"] == page or entry["page"].rsplit(".", 1)[0] == f"{doc}/{page}"
+    return (entry["page_id"] is not None and entry["page_id"] == page) or \
+        entry["page"].rsplit(".", 1)[0] == f"{doc}/{page}"
 
 
 def line_of_key(key, entries):
@@ -221,7 +343,7 @@ def line_of_key(key, entries):
     if parts is None:
         return None
     form, doc, page, line = parts
-    for e in entries:
+    for e in (x for x in entries if "page" in x):      # a whole-document entry names no line
         if form == "new" and e["doc"] == doc and _names_page(e, doc, page) and e["label"].rsplit("/", 1)[1] == line:
             return e["label"]
         if form == "stem":
@@ -271,9 +393,12 @@ def add_lines(entries, pages, layout_names, lines, by_key, split):
     from .stops import BuildStopped, CatalogueError
 
     pages_by_name = {name: h for h, page in pages.items() for name in page["names"]}
-    record = {"entries": len(entries), "placed": 0, "refused": [], "attached_to_layout_lines": []}
+    record = {"entries": len(entries), "placed": 0, "refused": [], "attached_to_layout_lines": [], "documents": []}
     for entry in entries:
         label, role = entry["label"], split.role(entry["doc"])
+        if entry.get("kind") == "document":          # a whole document left out of the old test: never a line
+            record["documents"].append(label)
+            continue
         why = _refusal(entry, pages_by_name, role)
         if why is not None:
             record["refused"].append({"label": label, "why": why})

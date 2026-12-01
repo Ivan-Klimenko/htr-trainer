@@ -98,7 +98,8 @@ def import_old_test(cfg, args):
         print("old test: --rows, --left and --crops-root are needed")
         return 1
     try:
-        done = oldtest.import_old_test(cfg, args.name, args.rows, args.left, Path(args.crops_root), args.text_sources)
+        done = oldtest.import_old_test(cfg, args.name, args.rows, args.left, Path(args.crops_root), args.text_sources,
+                                       say=print)
     except oldtest.OldTestError as e:
         print(f"old test: {e}")
         return 1
