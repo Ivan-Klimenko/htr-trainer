@@ -30,24 +30,30 @@ TABLE_AR = LINE_TABLE + '''
 keyed_by = "line map"
 stem = '^ar1__nplg__(?P<doc>[a-z0-9]+)__'
 
+[families.nplg]
+keyed_by = "line map"
+stem = '^nplg__(?P<doc>[a-z0-9]+)__'
+
 '''
 STEM = "nplg__t1__t1__p01__l04"
 
 
 def _old_rows():
-    """The made-up old ledger plus the envelope-like line: an early text under the plain stem, then the owner's cut fix
-    and a later text under the card-prefixed key; and one other waiting row on a line the old test does not hold."""
+    """The made-up old ledger plus the envelope-like line: an early text, the owner's cut fix and a later text under the
+    card-prefixed key, a note under the plain stem; and one other waiting row on a line the old test does not hold."""
     corners = [[0.1, 0.2], [0.9, 0.2], [0.9, 0.8], [0.1, 0.8]]
     return _rows(extra=[("answer", f"answer:ar1__{STEM}", "2026-01-06T09:00:00Z", {"text": "made-up early"}),
                         ("cutfix", f"cutfix:ar1__{STEM}", "2026-01-06T09:05:00Z", {"corners": corners}),
                         ("answer", f"answer:ar1__{STEM}", "2026-01-06T09:06:00Z", {"text": "made-up later"}),
-                        ("answer", "answer:ar1__nplg__t1__t1__p01__l09", "2026-01-06T09:07:00Z", {"text": "made-up z"})])
+                        ("answer", "answer:ar1__nplg__t1__t1__p01__l09", "2026-01-06T09:07:00Z", {"text": "made-up z"}),
+                        ("msg", f"msg:{STEM}", "2026-01-06T09:08:00Z", {"text": "made-up note"})])   # a note (research)
 
 
 def _files(setup):
     folder = setup["data_root"] / "import"
     _register(setup, _old_rows(), TABLE_AR)
-    line_map = {f"ar1__{STEM}": "bbbb000000000002|box|1,2,3,4"}       # the old line map names a box: waits (c2)
+    line_map = {f"ar1__{STEM}": "bbbb000000000002|box|1,2,3,4",       # the old line map names a box: waits (c2)
+                STEM: "bbbb000000000002|box|1,2,3,4"}
     roles = {"t1": "test"}
     extra = []
     for name, data in (("line_map", line_map), ("roles", roles)):
@@ -79,11 +85,14 @@ def test_the_waiting_rows_of_an_old_test_line_are_carried_to_it(setup):
 
     _files(setup)
     before = importing.dry_run(_cfg(setup), "before", NOW)
-    assert before["saves"]["waiting"] == 4                            # the box line's three rows + the other one
+    assert before["saves"]["waiting"] == 5                            # the box line's four rows + the other one
     _old_test(setup)
     acc = importing.dry_run(_cfg(setup), "after", NOW)
     assert acc["saves"]["waiting"] == 1                               # the line the old test does not hold still waits
-    assert acc["old_test_lines"] == {"rows": 3, "lines": 1, "labels": ["t1/p01/o1"]}
+    assert acc["old_test_lines"] == {"rows": 4, "lines": 1, "labels": ["t1/p01/o1"]}
+    by_seq = {e["fields"]["old_seq"]: e for c in json.loads((setup["output_root"] / "import" / "after" / "export.json")
+                                                             .read_text(encoding="utf-8"))["collections"].values() for e in c}
+    assert by_seq[14]["fields"].get("text") == "made-up note"           # the note carried with its old seq
     assert acc["unexplained"] == 0
     export = json.loads((setup["output_root"] / "import" / "after" / "export.json").read_text(encoding="utf-8"))
     carried = [e for c in export["collections"].values() for e in c if e["key"].endswith("/o1")]
@@ -115,4 +124,4 @@ def test_carried_rows_land_as_a_second_segment_and_the_first_is_untouched(setup)
         assert hashlib.sha256(b"".join(f.read_bytes() for f in sorted(p.rglob("*")) if f.is_file())).hexdigest() \
             == digest[p.name]
     added = ledger.read(home)[n_before:]
-    assert len(added) == 3 and sorted(r["fields"]["old_seq"] for r in added) == [10, 11, 12]
+    assert len(added) == 4 and sorted(r["fields"]["old_seq"] for r in added) == [10, 11, 12, 14]
