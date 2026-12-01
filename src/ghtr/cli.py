@@ -564,8 +564,13 @@ def cmd_trainset_check(args):
     last = latest_run(cfg, "catalogue")
     if last is None:
         raise InputRefused("catalogue: no build yet; the check compares the set with the newest catalogue")
-    trainset.check(cfg, args.name, catalogue.read_build(last))
+    plan = trainset.check(cfg, args.name, catalogue.read_build(last))
     print(f"trainset {args.name}: plan, loader, pictures, canaries and documents agree (catalogue {last.name})")
+    from .real_rows import NEAR_COPY_HELD
+
+    for reason, n in sorted(plan["exclusions"].items()):     # checked against the records and the hold list
+        if reason.startswith("a copy of ") or reason == NEAR_COPY_HELD:
+            print(f"absent: {reason}: {n} line{'s' if n != 1 else ''} (as the plan)")
     return 0
 
 

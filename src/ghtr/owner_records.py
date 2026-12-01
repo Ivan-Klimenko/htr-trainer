@@ -13,6 +13,7 @@ read by the training-set build.
 A source is an owner's decision (decision:<id>), a ledger record, or the owner's own words (owner_words:<name>, a file
 in records/owner_words); a decision written by anyone else is refused.
 """
+import hashlib
 import json
 import tomllib
 
@@ -30,6 +31,8 @@ LINE_REASONS = {"stamp": "stamp, not handwriting", "typed": "typed, not handwrit
                 "printed": "printed, not handwriting"}
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
 STALE = "turn mark made on an earlier cut: a re-cut line needs a new look"
+TAGS_LINES = "document_tags.toml [lines]"     # the line-tag part of the document tags, fingerprinted on its own
+RECORDS_FILES = "records_files"                # the plan's field: the sha256 of each records file a set was built with
 DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record"}
 
 
@@ -46,6 +49,20 @@ def copy_reason(copy_of):
 def _read(cfg, name):
     path = records_home(cfg, name)
     return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def fingerprints(cfg):
+    """The sha256 of each of these records a build reads, by name; only those that exist (none: an empty dict)."""
+    out = {}
+    for name in (PAGE_COPIES, TURN_MARKS):
+        path = records_home(cfg, name)
+        if path.is_file():
+            out[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    data = _read(cfg, TAGS)
+    if data is not None and "lines" in data:
+        text = json.dumps(data["lines"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        out[TAGS_LINES] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return out
 
 
 def _check_source(cfg, key, source, count):
@@ -275,6 +292,7 @@ class LineRecords:
         self.marks = marks_by_line(self.mark_rows, catalogue.lines)
         check_line_tags(self.tags, catalogue.lines)
         self.copy_names = {name for h in self.copies for name in catalogue.pages[h]["names"]}
+        self.files = fingerprints(cfg)
         self.applied, self.stale, self.copied, self.stamped = {t: [] for t in TURNS}, [], [], []
 
     def copy_reason(self, line):
@@ -317,4 +335,71 @@ class LineRecords:
                                  "refused": sorted(self.applied["upside down"]), "stale": sorted(self.stale)}
         if self.tags is not None:
             out["stamp_lines"] = {"rows_out": len(self.stamped), "lines": sorted(self.stamped)}
+        if self.files:                              # a set built with none of them gains no field
+            out[RECORDS_FILES] = dict(sorted(self.files.items()))
         return out
+
+
+# --- the written set's check --------------------------------------------------------------------------------------------
+
+def _lines(n):
+    return f"{n} line{'s' if n != 1 else ''}"
+
+
+def check_stale(plan, records):
+    """A set is checked against the records it was built with: one that now differs, appeared or went is stale."""
+    from .trainset_base import TrainSetError
+
+    built, now = plan.get(RECORDS_FILES, {}), records.files
+    for name in sorted(set(built) | set(now)):
+        if built.get(name) == now.get(name):
+            continue
+        if name == PAGE_COPIES and now.get(name):
+            pages = "; ".join(f"{row['page']}: recorded as a copy of {row['copy_of']}" for row in records.copy_rows)
+            raise TrainSetError(f"{pages or 'no page'} ({name} is not the one this set was built with): the set "
+                                "predates the record; build a new set")
+        said = "is gone since" if name not in now else "appeared since" if name not in built else "changed since"
+        raise TrainSetError(f"{name} {said} this set was built: the set predates the record; build a new set")
+
+
+def check_absent(plan, parts, catalogue, records, held, awaiting=frozenset()):
+    """No line of a copy page, of a held page, tagged not handwriting or marked upside down on its cut is in the set;
+    the lines left out as copies and as held count as the plan says. parts: {part name: rows}; held: {training page:
+    the kept-out page it looks like}. -> {reason: count} checked."""
+    from .split import TRAINING_ROLES, VALIDATION_ROLES
+    from .real_rows import NEAR_COPY_HELD
+    from .trainset_base import TrainSetError
+
+    for part, rows in parts.items():
+        for row in rows:
+            line = catalogue.lines.get(row["id"])
+            if line is None:
+                continue
+            where = f"{row['label']}: a line of {row['page']}"
+            if line["page"] in records.copies:
+                raise TrainSetError(f"{where}, {copy_reason(records.copies[line['page']])}, in the {part} rows")
+            kept = next((held[n] for n in line["page_names"] if n in held), None)
+            if kept:
+                raise TrainSetError(f"{where}, held as looking like {kept}, in the {part} rows")
+            tag = (records.tags or {}).get(line["label"])
+            if tag:
+                raise TrainSetError(f"{where}, tagged {tag['kind']}, in the {part} rows")
+            if records.marks.get(line["label"], {}).get(line["current_cut"]) == "upside down":
+                raise TrainSetError(f"{where}, its cut marked upside down, in the {part} rows")
+    want = {}
+    for line in catalogue.lines.values():
+        if line["role"] not in TRAINING_ROLES + VALIDATION_ROLES:
+            continue
+        if line["page"] in records.copies:
+            reason = copy_reason(records.copies[line["page"]])
+        elif (set(line["page_names"]) & set(held)
+              and not (line["label"] in awaiting and line["text"] is None and line["starting_text"] is None)):
+            reason = NEAR_COPY_HELD
+        else:
+            continue
+        want[reason] = want.get(reason, 0) + 1
+    said = plan["exclusions"]
+    for reason in sorted(set(want) | {r for r in said if r.startswith("a copy of ") or r == NEAR_COPY_HELD}):
+        if want.get(reason, 0) != said.get(reason, 0):
+            raise TrainSetError(f"{reason}: {_lines(want.get(reason, 0))}, the plan says {said.get(reason, 0)}")
+    return want

@@ -1,4 +1,4 @@
-"""The written-set check knows the page copies and the hold list (card A T2, 2026-12-02; tests first).
+"""The written-set check knows the page copies and the hold list (card A T2, 2026-12-02).
 
 `ghtr trainset check` (trainset_folder.check_folder) reads the owner's page copies (records/page_copies.toml) and the
 registered near-copy hold-out list as the build does: a set built with them passes, and the check states why the
@@ -18,9 +18,6 @@ NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 COPY_OF_A = "a copy of docA/p1.png"
 NEAR_COPY_HELD = "looks like a kept-out page: for the owner's look"
-
-CHECK = pytest.mark.xfail(strict=True, reason="tests-first: the written-set check knows the page copies and the hold "
-                                              "list (card A T2, 2026-12-02)")
 
 
 def _look_alikes(sample_setup, monkeypatch, pairs):
@@ -64,7 +61,6 @@ def _written(sample_setup, tmp_path):
     return cfg, cat, trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
 
 
-@CHECK
 def test_a_set_with_page_copies_and_the_hold_list_passes_its_check_and_says_why_rows_are_absent(
         sample_setup, monkeypatch, capsys):
     """training-set: The plan is what the trainer reads
@@ -96,7 +92,6 @@ def test_a_set_with_page_copies_and_the_hold_list_passes_its_check_and_says_why_
     assert f"absent: {NEAR_COPY_HELD}: 1 line (as the plan)" in out.out
 
 
-@CHECK
 def test_known_bad_a_copy_pages_line_in_the_written_set_fails_the_check_by_name(sample_setup, tmp_path, monkeypatch):
     """training-set: Split by document; test lines never train
 
@@ -115,7 +110,6 @@ def test_known_bad_a_copy_pages_line_in_the_written_set_fails_the_check_by_name(
         trainset.check_folder(cfg, folder, cat)
 
 
-@CHECK
 def test_known_bad_a_held_pages_line_in_the_written_set_fails_the_check_by_name(sample_setup, tmp_path, monkeypatch):
     """training-set: Split by document; test lines never train
 
@@ -133,7 +127,6 @@ def test_known_bad_a_held_pages_line_in_the_written_set_fails_the_check_by_name(
         trainset.check_folder(cfg, folder, cat)
 
 
-@CHECK
 def test_known_bad_a_count_that_differs_from_the_plan_fails_the_check_by_reason(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads
 
@@ -154,7 +147,6 @@ def test_known_bad_a_count_that_differs_from_the_plan_fails_the_check_by_reason(
         trainset.check_folder(cfg, folder, cat)
 
 
-@CHECK
 def test_a_set_built_before_a_copy_record_is_reported_stale_never_passed(sample_setup, tmp_path):
     """training-set: Split by document; test lines never train
 

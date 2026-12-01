@@ -51,12 +51,13 @@ def near_copy_pairs(pages, role_of, pages_dir):
 def check_near_copies(catalogue, pages_dir, listed=None):
     """No page of a training document looks like a page of a document kept out of training, unless the pair is on
     the registered hold-out list; -> the training pages held out by the list."""
-    return near_copy_screen(catalogue, pages_dir, listed)[0]
+    return set(near_copy_screen(catalogue, pages_dir, listed)[0])
 
 
 def near_copy_screen(catalogue, pages_dir, listed=None, copies=frozenset()):
     """The screen, with the pages recorded as copies (by any of their names) carrying no role: a pair whose kept-out
-    page is a copy is no pair. -> (training pages held out by the list, listed training pages the copies release)."""
+    page is a copy is no pair. -> ({training page held out by the list: the kept-out page it looks like}, listed
+    training pages the copies release)."""
     pairs = near_copy_pairs(catalogue.pages.values(),
                             lambda doc: catalogue.record["split"].get(doc, {}).get("role", "training"), pages_dir)
     allowed = {(p["training"], p["kept"]) for p in (listed or [])}
@@ -64,9 +65,9 @@ def near_copy_screen(catalogue, pages_dir, listed=None, copies=frozenset()):
     for p in live:
         if (p["training"], p["kept"]) not in allowed:
             raise TrainSetError(f"{p['training']} looks like {p['kept']} (a {p['role']} page)")
-    held = {p["training"] for p in live}
+    held = {p["training"]: p["kept"] for p in live}
     released = {p["training"] for p in pairs if p["kept"] in copies and (p["training"], p["kept"]) in allowed}
-    return held, sorted(released - held)
+    return held, sorted(released - set(held))
 
 
 def check_language(rows):

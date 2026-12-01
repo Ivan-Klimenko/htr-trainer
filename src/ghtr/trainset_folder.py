@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from .loader import read_manifest, read_pass
-from .real_rows import check_against_tags, check_labels, check_language, check_near_copies, owner_text_on
+from .real_rows import check_against_tags, check_labels, check_language, near_copy_screen, owner_text_on
 from .render import RENDERER, render
 from .pages_layout import page_store
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, records_home, run_folder
@@ -68,6 +68,21 @@ def canary_picture(pages_dir, row, plan):
                         row.get("baseline"), owner_fix=row.get("picture_ends") == OWNER_FIX_ENDS, ends_rule=rule)
 
 
+def check_owner_records(cfg, plan, parts, catalogue, pages_dir):
+    """The set against the owner's page and line records and the near-copy hold-out list, as the build read them: a set
+    built before a record changed is stale; a copy page's or a held page's line in the set, or a count other than the
+    plan's, fails by name. -> {reason: lines} checked absent."""
+    from .owner_records import LineRecords, check_absent, check_stale
+    from .trainset import optional_input
+
+    records = LineRecords(cfg, catalogue, catalogue.record["ledger_count"])
+    check_stale(plan, records)
+    held, _ = near_copy_screen(catalogue, pages_dir, optional_input(cfg, "near_copy_holdout", "pairs.json", []),
+                               records.copy_names)
+    awaiting = set(optional_input(cfg, "awaiting_owner", "lines.json", {}))
+    return check_absent(plan, parts, catalogue, records, held, awaiting)
+
+
 def check_folder(cfg, folder, catalogue):
     """The plan, the trainer's loader, the pictures, the documents, the labels and the canaries agree."""
     folder = Path(folder)
@@ -99,7 +114,7 @@ def check_folder(cfg, folder, catalogue):
             line = catalogue.lines.get(row["id"])
             if line is not None and line["role"] not in allowed:
                 raise TrainSetError(f"{row['label']}: a {line['role']} line in the {part} rows")
-    check_near_copies(catalogue, pages_dir)
+    check_owner_records(cfg, plan, {"training": rows, "validation": validation}, catalogue, pages_dir)
     check_language(rows + synthetic)
     check_labels(rows + validation + synthetic)
     count = catalogue.record["ledger_count"]

@@ -259,8 +259,9 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     pages_dir = page_store(cfg)
     count, decisions = catalogue.record["ledger_count"], records_home(cfg, "decisions")
     records = LineRecords(cfg, catalogue, count)
-    near_held, back_from_hold = near_copy_screen(
+    held_by, back_from_hold = near_copy_screen(
         catalogue, pages_dir, optional_input(cfg, "near_copy_holdout", "pairs.json", []), records.copy_names)
+    near_held = set(held_by)
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
     never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
     try:
