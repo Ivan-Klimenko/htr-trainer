@@ -9,12 +9,9 @@ import json
 import shutil
 from datetime import datetime, timezone
 
-import pytest
-
 from conftest import SAMPLE_INPUTS, SAMPLE_RECORDS, stamp_for, write_config
 
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
-tw = pytest.mark.xfail(strict=True, reason="tests-first: testset build --workers (2026-12-02)")
 BUILD_TIMES = ("built_at",)                   # the version's own build time; the catalogue's is compared without it
 
 
@@ -49,7 +46,6 @@ def _without_times(record):
     return out
 
 
-@tw
 def test_a_version_built_with_workers_is_the_serial_one(sample_setup, tmp_path, capsys):
     """test-sets: Frozen versions; the newest is current"""
     serial = _build(sample_setup, tmp_path, 1)

@@ -17,7 +17,6 @@ from conftest import stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 ALL = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
-t4 = pytest.mark.xfail(strict=True, reason="tests-first: one training set per experiment, shared by its seeds (2026-12-02)")
 
 
 def _seed_card(sample_setup, card_id, seed, trainset, experiment="X1"):
@@ -55,7 +54,6 @@ def _sheet_and_approve(cfg, tests_home, card_id):
     cards.approve(cfg, card_id, words="made-up words: run this seed", via="the test")
 
 
-@t4
 def test_the_seeds_of_one_experiment_train_on_one_set_named_in_both_receipts(sample_setup, tmp_path):
     """training: Start receipt"""
     from ghtr import cards, train, trainset
@@ -78,7 +76,6 @@ def test_the_seeds_of_one_experiment_train_on_one_set_named_in_both_receipts(sam
     assert sorted(p.name for p in (sample_setup["output_root"] / "trainsets").iterdir()) == ["X1-train"]
 
 
-@t4
 def test_one_build_for_an_experiments_seeds_writes_one_set(sample_setup, tmp_path, capsys):
     """training-set: Never rebuilt in place
 
@@ -101,7 +98,6 @@ def test_one_build_for_an_experiments_seeds_writes_one_set(sample_setup, tmp_pat
     assert plan["experiment"] == "X1"
 
 
-@t4
 def test_two_seeds_of_one_experiment_naming_different_sets_are_refused_at_preflight(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards, trainset
@@ -115,4 +111,31 @@ def test_two_seeds_of_one_experiment_naming_different_sets_are_refused_at_prefli
         _sheet_and_approve(cfg, tests_home, card_id)
     with pytest.raises(cards.CardError, match=r"C0092: experiment X1 trains on one set; its seeds name X1-train "
                                               r"\(C0091\) and X1-other \(C0092\)"):
+        cards.preflight(cfg, "C0092")
+
+
+def test_the_seeds_of_one_experiment_may_differ_only_in_the_seed(sample_setup, tmp_path):
+    """cards: A card before every run, approved by the owner
+
+    The seed cards of one experiment differ only in their id and their seed (their training set is the shared one): a
+    second seed whose recipe or data differs in any other value is refused at preflight, every differing name listed.
+    The set's plan records the experiment's cards."""
+    from ghtr import cards, trainset
+
+    _seed_card(sample_setup, "C0091", 1, "X1-train")
+    _seed_card(sample_setup, "C0092", 2, "X1-train")
+    path = sample_setup["records_root"] / "cards" / "C0092.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace("lr = 0.003\n", "lr = 0.004\n", 1), encoding="utf-8")
+    legacy = sample_setup["records_root"] / "legacy_picture_rule.toml"          # listed as it now is
+    text = "\n".join(x for x in legacy.read_text(encoding="utf-8").splitlines() if not x.startswith("C0092 = "))
+    legacy.write_text(text + f'\nC0092 = "{hashlib.sha256(path.read_bytes()).hexdigest()}"\n', encoding="utf-8")
+    cfg, cat, tests_home = _prepared(sample_setup, tmp_path)
+    first = cards.load(cfg, "C0091")
+    ts = trainset.build(cfg, cat, first.trainset, first.trainset_params(), NOW)
+    assert ts.plan["experiment"] == "X1" and ts.plan["experiment_cards"] == ["C0091", "C0092"]
+    trainset.write(cfg, ts)
+    for card_id in ("C0091", "C0092"):
+        _sheet_and_approve(cfg, tests_home, card_id)
+    cards.preflight(cfg, "C0091")
+    with pytest.raises(cards.CardError, match=r"C0092: experiment X1's seeds must differ only in the seed; lr differs"):
         cards.preflight(cfg, "C0092")
