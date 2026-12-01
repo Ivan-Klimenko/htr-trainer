@@ -37,12 +37,19 @@ def _ready(sample_setup, tmp_path, exports=ALL):
 def test_approving_a_changed_legacy_card_is_refused(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner
 
-    Rule (agreed 2026-12-01): approving a listed legacy card whose sha256 is not the listed one is refused when an
-    approval under the listed hash is on record (the legacy cards are the ones approved before the rule)."""
+    Rule (agreed 2026-12-01, corrected the same day): approving a listed legacy card whose sha256 is not the listed one
+    is refused when its entry is marked approved (on the server: FC1b's two cards; the sample's entries carry no
+    mark)."""
     from ghtr import cards
 
+    import re
+
     cfg, tests_home = _ready(sample_setup, tmp_path)
-    cards.approve(cfg, "C0001", words="made-up words", via="the test")     # approved under the listed hash
+    legacy = sample_setup["records_root"] / "legacy_picture_rule.toml"       # corrected 2026-12-01: the mark, not
+    text = legacy.read_text(encoding="utf-8")                                 # the approval history, decides
+    text = re.sub(r'^C0001 = "([0-9a-f]{64})"$', r'C0001 = { sha256 = "\1", approved = true }', text, flags=re.M)
+    assert "approved = true" in text
+    legacy.write_text(text, encoding="utf-8")
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
     path.write_text(path.read_text(encoding="utf-8") + "\n# made-up: an edit after the listing\n", encoding="utf-8")
     card = cards.load(cfg, "C0001")                                   # loads: listed by id
@@ -75,7 +82,7 @@ def test_the_legacy_file_states_its_rule_in_its_header():
 
     text = files("ghtr").joinpath("sample", "records", "legacy_picture_rule.toml").read_text(encoding="utf-8")
     assert text.startswith("# Cards listed here may omit picture_ends (they load by id); approving one whose sha256 is not "
-                           "the listed one is refused when an approval under the listed hash is on record.\n")
+                           "the listed one is refused when its entry is marked approved.\n")   # corrected 2026-12-01
 
 
 @pf

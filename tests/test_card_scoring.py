@@ -37,7 +37,7 @@ judged_against = {{ card = "C0001", score = "{judged}" }}
 
 
 def _card(sample_setup, card_id="C0097", scoring=True, official="as labelled", judged="official", scored=1,
-          separate_rule=True):
+          separate_rule=True, view="T/1"):
     """C0001's content under a new id that names its end rule, with or without a [scoring] section."""
     from ghtr import scoring as scoring_module
 
@@ -45,6 +45,9 @@ def _card(sample_setup, card_id="C0097", scoring=True, official="as labelled", j
     text = (folder / "C0001.toml").read_text(encoding="utf-8").replace('id = "C0001"', f'id = "{card_id}"')
     text = text.replace('trainset = "C0001-train"', f'trainset = "{card_id}-train"\npicture_ends = "1 body"', 1)
     text = text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the card names its rule"\n', 1)
+    if view:                                                       # a new card names the kind its model trains on
+        text = text.replace('model = "tiny-sample"', f'model = "tiny-sample"\nview = "{view}"', 1)
+        text = text.replace("[sources]\n", '[sources]\nview = "made-up: the kind the model trains on"\n', 1)
     if scoring:
         block = SCORING.format(rule=scoring_module.AS_LABELLED_RULE, scored=scored, judged=judged)
         block = block.replace('official = "as labelled"', f'official = "{official}"')
@@ -211,16 +214,28 @@ def test_view_mismatch_is_derived_where_it_can_be(sample_setup, view, words, mes
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
 
-    card_id = _card(sample_setup)
+    card_id = _card(sample_setup, view=view or "T/1")             # corrected 2026-12-01: the plain case names T/1
     path = sample_setup["records_root"] / "cards" / f"{card_id}.toml"
     text = path.read_text(encoding="utf-8").replace(
         'view_mismatch = "none: the model trains on plain pictures, as it is officially read"', f'view_mismatch = "{words}"')
-    if view:
-        text = text.replace('model = "tiny-sample"', f'model = "tiny-sample"\nview = "{view}"', 1)
-        text = text.replace("[sources]\n", '[sources]\nview = "made-up: the taller view"\n', 1)
     path.write_text(text, encoding="utf-8")
     with pytest.raises(cards.CardError, match=message):
         cards.load(_cfg(sample_setup), card_id)
     fixed = ("trains on V2/2 pictures, officially read from plain ones" if view else "none: plain, as read")
     path.write_text(text.replace(f'view_mismatch = "{words}"', f'view_mismatch = "{fixed}"'), encoding="utf-8")
     cards.load(_cfg(sample_setup), card_id)
+
+
+
+@sc
+def test_a_new_card_must_name_the_picture_kind_its_model_trains_on(sample_setup):
+    """cards: A card before every run, approved by the owner
+
+    Research 2026-12-01: nothing about what the model sees is inferred from an absent field; a listed legacy card
+    may omit it."""
+    from ghtr import cards
+
+    card_id = _card(sample_setup, view=None)
+    with pytest.raises(cards.CardError, match=r"C0097: names no picture kind \(view\); only a listed legacy card may "
+                                              r"omit it"):
+        cards.load(_cfg(sample_setup), card_id)
