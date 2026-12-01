@@ -2,8 +2,9 @@
 
 `ghtr import old-test NAME --rows FILE --left FILE --crops-root DIR [--text-sources FILE]` reads the old test's rows
 (line, set, text, cut, picture path) and its left-out lines (state and reason) once, maps each old stem to a line
-through the registered line and page maps, records every crop by sha256 under its path relative to the crops root (read
-only, never copied), applies a named text source to the stems it names, and writes the old-test input once. All
+through the registered line and page maps, copies every crop into the input's own folder content-addressed by sha256
+(verified after the copy; the old path kept as provenance), applies a named text source to the stems it names, and
+writes the old-test input once. From then on nothing is read from the source folder. All
 names and texts here are made up.
 """
 import hashlib
@@ -70,13 +71,23 @@ def test_the_import_writes_every_line_with_its_crop_by_hash_once(sample_setup, t
                             "nplg__docOC__docOC__p01__l01"}
     a = entries["nplg__docOA__docOA__p01__l01"]
     assert a["label"] == "docOA/p01/l1" and a["cut_source"] == "owner fix" and a["set"] == "headline"
-    assert a["crop"] == {"path": "crops/a.png", "sha256": hashlib.sha256((old / "crops" / "a.png").read_bytes()).hexdigest()}
+    sha = hashlib.sha256((old / "crops" / "a.png").read_bytes()).hexdigest()
+    assert a["crop"]["sha256"] == sha and a["crop"]["from"] == "crops/a.png"          # provenance: the old path
+    stored = sample_setup["data_root"] / "old_test" / a["crop"]["path"]
+    assert a["crop"]["path"] == f"crops/{sha}.png" and hashlib.sha256(stored.read_bytes()).hexdigest() == sha
     assert entries["nplg__docOB__docOB__p01__l01"]["cut_source"] == "frozen"
     c = entries["nplg__docOC__docOC__p01__l01"]
     assert (c["set"], c["state"], c["reason"]) == (None, "excluded", "made-up")
     assert record["source"]["rows_sha256"] == hashlib.sha256((tmp_path / "rows.jsonl").read_bytes()).hexdigest()
     assert record["source"]["crops_root"] == str(old)
-    assert not (sample_setup["data_root"] / "old_test" / "crops").exists()      # crops read in place, never copied
+    import shutil
+
+    from ghtr import oldtest
+    from ghtr.config import load
+    shutil.rmtree(old)                                                           # the source folder gone
+    entries, crops = oldtest.read_input(load(sample_setup["config"]))
+    assert oldtest.read_crop(next(e for e in entries if e["stem"] == a["stem"]), crops) == stored.read_bytes()
+    _files(sample_setup, tmp_path)
     assert _run(sample_setup, tmp_path) == 1                                     # written once
 
 
