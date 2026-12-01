@@ -15,13 +15,11 @@ import pytest
 
 from conftest import add_saves, stamp_for, sync_exports
 
-src = pytest.mark.xfail(strict=True, reason="tests-first: source identity of imported saves (0.2.26)")
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 OLD_FIX = {"box": [10, 20, 600, 60], "imported_from": "old ledger seq 9", "old_seq": 9}
 WITH_UNIT = {**OLD_FIX, "unit": "corners in page-relative units of the old desk"}
 
 
-@src
 def test_a_known_source_is_never_appended_again(sample_setup, tmp_path):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import ledger
@@ -48,7 +46,6 @@ def _ledger_with_a_repeat(sample_setup, tmp_path):
     return home
 
 
-@src
 def test_a_repeated_source_is_read_once_and_listed(sample_setup, tmp_path):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import catalogue
@@ -66,7 +63,6 @@ def test_a_repeated_source_is_read_once_and_listed(sample_setup, tmp_path):
     assert sum(1 for s in line["saves"] if s["kind"] == "cut fix" and s["fields"].get("old_seq") == 9) == 1
 
 
-@src
 def test_the_dry_run_states_what_it_would_add_and_the_apply_checks_it(tmp_path, sample_setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from conftest import SAMPLE_INPUTS, write_config
@@ -95,3 +91,30 @@ def test_the_dry_run_states_what_it_would_add_and_the_apply_checks_it(tmp_path, 
     with pytest.raises(importing.ImportStopped, match=r"the ledger changed since the dry run third: it would now add 0 "
                                                        r"records, the dry run said 1"):
         importing.apply(cfg, "third")
+
+
+def test_a_dry_run_without_its_would_add_count_is_never_applied(tmp_path, sample_setup):
+    """ledger: The existing owner ledger is imported once, completely
+
+    A dry run made by a release that did not state what it would add (as the one that re-appended 257 records) is
+    refused at apply: it must be run again (added 2026-12-01; the helper's first choice applied it unchecked)."""
+    import json
+
+    from conftest import SAMPLE_INPUTS, write_config
+    from test_import import NOW, _register, _rows
+
+    from ghtr import importing
+    from ghtr.config import load
+
+    config = write_config(tmp_path / "ghtr_import.toml", sample_setup["roots"], {**SAMPLE_INPUTS, "import": ["read", "list"]})
+    _register(sample_setup, _rows())
+    cfg = load(config)
+    importing.dry_run(cfg, "old", NOW)
+    path = sample_setup["output_root"] / "import" / "old" / "accounting.json"
+    acc = json.loads(path.read_text(encoding="utf-8"))
+    acc.pop("would_add")                                                 # as an older release wrote it
+    path.chmod(0o644)
+    path.write_text(json.dumps(acc), encoding="utf-8")
+    with pytest.raises(importing.ImportStopped, match=r"dry run old states no would-add count: run the dry run again "
+                                                       r"with this release"):
+        importing.apply(cfg, "old")

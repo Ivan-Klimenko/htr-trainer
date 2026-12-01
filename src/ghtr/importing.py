@@ -369,8 +369,9 @@ def dry_run(cfg, name, now):
     accounting["unexplained"] += sum(len(x["missing"]) for x in accounting["store"].values())
     export = {"exported_at": rows[-1]["at"] if rows else now.isoformat(), "collections": dict(sorted(collections.items()))}
     folder = run_folder(cfg, "import", name)
-    files = {"export.json": json.dumps(export, ensure_ascii=False, indent=1) + "\n",
-             "listed.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in listed),
+    (folder / "export.json").write_text(json.dumps(export, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    accounting["would_add"] = would_add(cfg, folder / "export.json")
+    files = {"listed.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in listed),
              "accounting.json": json.dumps(accounting, ensure_ascii=False, indent=1) + "\n",
              "accounting.txt": summary(accounting),
              "confirm.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in confirm),
@@ -453,15 +454,47 @@ def summary(acc):
                          f"seq {d['bound_seq']}, {d['at']}), not the moment the owner acted")
         else:
             lines.append(f"date only: {d['why']}; {d['state']}")
+    if "would_add" in acc:
+        w = acc["would_add"]
+        kinds = ", ".join(f"{kind} {n}" for kind, n in w["by_kind"].items())
+        lines.append(f"would add {w['records']} records to the ledger" + (f": {kinds}" if kinds else ""))
     lines.append(f"unexplained: {acc['unexplained']}")
     return "\n".join(lines) + "\n"
 
 
+APPLIED = "applied.json"      # written in the dry run's folder when it is applied (a repeat apply adds nothing)
+
+
+def would_add(cfg, export_path):
+    """What syncing the export would add to the current records ledger, by the sync's own rule (an imported save by
+    its source): {"records", "by_kind": {collection: n}}."""
+    home = records_home(cfg, "ledger")
+    records = ledger.read(home) if home.is_dir() else []
+    by_kind = {}
+    for save in ledger.new_saves(records, ledger.read_export(export_path)):
+        by_kind[save["collection"]] = by_kind.get(save["collection"], 0) + 1
+    return {"records": sum(by_kind.values()), "by_kind": dict(sorted(by_kind.items()))}
+
+
 def apply(cfg, name):
-    """Make a dry run current: sync its export into the records ledger (content identity: a repeat adds nothing)."""
+    """Make a dry run current: sync its export into the records ledger (an imported save by its source: a repeat adds
+    nothing), refused when the ledger would now take another number of records than the dry run said."""
     release.require("applying an import", cfg=cfg)
     folder = existing_run(cfg, "import", name)
-    return ledger.sync(records_home(cfg, "ledger"), folder / "export.json")
+    said = json.loads((folder / "accounting.json").read_text(encoding="utf-8")).get("would_add", {}).get("records")
+    now = would_add(cfg, folder / "export.json")["records"]
+    if (folder / APPLIED).is_file() and now == 0:      # this dry run applied before: a repeat adds nothing
+        return []
+    if said is None:                                  # a dry run that never stated what it would add: run it again
+        raise ImportStopped(f"dry run {name} states no would-add count: run the dry run again with this release")
+    if now != said:
+        raise ImportStopped(f"the ledger changed since the dry run {name}: it would now add {now} records, the dry run "
+                            f"said {said}")
+    added = ledger.sync(records_home(cfg, "ledger"), folder / "export.json")
+    (folder / APPLIED).write_text(json.dumps({"added": len(added), "head_after": added[-1]["hash"] if added else None},
+                                             indent=1) + "\n", encoding="utf-8")
+    return added
+
 
 
 # --- Lines whose person-typed text awaits the owner's confirmation ---------------------------------------------------

@@ -63,6 +63,66 @@ def identity(save):
     return digest({k: save[k] for k in ("collection", "key", "utc", "fields")})
 
 
+def source_of(save):
+    """An imported save's source (collection, key, old seq), or None for a desk save (content identity)."""
+    fields = save.get("fields") or {}
+    return (save["collection"], save["key"], fields["old_seq"]) if "old_seq" in fields else None
+
+
+def new_saves(records, saves):
+    """The saves the ledger does not hold yet, in the order a sync writes them: a desk save by its content, an imported
+    save by its source (whatever fields a later import adds)."""
+    held = {r["id"] for r in records}
+    sources = {source_of(r) for r in records} - {None}
+    new = []
+    for save in sorted(saves, key=lambda s: (s["utc"], identity(s))):
+        source = source_of(save)
+        if identity(save) in held or (source is not None and source in sources):
+            continue
+        held.add(identity(save))
+        if source is not None:
+            sources.add(source)
+        new.append(save)
+    return new
+
+
+def once_per_source(records):
+    """(the records with each imported source read once: the first in ledger order, the repeats listed). A repeat is a
+    record an earlier content-identity sync appended for a source already held."""
+    first, kept, repeats = {}, [], []
+    for record in records:
+        source = source_of(record)
+        if source is None or source not in first:
+            if source is not None:
+                first[source] = record
+            kept.append(record)
+            continue
+        repeats.append(repeat_entry(first[source], record))
+    return kept, repeats
+
+
+def repeat_entry(first, repeat):
+    """How a repeated source differs from its first record: fields it adds, drops or changes, in words."""
+    a, b = first["fields"], repeat["fields"]
+    later = sorted(set(b) - set(a))
+    dropped = sorted(set(a) - set(b))
+    changed = sorted(k for k in set(a) & set(b) if a[k] != b[k])
+    why = []
+    if later:
+        why.append(f"re-imported with a later field: {', '.join(later)}")
+    if changed:
+        why.append(f"re-imported with a changed field: {', '.join(changed)}")
+    if dropped:
+        why.append(f"re-imported without a field: {', '.join(dropped)}")
+    out = {"source": list(source_of(repeat)), "n": repeat["n"], "first_n": first["n"], "later_fields": later,
+           "why": "; ".join(why) or "re-imported unchanged"}
+    if changed:
+        out["changed_fields"] = changed
+    if dropped:
+        out["dropped_fields"] = dropped
+    return out
+
+
 def read_export(path):
     """A desk export -> its saves (current and overwritten), each with kind, collection, key, at, utc, fields, source."""
     path = Path(path)
@@ -193,12 +253,7 @@ def sync(home, export_path):
     saves = read_export(export_path)
     with lock(home):
         records = read(home)
-        held = {r["id"] for r in records}
-        new = []
-        for save in sorted(saves, key=lambda s: (s["utc"], identity(s))):
-            if identity(save) not in held:
-                held.add(identity(save))
-                new.append(save)
+        new = new_saves(records, saves)
         if not new:
             return []
         return write_segment(Path(home), records, new, export_path.name)
