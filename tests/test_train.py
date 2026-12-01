@@ -698,3 +698,152 @@ def test_the_trainable_parameters_are_counted_by_group_in_the_receipt_and_the_ch
     assert json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["trainable"] == want
     record = train.check_worst_batch(cfg, cards.load(cfg, card.id), cfg.output_root / "train-checks" / "counted")
     assert record["trainable"] == want and set(record["v2_rule"]) == {"pictures", "squeezed", "raised"}
+
+
+# --- 0.2.20: memory in the curve, resume (tests first, 2026-12-01) -----------------------------------------------------
+
+r20 = pytest.mark.xfail(strict=True, reason="tests-first: memory records and resume (0.2.20)")
+
+
+class _Killed(Exception):
+    pass
+
+
+def _killed_after(monkeypatch, steps_done):
+    """The run dies while fetching the batch after `steps_done` steps (a job killed between steps)."""
+    from ghtr import train
+
+    real = train.batches
+
+    def dying(*args, **kwargs):
+        for k, batch in enumerate(real(*args, **kwargs)):
+            if k == steps_done:
+                raise _Killed(f"killed after step {steps_done}")
+            yield batch
+    monkeypatch.setattr(train, "batches", dying)
+
+
+@r20
+def test_validation_points_carry_memory_and_the_cache_is_emptied_after_each(ready, monkeypatch):
+    """training: Saved model and evaluation
+
+    Each validation point records allocated, reserved and the maximum allocated since the last validation (None where
+    no GPU is); the CUDA cache is emptied after every validation (it frees memory, it does not change a result)."""
+    import torch
+
+    from ghtr import train
+
+    emptied = []
+    monkeypatch.setattr(train.torch.cuda, "empty_cache", lambda: emptied.append(1))
+    _run(ready)
+    points = [json.loads(x) for x in (ready["tmp"] / "run" / "curve.jsonl").read_text(encoding="utf-8").splitlines()]
+    validations = [p for p in points if "validation_loss" in p]
+    assert validations and len(emptied) == len(validations)
+    for p in validations:
+        assert set(p["memory"]) == {"allocated_gb", "reserved_gb", "max_allocated_gb"}
+        if not torch.cuda.is_available():
+            assert set(p["memory"].values()) == {None}
+
+
+@r20
+@pytest.mark.parametrize("value", [None, "expandable_segments:True"])
+def test_the_allocator_setting_is_stated_in_the_receipt_and_the_check(ready, monkeypatch, value):
+    """training: Start receipt
+
+    The allocator setting the job ran with is a stated value: the receipt and the worst-batch check record it (the
+    environment's PYTORCH_ALLOC_CONF, or its old alias), or "default (not set)"."""
+    from ghtr import cards, train
+
+    monkeypatch.delenv("PYTORCH_ALLOC_CONF", raising=False)
+    monkeypatch.delenv("PYTORCH_CUDA_ALLOC_CONF", raising=False)
+    if value:
+        monkeypatch.setenv("PYTORCH_ALLOC_CONF", value)
+    want = value or "default (not set)"
+    _run(ready)
+    assert json.loads((ready["tmp"] / "run" / "receipt.json").read_text(encoding="utf-8"))["allocator"] == want
+    record = train.check_worst_batch(ready["cfg"], cards.load(ready["cfg"], "C0001"), ready["tmp"] / "check")
+    assert record["allocator"] == want
+
+
+@r20
+def test_the_receipt_states_activation_checkpointing(ready):
+    """training: Start receipt"""
+    _run(ready)
+    receipt = json.loads((ready["tmp"] / "run" / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["activation_checkpointing"] == "not applicable (the tiny model)"
+
+
+@r20
+def test_resume_points_are_written_at_their_cadence_and_only_the_latest_two_kept(ready, monkeypatch):
+    """training: Saved model and evaluation
+
+    Resume points (the trainable state, the optimizer, the schedule, the sampler position and the random states) are
+    written every RESUME_EVERY steps before the last, apart from the card's checkpoints; only the latest two are kept."""
+    from ghtr import train
+
+    assert train.RESUME_EVERY == 500 and train.RESUME_KEEP == 2
+    monkeypatch.setattr(train, "RESUME_EVERY", 4)
+    _run(ready)                                                    # 20 steps: points at 4, 8, 12, 16
+    kept = sorted(p.name for p in (ready["tmp"] / "run" / "resume").iterdir() if p.suffix == ".pt")
+    assert kept == ["resume_12.pt", "resume_16.pt"]
+
+
+@r20
+@pytest.mark.parametrize("steps_done, resumed_at", [(9, 8), (14, 12)])   # (14: after the card's checkpoint at 10)
+def test_an_interrupted_run_resumed_gives_the_same_curve_and_the_same_model(ready, monkeypatch, steps_done,
+                                                                            resumed_at):
+    """training: Saved model and evaluation
+
+    On the tiny model, where it can be exact: a run killed between steps and resumed from its latest resume point
+    gives the same curve from there on and the same final model (hash) as the uninterrupted run."""
+    import hashlib
+
+    from ghtr import train
+
+    monkeypatch.setattr(train, "RESUME_EVERY", 4)
+    whole = _run(ready, "whole")
+    with monkeypatch.context() as m:
+        _killed_after(m, steps_done)
+        with pytest.raises(_Killed):
+            _run(ready, "cut")
+    got = train.run(ready["cfg"], "C0001", ready["tmp"] / "cut", resume=True)
+    read = lambda name: (ready["tmp"] / name / "curve.jsonl").read_text(encoding="utf-8")   # noqa: E731
+    assert read("cut") == read("whole")
+    assert got["model_sha256"] == whole["model_sha256"]
+    assert [r["step"] for r in got["resumed_from"]] == [resumed_at]
+    receipt = json.loads((ready["tmp"] / "cut" / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["resumed_from"] == got["resumed_from"]
+    point = ready["tmp"] / "cut" / "resume" / f"resume_{resumed_at}.pt"
+    assert got["resumed_from"][0]["sha256"] == hashlib.sha256(point.read_bytes()).hexdigest()
+
+
+@r20
+@pytest.mark.parametrize("field", ["card_sha256", "plan_sha256", "package", "config_sha256"])
+def test_a_resume_is_refused_when_the_run_it_continues_differs(ready, monkeypatch, field):
+    """training: Start receipt
+
+    A resume continues only the same run: the card, the set's plan, the release and the configuration must be the
+    interrupted run's, or it is refused by name."""
+    from ghtr import train
+
+    monkeypatch.setattr(train, "RESUME_EVERY", 4)
+    with monkeypatch.context() as m:
+        _killed_after(m, 9)
+        with pytest.raises(_Killed):
+            _run(ready, "cut")
+    identity = ready["tmp"] / "cut" / "resume" / "identity.json"
+    data = json.loads(identity.read_text(encoding="utf-8"))
+    data[field] = "made-up: another " + field
+    identity.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(train.TrainingStopped, match=rf"resume: the {field} differs"):
+        train.run(ready["cfg"], "C0001", ready["tmp"] / "cut", resume=True)
+
+
+@r20
+def test_a_resume_needs_a_resume_point(ready):
+    """training: Start receipt"""
+    from ghtr import train
+
+    (ready["tmp"] / "empty").mkdir()
+    with pytest.raises(train.TrainingStopped, match="resume: no resume point"):
+        train.run(ready["cfg"], "C0001", ready["tmp"] / "empty", resume=True)

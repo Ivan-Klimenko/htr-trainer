@@ -612,3 +612,41 @@ def test_real_trainable_parameters_equal_the_old_runs():
 
     got = train.trainable_counts(_model().named_trainable())
     assert (got["language"]["tensors"], got["vision"]["tensors"], got["total_parameters"]) == (504, 232, 104_987_648)
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the loss at the answer positions only; the model record (0.2.20)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=10)
+def test_real_loss_at_the_answer_positions_equals_the_full_loss(tmp_path):
+    """training: Every model provides one interface
+
+    The loss is computed from the vocabulary logits of the answer positions only (the prompt and picture positions
+    never count): equal to the library's full-logits loss within float tolerance, on the tiny base in float32."""
+    from ghtr import real
+    from ghtr.real import sample_lines
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")
+    model = _moved(_model(dtype="float32", base=tiny))
+    pictures, texts = sample_lines(2)
+    masks = [[[0, 2]], []]
+    batch = model._batch(pictures, texts, masks)
+    model.net.eval()
+    with torch.no_grad():
+        full = float(model.net(**batch).loss)
+        ours = float(model.loss(pictures, texts, masks))
+    assert abs(ours - full) <= 1e-5 * max(1.0, abs(full))
+    assert model.loss_positions == "answer positions only"
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the loss at the answer positions only; the model record (0.2.20)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=10)
+def test_real_model_record_states_activation_checkpointing(tmp_path):
+    """training: Every model provides one interface"""
+    from ghtr import real
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")
+    model = _model(dtype="float32", base=tiny)
+    model.save(tmp_path / "m")
+    record = json.loads((tmp_path / "m" / real.MODEL_FILE).read_text(encoding="utf-8"))
+    assert record["activation_checkpointing"] == real.ACTIVATION_CHECKPOINTING
