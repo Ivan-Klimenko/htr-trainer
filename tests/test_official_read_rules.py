@@ -54,8 +54,11 @@ def test_a_training_without_validation_rows_is_refused_at_preflight(sample_setup
 
     cfg, _ = _ready(sample_setup, tmp_path, exports=ALL[:3])           # no docV texts: no validation rows
     cards.approve(cfg, "C0001", words="made-up words", via="the test")
+    # wording corrected 2026-12-01: the trainer validates at each validation point; only a card whose choose rule is
+    # the lowest validation loss (the sample's C0001; not FC1b's mean of checkpoints) also chooses by them
     with pytest.raises(cards.CardError, match=r"C0001: trainset C0001-train has no validation rows; the trainer "
-                                              r"validates on them \(the saved model is the best validation\)"):
+                                              r"validates on them at each validation point, and this card chooses "
+                                              r"its checkpoint by them"):
         cards.preflight(cfg, "C0001")
 
 
