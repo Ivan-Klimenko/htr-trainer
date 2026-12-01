@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import ModelError
+from .owner_records import RecordsError
 
 from . import cards, catalogue, ledger, oldtest, queue, reading, rehearse, release, scoring, testset, train, trainset
 from .config import ConfigError, from_args
@@ -17,7 +18,7 @@ from .stops import BuildStopped
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError, oldtest.OldTestError)
+            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError)
 
 
 def file_in(cfg, folder, name):
@@ -584,6 +585,38 @@ def cmd_card_approve(args):
     return 0
 
 
+def cmd_records_page_copy(args):
+    """The owner's record that a page is a copy of another page (records/page_copies.toml)."""
+    from . import owner_records
+
+    entry, run = owner_records.add_page_copy(from_args(args.config), args.page, args.copy_of, args.owner_words)
+    print(f"page copy: {entry['page']} is a copy of {entry['copy_of']} ({entry['source']}; names checked against "
+          f"catalogue build {run}), recorded in {owner_records.PAGE_COPIES}")
+    return 0
+
+
+def cmd_records_turn_mark(args):
+    """The owner's look at a line's cut (records/turn_marks.toml); without --cut, the line's current cut."""
+    from . import owner_records
+
+    entry, run, current = owner_records.add_turn_mark(from_args(args.config), args.line, args.cut, args.turn,
+                                                      args.owner_words)
+    which = "the line's current cut" if current else "not the line's current cut"
+    print(f"turn mark: {entry['line']} cut {entry['cut']} ({which} in catalogue build {run}) {entry['turn']} "
+          f"({entry['source']}), recorded in {owner_records.TURN_MARKS}")
+    return 0
+
+
+def cmd_records_line_tag(args):
+    """The owner's record that a line is not handwriting (records/document_tags.toml, [lines])."""
+    from . import owner_records
+
+    entry, run = owner_records.add_line_tag(from_args(args.config), args.line, args.kind, args.owner_words)
+    print(f"line tag: {args.line} is {entry['kind']} ({entry['source']}; checked against catalogue build {run}), "
+          f"recorded in {owner_records.TAGS}")
+    return 0
+
+
 def cmd_card_approve_unseen(args):
     """An approval made unseen on the owner's words (a file in records/owner_words), for the owner's later review."""
     import hashlib
@@ -886,6 +919,28 @@ def parser():
             q.add_argument("--once", action="store_true", help="run one job, then stop")
         q.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
         q.set_defaults(run=func)
+    rc = sub.add_parser("records", help="the owner's page and line records, written by command only").add_subparsers(
+        dest="records_command", required=True)
+    for name, helptext, func in (("page-copy", "a page that is a copy of another page: no role of its own",
+                                  cmd_records_page_copy),
+                                 ("turn-mark", "the owner's look at the turn of a line's cut", cmd_records_turn_mark),
+                                 ("line-tag", "a line that is not handwriting (a stamp, typed, printed)",
+                                  cmd_records_line_tag)):
+        r = rc.add_parser(name, help=helptext).add_subparsers(dest="records_action", required=True)
+        a = r.add_parser("add", help="add one entry, once (names checked against the latest catalogue build)")
+        if name == "page-copy":
+            a.add_argument("page", help="the copy: a page name (any of its names)")
+            a.add_argument("--copy-of", required=True, help="the page it copies (any of its names)")
+        else:
+            a.add_argument("line", help="the line's label, as the catalogue names it")
+        if name == "turn-mark":
+            a.add_argument("--cut", help="the cut looked at (default: the line's current cut in the latest build)")
+            a.add_argument("--turn", required=True, help='"right" or "upside down"')
+        if name == "line-tag":
+            a.add_argument("--kind", required=True, help="stamp, typed or printed")
+        a.add_argument("--owner-words", required=True, help="the owner's words: a file name in records/owner_words")
+        a.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+        a.set_defaults(run=func)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
                                  ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),

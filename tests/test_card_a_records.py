@@ -1,4 +1,4 @@
-"""Card A's records (T2 of card A, the owner's decisions of 2026-12-01; tests first).
+"""Card A's records (T2 of card A, the owner's decisions of 2026-12-01).
 
 (1) Page copies: a page judged a copy of another page carries no role of its own. A records file
 records/page_copies.toml, one row per copy:
@@ -49,11 +49,6 @@ from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")   # export_4: docV's validation texts
-
-T2 = pytest.mark.xfail(strict=True, reason="tests-first: card A's records - page copies, turn marks, the stamp line "
-                                           "(card A T2, 2026-12-01)")
-T2B = pytest.mark.xfail(strict=True, reason="tests-first: turn marks bound to their cut, page copies under two names "
-                                            "(card A T2, 2026-12-02)")
 
 COPY_OF_A = "a copy of docA/p1.png"
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
@@ -166,7 +161,6 @@ def _labels(rows):
 
 # --- (1) page copies --------------------------------------------------------------------------------------------------
 
-@T2
 def test_a_validation_page_copying_a_training_page_leaves_validation_and_the_training_page_trains(
         sample_setup, tmp_path, monkeypatch):
     """training-set: Split by document; test lines never train
@@ -184,7 +178,6 @@ def test_a_validation_page_copying_a_training_page_leaves_validation_and_the_tra
     assert not {r["page"] for r in ts.rows} & {r["page"] for r in ts.validation}     # never two roles
 
 
-@T2
 def test_a_recorded_copy_does_not_stop_the_look_alike_screen(sample_setup, tmp_path, monkeypatch):
     """training-set: Split by document; test lines never train
 
@@ -198,7 +191,6 @@ def test_a_recorded_copy_does_not_stop_the_look_alike_screen(sample_setup, tmp_p
     assert ts.plan["exclusions"].get(COPY_OF_A) == 2
 
 
-@T2
 @pytest.mark.parametrize("row, message", [
     ({"page": "docV/p1.png", "copy_of": "docA/p1.png"}, r"docV/p1\.png: no source"),
     ({"page": "docV/p9.png", "copy_of": "docA/p1.png", "source": "decision:D0005"},
@@ -214,7 +206,6 @@ def test_a_page_copy_record_without_a_source_or_an_unknown_page_is_refused(sampl
         _build(sample_setup, tmp_path)
 
 
-@T2B
 def test_a_copy_recorded_by_one_name_covers_the_pages_other_name(sample_setup, tmp_path):
     """training-set: Split by document; test lines never train
 
@@ -234,7 +225,6 @@ def test_a_copy_recorded_by_one_name_covers_the_pages_other_name(sample_setup, t
 
 # --- (2) turn marks ---------------------------------------------------------------------------------------------------
 
-@T2
 def test_turn_marks_let_a_right_turn_train_and_refuse_an_upside_down_one_by_name(sample_setup, tmp_path):
     """cuts-and-views: A turned cut is flagged
 
@@ -255,7 +245,6 @@ def test_turn_marks_let_a_right_turn_train_and_refuse_an_upside_down_one_by_name
     assert ts.plan["exclusions"][NOT_UPRIGHT] == 1
 
 
-@T2
 @pytest.mark.parametrize("row, message", [
     ({"line": "docA/p1/l04", "cut": "k0d77ff4ca94e", "turn": "upside down"}, r"docA/p1/l04: no source"),
     ({"line": "docA/p1/l04", "cut": "k0d77ff4ca94e", "turn": "sideways", "source": "decision:D0005"},
@@ -274,7 +263,6 @@ def test_a_turn_mark_without_a_source_or_with_an_unknown_turn_is_refused(sample_
         _build(sample_setup, tmp_path)
 
 
-@T2B
 def test_a_turn_mark_holds_only_for_the_cut_it_was_made_on(sample_setup, tmp_path):
     """cuts-and-views: A turned cut is flagged
 
@@ -302,7 +290,6 @@ def test_a_turn_mark_holds_only_for_the_cut_it_was_made_on(sample_setup, tmp_pat
 
 # --- (3) the stamp line -----------------------------------------------------------------------------------------------
 
-@T2
 @pytest.mark.parametrize("label, part", [("docB/p1/l01", "rows"), ("docV/p1/l02", "validation")])
 def test_a_line_tagged_stamp_leaves_the_set_like_a_printed_line(sample_setup, tmp_path, label, part):
     """document-tags: Document tags are kept, never deleted
@@ -316,7 +303,6 @@ def test_a_line_tagged_stamp_leaves_the_set_like_a_printed_line(sample_setup, tm
     assert ts.plan["exclusions"].get(STAMP) == 1
 
 
-@T2
 def test_a_stamp_tag_needs_the_owners_decision(sample_setup, tmp_path):
     """document-tags: Who sets a document tag"""
     from ghtr.split import SplitError
@@ -331,7 +317,6 @@ def test_a_stamp_tag_needs_the_owners_decision(sample_setup, tmp_path):
 
 # --- (4) the counts in the plan ---------------------------------------------------------------------------------------
 
-@T2
 def test_the_plan_counts_the_copies_the_turn_marks_and_the_stamp_lines(sample_setup, tmp_path, monkeypatch):
     """training-set: The plan is what the trainer reads
 

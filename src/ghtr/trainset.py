@@ -19,8 +19,9 @@ from . import split as split_roles
 from .cuts import PICTURE_KIND
 from .texts import FLAGS
 from .texts import flags as flags_of
-from .real_rows import (NEAR_COPY_HELD, KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
-                        flag_exclusion, load_never_train, make_row, owner_typed)
+from .owner_records import LineRecords
+from .real_rows import (NEAR_COPY_HELD, KEPT_OUT, NO_TEXT, check_labels, check_language, exclusion, flag_exclusion,
+                        load_never_train, make_row, near_copy_screen, owner_typed)
 from .pages_layout import page_store
 from .pictures import LEGACY_WORDS, ends_named, set_rule
 from .roots import existing_run, records_home
@@ -107,9 +108,10 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
 
 
 def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozenset(), awaiting=frozenset(),
-            near_held=frozenset(), picture_of=None):
+            near_held=frozenset(), picture_of=None, records=None):
     """Each training or validation line to a real row, a machine row (by the order of truth) or a counted reason;
-    machine_outcome and machine_mask are read from this module, where a test may plant a fault.
+    machine_outcome and machine_mask are read from this module, where a test may plant a fault. records: the owner's
+    page copies, turn marks and line tags (owner_records.LineRecords), or None.
     -> (rows, validation, pictures, reasons, machine_out, lines with readings, picture-check disagreements)."""
     rows, validation, pictures, reasons, machine_out, disagree = [], [], {}, {}, [], []
     method, with_readings = params.get("label_method"), 0
@@ -118,6 +120,10 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             reasons[line["id"]] = HELD_REASON
             continue
         if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
+            continue
+        copied = records.copy_reason(line) if records else None
+        if copied:                                          # a copy page carries no role of its own
+            reasons[line["id"]] = copied
             continue
         if line["label"] in awaiting and line["text"] is None and line["starting_text"] is None:
             reasons[line["id"]] = AWAITING                  # a person's text exists, not confirmed: never a machine label
@@ -136,8 +142,14 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         if unknown:                                         # an owner's flag the package does not know: never silent
             reasons[line["id"]] = f"an owner's flag this package does not know ({unknown[0]!r}): for a look"
             continue
-        if line.get("turned"):                             # the cutter's direction, or a turned cut: a look first
-            reasons[line["id"]] = NOT_UPRIGHT
+        turn = (records.turn_reason(line, NOT_UPRIGHT) if records  # the owner's mark on this cut decides; else
+                else NOT_UPRIGHT if line.get("turned") else None)   # a turned cut waits for a look
+        if turn:
+            reasons[line["id"]] = turn
+            continue
+        kind = records.tag_reason(line) if records else None
+        if kind:                                            # a line that is not handwriting (a stamp, typed, printed)
+            reasons[line["id"]] = kind
             continue
         if line.get("old_cutter"):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
@@ -245,8 +257,10 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     """The build, as a sequence: values, inputs, rows, machine filters and accounting, synthetic rows, checks, plan."""
     check_params(params)
     pages_dir = page_store(cfg)
-    near_held = check_near_copies(catalogue, pages_dir, optional_input(cfg, "near_copy_holdout", "pairs.json", []))
     count, decisions = catalogue.record["ledger_count"], records_home(cfg, "decisions")
+    records = LineRecords(cfg, catalogue, count)
+    near_held, back_from_hold = near_copy_screen(
+        catalogue, pages_dir, optional_input(cfg, "near_copy_holdout", "pairs.json", []), records.copy_names)
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
     never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
     try:
@@ -257,7 +271,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     awaiting = set(optional_input(cfg, "awaiting_owner", "lines.json", {}))
     picture_of = pictures_in_workers(catalogue, params, pages_dir, workers) if workers > 1 else None
     rows, validation, pictures, reasons, machine_out, with_readings, disagree = rows_of(
-        catalogue, params, tags, pages_dir, empty_on, waiting_owner_pages(cfg), awaiting, near_held, picture_of)
+        catalogue, params, tags, pages_dir, empty_on, waiting_owner_pages(cfg), awaiting, near_held, picture_of,
+        records)
     rows, never_out, capped, listed = filter_machine(rows, never, params["writer_cap"])
     machine_out += listed
     machine_in = [r for r in rows + validation if r["label_source"] != "owner"]
@@ -276,6 +291,7 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
+    plan.update(records.plan(back_from_hold))       # page copies, turn marks, stamp lines: only where recorded
     note = None
     if ends_named(params) is None:                 # legacy: the plan stays as FC1b's; the words go beside it
         note = {"ends": LEGACY_WORDS}

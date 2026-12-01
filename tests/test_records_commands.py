@@ -1,4 +1,4 @@
-"""Card A's records are written by commands, never by hand (card A T2, 2026-12-02; tests first).
+"""Card A's records are written by commands, never by hand (card A T2, 2026-12-02).
 
 The three records files of tests/test_card_a_records.py are the owner's decisions: each entry rests on the owner's
 words (a file in records/owner_words, the source written as "owner_words:<name>"), and enters only through a command:
@@ -21,6 +21,7 @@ entry. A mark on a new cut of a line is a new entry; the earlier one stays as hi
 whose cut is the line's current cut. Line tags take the kinds "stamp", "typed" and "printed".
 """
 import json
+import time
 import tomllib
 from datetime import datetime, timezone
 
@@ -31,9 +32,6 @@ from conftest import cut_id, layout_box, stamp_for
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 WORDS = "card-a-words"
 LONG = "docV/p1-long-name.png"
-
-T2B = pytest.mark.xfail(strict=True, reason="tests-first: the records commands for page copies, turn marks and line "
-                                            "tags (card A T2, 2026-12-02)")
 
 COPY_OF_A = "a copy of docA/p1.png"
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
@@ -103,7 +101,6 @@ def _toml(path):
 
 # --- each command writes what the build reads -------------------------------------------------------------------------
 
-@T2B
 @pytest.mark.parametrize("named", ["docV/p1.png", LONG])
 def test_page_copy_add_takes_either_name_and_the_build_reads_it(sample_setup, capsys, named):
     """training-set: Split by document; test lines never train
@@ -120,7 +117,6 @@ def test_page_copy_add_takes_either_name_and_the_build_reads_it(sample_setup, ca
     assert ts.plan["exclusions"].get(COPY_OF_A) == 2
 
 
-@T2B
 def test_turn_mark_add_writes_the_cut_and_the_build_reads_it(sample_setup, capsys):
     """cuts-and-views: A turned cut is flagged"""
     cfg, stamp = _setup(sample_setup, geometry=["docA/p1/l04"])
@@ -135,7 +131,6 @@ def test_turn_mark_add_writes_the_cut_and_the_build_reads_it(sample_setup, capsy
     assert ts.plan["turn_marks"]["refused"] == ["docA/p1/l04"]
 
 
-@T2B
 def test_line_tag_add_keeps_the_document_tags_and_the_build_reads_it(sample_setup, capsys):
     """document-tags: Who sets a document tag
 
@@ -170,7 +165,6 @@ GOOD = {
 }
 
 
-@T2B
 @pytest.mark.parametrize("command", sorted(COMMANDS))
 def test_an_unknown_page_or_line_is_refused_at_write_time_by_name(sample_setup, capsys, command):
     """config: Records that only grow have their own root"""
@@ -183,7 +177,6 @@ def test_an_unknown_page_or_line_is_refused_at_write_time_by_name(sample_setup, 
     assert not (sample_setup["records_root"] / file).exists()
 
 
-@T2B
 @pytest.mark.parametrize("command", sorted(GOOD))
 def test_a_records_command_needs_the_owners_words(sample_setup, capsys, command):
     """document-tags: Who sets a document tag"""
@@ -193,7 +186,6 @@ def test_a_records_command_needs_the_owners_words(sample_setup, capsys, command)
     assert not (sample_setup["records_root"] / COMMANDS[command][1]).exists()
 
 
-@T2B
 @pytest.mark.parametrize("command", sorted(GOOD))
 def test_the_same_entry_is_written_once(sample_setup, capsys, command):
     """config: Records that only grow have their own root
@@ -212,7 +204,6 @@ def test_the_same_entry_is_written_once(sample_setup, capsys, command):
 DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record"}
 
 
-@T2B
 @pytest.mark.parametrize("command", sorted(GOOD))
 def test_a_records_command_is_a_release_door(sample_setup, tmp_path, monkeypatch, capsys, command):
     """release: No uncommitted code runs
@@ -235,12 +226,9 @@ def test_a_records_command_is_a_release_door(sample_setup, tmp_path, monkeypatch
 
 # --- round 3: the cut of a turn mark, and conflicting adds ------------------------------------------------------------
 
-T2C = pytest.mark.xfail(strict=True, reason="tests-first: a turn mark's cut checked against the latest build, "
-                                            "conflicting adds refused (card A T2, 2026-12-02)")
 L04 = cut_id(layout_box("l04"))                   # docA/p1/l04's cutter cut, its current cut in the sample
 
 
-@T2C
 def test_a_turn_mark_on_a_cut_the_line_does_not_have_is_refused_by_name(sample_setup, capsys):
     """cuts-and-views: A turned cut is flagged"""
     import re
@@ -253,7 +241,6 @@ def test_a_turn_mark_on_a_cut_the_line_does_not_have_is_refused_by_name(sample_s
     assert not (sample_setup["records_root"] / "turn_marks.toml").exists()
 
 
-@T2C
 def test_a_turn_mark_without_a_cut_is_made_on_the_current_cut(sample_setup, capsys):
     """cuts-and-views: A turned cut is flagged
 
@@ -276,7 +263,6 @@ CONFLICTS = {
 }
 
 
-@T2C
 @pytest.mark.parametrize("command", sorted(CONFLICTS))
 def test_a_conflicting_add_is_refused_by_name(sample_setup, capsys, command):
     """config: Records that only grow have their own root
@@ -295,7 +281,6 @@ def test_a_conflicting_add_is_refused_by_name(sample_setup, capsys, command):
     assert path.read_bytes() == before
 
 
-@T2C
 def test_a_mark_on_a_new_cut_is_a_new_entry_and_the_build_uses_the_current_one(sample_setup, capsys):
     """cuts-and-views: A turned cut is flagged
 
@@ -312,6 +297,7 @@ def test_a_mark_on_a_new_cut_is_a_new_entry_and_the_build_uses_the_current_one(s
     still_turned = [[620, 252], [20, 252], [20, 202], [620, 202]]       # the writing's top-left at the bottom-right
     add_saves(data, home, "cuts", [("cutfix/docA/p1/l04", "2026-01-08T09:31:00Z", {"corners": still_turned})], "recut")
     stamp = stamp_again(home, data / "desk_stamp", datetime.now(timezone.utc))
+    time.sleep(1.05 - time.time() % 1)        # corrected 2026-12-02: a catalogue run is named by its second
     assert main(["catalogue", "build", "--stamp", stamp.name, "--config", cfg]) == 0
     new_cut = cut_id(still_turned)
     code, out = _run(capsys, "records", "turn-mark", "add", "docA/p1/l04", "--turn", "right", "--owner-words", WORDS,
