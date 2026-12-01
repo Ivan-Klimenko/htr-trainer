@@ -225,7 +225,7 @@ def test_the_comparison_has_a_shift_check_and_the_set_threshold():
     assert (oldtest.SIZE_TOLERANCE_PX, oldtest.MEAN_TOLERANCE, oldtest.SHIFT_PX) == (1, 6.0, 2)
     assert "123 owner-fix lines" in oldtest.THRESHOLD_REASON
     rng = np.random.default_rng(0)
-    ink = (rng.random((40, 400)) < 0.08) * 120                       # pale writing: sparse dark-ish strokes
+    ink = (rng.random((40, 400)) < 0.02) * 60                        # pale writing: sparse faint strokes
     base = (230 - ink).astype(np.uint8)
 
     def png(a):
