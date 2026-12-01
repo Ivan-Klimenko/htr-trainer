@@ -204,6 +204,32 @@ def keyed_by_line_map(row, stem, entry, collection, line_map, roles):
     return collection, f"{card}/{doc}/{page}/{line}", fields_of(row, collection)
 
 
+def collection_of(row, table):
+    """The new collection an old row's kind (and its family) translates to."""
+    family, _ = stem_of(row["key"])
+    return table.get("families", {}).get(family, {}).get("collection", table.get("kinds", {}).get(row["kind"]))
+
+
+def old_test_key(row, table, entries, roles):
+    """A row waiting for the page map whose stem (with or without a card prefix) names an old-test line: -> (collection,
+    its new key on that line, the line's label), or None. Cut fixes on the cut-fix card, messages in the message box
+    named by the line, every other save on the line's card (a test document's: the test card)."""
+    from .oldtest import line_of_key
+
+    label = line_of_key(stem_of(row["key"])[1], entries)
+    collection = collection_of(row, table)
+    if label is None or collection is None or len(label.split("/")) != 3:
+        return None
+    doc = label.split("/")[0]
+    if collection == "cuts":
+        key = f"cutfix/{label}"
+    elif collection == "messages":
+        key = f"msg/{label.replace('/', '__')}"
+    else:
+        key = f"{'testread' if roles.get(doc) in TEST_CARDS else 'read'}/{label}"
+    return collection, key, label
+
+
 def fields_of(row, collection):
     payload = row["payload"]
     fields = {}
@@ -230,6 +256,13 @@ def typed_text(row):
     return row["kind"] == "answer" and bool((row["payload"].get("text") or "").strip())
 
 
+def old_test_entries(cfg):
+    """The registered old-test input's entries, or None without it."""
+    from .oldtest import INPUT, read_input
+
+    return read_input(cfg)[0] if INPUT in cfg.inputs else None
+
+
 def dry_run(cfg, name, now):
     """Translate the registered old ledger; write the export, the listed rows and the accounting under the output root;
     -> the accounting."""
@@ -238,6 +271,8 @@ def dry_run(cfg, name, now):
     line_map = json.loads(found_inputs["line_map"].read_text(encoding="utf-8")) if "line_map" in found_inputs else {}
     roles = json.loads(found_inputs["roles"].read_text(encoding="utf-8")) if "roles" in found_inputs else {}
     table, rules = load_table(cfg), routing.load_rules()
+    old_entries = old_test_entries(cfg)
+    carried_old = []                                  # (seq, label) of waiting rows carried to old-test lines
     collections, listed, seen, confirm = {}, [], set(), []
     answers = {}
     for row in rows:
@@ -279,6 +314,12 @@ def dry_run(cfg, name, now):
         else:
             seen.add(identity)
             collection, why, fields = translate(row, table, rules, line_map, roles)
+        if collection == "WAIT" and old_entries:      # a box line the old test holds: carried to its line
+            found = old_test_key(row, table, old_entries, roles)
+            if found is not None:
+                collection, why, label = found
+                fields = fields_of(row, collection)
+                carried_old.append((row["seq"], label))
         if dated and collection in (None, "WAIT"):
             date_only.append({"seq": row["seq"], "bound_seq": bound_seq, "at": bound_at,
                               "state": "waiting" if collection == "WAIT" else "listed"})
@@ -322,6 +363,9 @@ def dry_run(cfg, name, now):
                                  "last_h": rows[-1]["h"] if rows else None},
                   "to_confirm": len(confirm),
                   "store": store_check(found_inputs.get("desk_store"), rows, listed, waiting_rows)}
+    if old_entries is not None:
+        labels = sorted({label for _, label in carried_old})
+        accounting["old_test_lines"] = {"rows": len(carried_old), "lines": len(labels), "labels": labels}
     accounting["unexplained"] += sum(len(x["missing"]) for x in accounting["store"].values())
     export = {"exported_at": rows[-1]["at"] if rows else now.isoformat(), "collections": dict(sorted(collections.items()))}
     folder = run_folder(cfg, "import", name)
@@ -394,6 +438,10 @@ def summary(acc):
         d = acc["waiting_detail"]
         lines.append(f"waiting lines: {d['stems']}, of which with your text {d['with_owner_text']}, test lines "
                      f"{d['test_lines']}")
+    if acc.get("old_test_lines", {}).get("rows"):
+        o = acc["old_test_lines"]
+        lines.append(f"old-test lines: {o['rows']} rows that waited for the page map carried to {o['lines']} old-test "
+                     f"line{'s' if o['lines'] != 1 else ''} ({', '.join(o['labels'])})")
     lines += [f"listed: {why}: {n}" for why, n in acc["listed"].items()]
     lines.append(f"to confirm (typed by a person, origin not shown as the owner's): {acc['to_confirm']}")
     for name, row in acc["store"].items():

@@ -23,8 +23,6 @@ def setup(sample_setup, tmp_path):
     return {**sample_setup, "config": config}
 
 
-ot = pytest.mark.xfail(strict=True, reason="tests-first: waiting rows of old-test lines carried (0.2.25)")
-
 TABLE_AR = LINE_TABLE + '''
 [families.ar1]
 keyed_by = "line map"
@@ -78,7 +76,6 @@ def _old_test(setup):
     config.write_text(text.replace("[inputs]\n", '[inputs]\n"old_test" = ["read", "list"]\n'), encoding="utf-8")
 
 
-@ot
 def test_the_waiting_rows_of_an_old_test_line_are_carried_to_it(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing
@@ -100,7 +97,6 @@ def test_the_waiting_rows_of_an_old_test_line_are_carried_to_it(setup):
     assert sorted(e["fields"]["old_seq"] for e in carried) == [10, 11, 12]
 
 
-@ot
 def test_carried_rows_land_as_a_second_segment_and_the_first_is_untouched(setup):
     """ledger: The existing owner ledger is imported once, completely"""
     from ghtr import importing, ledger
