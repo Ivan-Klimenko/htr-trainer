@@ -1,16 +1,16 @@
-"""reading: reading follows training (T1b of card A; agreed with the research session, 2026-12-01; tests first).
+"""reading: the official read is the test as labelled (T1b of card A, rewritten 2026-12-01 after the owner's test rule:
+"it should be tested as is"; "yes ... It's exactly want I wanted to say"; tests first).
 
-A read makes each test line's picture at read time from the version's page and outline: a cutter's cut by the end
-rule of the model's training set, an owner's fix without ends and with the old fix script's rounding whatever the model
-(what the old test read; FC1b's training anomaly on its owner-fixed lines never leaks into how the test is read), a
-frozen line as frozen. The read record states the rule per line; another rule only when asked for explicitly, marked,
-never official.
+The official read makes every scored line's picture from its cut exactly as saved, nothing added (no end padding, no
+extra height; a frozen line from its frozen crop), whatever the model trained on: "as labelled". A read by the model's
+own picture rule (its training set's end rule, the taller picture) is a second, named read in its own record, never
+official; the scorer's official door accepts only as-labelled reads.
 """
 import pytest
 
 from test_old_test_build import NOW, _catalogue, _setup
 
-rr = pytest.mark.xfail(strict=True, reason="tests-first: reading follows training (T1b, 2026-12-01)")
+rr = pytest.mark.xfail(strict=True, reason="tests-first: the official read as labelled (T1b, 2026-12-01)")
 
 
 def _version(sample_setup, tmp_path):
@@ -23,45 +23,25 @@ def _version(sample_setup, tmp_path):
 
 
 @rr
-@pytest.mark.parametrize("set_rule", [None, "5 % of the width", "1 body"])
-def test_a_read_makes_each_lines_picture_by_the_models_rule(sample_setup, tmp_path, set_rule):
+@pytest.mark.parametrize("set_rule", [None, "1 body"])
+def test_the_official_picture_is_the_cut_as_saved_whatever_the_model(sample_setup, tmp_path, set_rule):
     """reading: Read the way the model trained"""
     from ghtr import oldtest, pictures, reading
 
     cfg, cat, version = _version(sample_setup, tmp_path)
     rows = {r["label"]: r for r in version.rows}
     pages = sample_setup["data_root"] / "pages"
-    o1 = rows["docU/p1/o1"]                                               # an owner fix
-    got, rule = reading.picture_for(cfg, version, o1, set_rule)
-    page = (pages / o1["page"]).read_bytes()
-    assert got == pictures.line_picture(page, o1["outline"], version.record["picture_kind"], owner_fix=True)
-    assert rule == "owner fix: none"                                      # whatever the model, FC1b included
-    o2 = rows["docU/p1/o2"]                                               # frozen
-    got, rule = reading.picture_for(cfg, version, o2, set_rule)
+    for label in ["docU/p1/o1"] + [r["label"] for r in version.rows if r["label"].startswith("docT/")][:1]:
+        row = rows[label]                                            # an owner fix, and a cutter's cut
+        got, rule = reading.official_picture(cfg, version, row)
+        want = pictures.line_picture((pages / row["page"]).read_bytes(), row["outline"], "T/2", row.get("baseline"),
+                                     owner_fix=True)                 # the cut as saved: no ends, no extra height
+        assert got == want and rule == "as labelled: the cut as saved"
     entry = next(e for e in oldtest.read_input(cfg)[0] if e["label"] == "docU/p1/o2")
-    assert got == oldtest.read_crop(entry, oldtest.read_input(cfg)[1]) and rule == "frozen"
-    cutter = next(r for r in version.rows if r["label"].startswith("docT/"))
-    got, rule = reading.picture_for(cfg, version, cutter, set_rule)
-    want = pictures.line_picture((pages / cutter["page"]).read_bytes(), cutter["outline"],
-                                 version.record["picture_kind"], cutter.get("baseline"), ends_rule=set_rule)
-    assert got == want and rule == (set_rule or "5 % of the width")
-
-
-@rr
-@pytest.mark.parametrize("model_rule, requested, official", [
-    ("1 body", None, True), ("1 body", "1 body", True), ("1 body", "5 % of the width", False),
-    (None, None, True), (None, "1 body", False)])
-def test_a_read_by_another_rule_is_asked_for_marked_and_never_official(model_rule, requested, official):
-    """reading: Read the way the model trained"""
-    from ghtr import reading
-
-    got = reading.rule_record(model_rule, requested)
-    assert got["official"] is official
-    assert got["model_picture_ends"] == (model_rule or "5 % of the width")
-    assert got["read_picture_ends"] == (requested or model_rule or "5 % of the width")
-    if not official:
-        assert got["why_not_official"] == "read with an end rule other than the model's training set's"
-
+    got, rule = reading.official_picture(cfg, version, rows["docU/p1/o2"])
+    assert got == oldtest.read_crop(entry, oldtest.read_input(cfg)[1]) and rule == "as labelled: frozen"
+    own, own_rule = reading.own_rule_picture(cfg, version, rows["docU/p1/o1"], set_rule)
+    assert own_rule == "owner fix: none"                            # the second read keeps the earlier rule
 
 
 @pytest.fixture
@@ -84,20 +64,22 @@ def trained_on_docu(sample_setup, tmp_path):
 
 
 @rr
-def test_a_read_writes_the_rule_per_line_and_another_rule_is_refused_by_the_official_door(trained_on_docu):
+def test_the_official_read_is_as_labelled_and_the_own_rule_read_is_named_and_refused_officially(trained_on_docu):
     """reading: Read the way the model trained"""
     import json
 
     from ghtr import reading, scoring
 
     cfg, run, reads = trained_on_docu["cfg"], trained_on_docu["run"], trained_on_docu["reads"]
-    record = reading.read(cfg, run, "current", reads / "own")
-    lines = {r["label"]: r for r in map(json.loads, (reads / "own" / "reads.jsonl").read_text(encoding="utf-8").splitlines())}
-    assert lines["docU/p1/o1"]["picture_rule"] == "owner fix: none"
-    assert lines["docU/p1/o2"]["picture_rule"] == "frozen"
-    assert {r["picture_rule"] for k, r in lines.items() if k.startswith("docT/")} == {"5 % of the width"}
-    assert record["official"] is True
-    other = reading.read(cfg, run, "current", reads / "other", picture_ends="1 body")
-    assert other["official"] is False and other["read_picture_ends"] == "1 body"
-    with pytest.raises(scoring.ScoreError, match="not official: read with an end rule other than the model's training set's"):
-        scoring.readout(cfg, {"m": [reads / "other"]}, "s1")
+    record = reading.read(cfg, run, "current", reads / "official")
+    lines = {r["label"]: r for r in map(json.loads, (reads / "official" / "reads.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert lines["docU/p1/o1"]["picture_rule"] == "as labelled: the cut as saved"
+    assert lines["docU/p1/o2"]["picture_rule"] == "as labelled: frozen"
+    assert {r["picture_rule"] for k, r in lines.items() if k.startswith("docT/")} == {"as labelled: the cut as saved"}
+    assert record["official"] is True and record["read"] == "as labelled"
+    own = reading.read(cfg, run, "current", reads / "own", read="own rule")
+    assert own["official"] is False and own["read"] == "own rule"
+    assert own["score_name"] == "with the model's own picture rule (not the test as labelled)"
+    scoring.readout(cfg, {"m": [reads / "official"]}, "s1")             # the official door accepts it
+    with pytest.raises(scoring.ScoreError, match="not official: the official score reads the test as labelled"):
+        scoring.readout(cfg, {"m": [reads / "own"]}, "s2")
