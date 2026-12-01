@@ -239,3 +239,25 @@ def test_the_comparison_has_a_shift_check_and_the_set_threshold():
     assert got["mean_abs"] <= 6                                       # a pale page hides it from the mean
     assert got["shift_check"] == "fails: the difference falls when shifted" and not got["within"]
     assert oldtest.compare(png(base[:, :398]), png(base))["within"] is False   # 2 px narrower: outside 1 px
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: an owner fix's taller picture by the old fix script's rounding (2026-12-01)")
+def test_an_owner_fix_v2_height_follows_the_old_fix_scripts_rounding():
+    """cuts-and-views: One outline per line, two pictures
+
+    The old fix script (scripts/509) took the body from the plain crop's rounded height: body = round(h) / 2.3, the
+    taller crop round(h + 2 x 0.25 x body) high, stored at max(160, round(160 x taller / plain)). A cut 30.8 px high
+    straddles the rounding: the old rule stores 196 px, the unrounded body would give 191."""
+    from PIL import Image
+
+    from ghtr import pictures
+
+    h = 30.8
+    t_h = round(h)
+    v_h = round(h + 2 * 0.25 * t_h / 2.3)
+    want = max(160, round(160 * v_h / t_h))
+    assert (t_h, v_h, want) == (31, 38, 196)                          # the planted case straddles as intended
+    page = _png(800, 400)
+    corners = [[100, 100], [500, 100], [500, 100 + h], [100, 100 + h]]
+    v2 = Image.open(io.BytesIO(pictures.line_picture(page, corners, "V2/2", owner_fix=True)))
+    assert v2.size[1] == want
