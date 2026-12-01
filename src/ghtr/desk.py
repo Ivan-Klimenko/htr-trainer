@@ -12,8 +12,7 @@ from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 
-from . import ledger, release, routing, testset
-from .cuts import crop
+from . import ledger, oldtest, release, routing, testset
 from .pages_layout import page_store
 from .script import script_of
 from .split import TEST_ROLES
@@ -268,6 +267,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     current = testset.current(tests_home)
     version_left = {x["id"]: x for x in testset.read_version(tests_home, current)[1]["left_out"]} if current else {}
     pages, cards, refresh, pictures = page_store(cfg), {}, [], {}
+    _, crops = oldtest.read_input(cfg)
     lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
     held_docs = sorted({x["doc"] for x in lines if x["role"] == "held"})
     built_lines = [x for x in lines if not is_teacher_line(x) and x["role"] != "held"]   # held: by document only
@@ -276,9 +276,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
         check_one_card_per_line(line, made)
         for card in made:
             cards[card["id"]] = card
-        outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
-        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = crop((pages / line["page_names"][0]).read_bytes(),
-                                                                         outline)
+        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = oldtest.current_picture(line, pages, crops)
     refresh = refresh_queue({x["id"]: x for x in built_lines}, hints)
     for doc in sorted({p["doc"] for p in catalogue.pages.values()}):
         for kind in ("doctag", "script"):
@@ -311,14 +309,14 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
 def make_hints(model, catalogue, cfg):
     """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}."""
     pages = page_store(cfg)
+    _, crops = oldtest.read_input(cfg)
     from io import BytesIO
 
     from PIL import Image
 
     out = {}
     for line in catalogue.lines.values():
-        outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
-        picture = Image.open(BytesIO(crop((pages / line["page_names"][0]).read_bytes(), outline)))
+        picture = Image.open(BytesIO(oldtest.current_picture(line, pages, crops)))
         out[line["id"]] = {"cut": line["current_cut"], "text": model.read([picture])[0], "model_sha256": model.hash()}
     return out
 

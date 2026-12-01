@@ -10,21 +10,21 @@ from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
-from . import labels, ledger, release, routing
+from . import labels, ledger, oldtest, release, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
                              settle_cut, settle_pictures, stop_if_owner_lines_vanished)
-from .pages_layout import page_reader, read_layout, read_pages
+from .pages_layout import layout_names, page_reader, read_layout, read_pages
 from .roots import records_home
 from .split import check_change, from_record, load
-from .stops import BuildStopped
+from .stops import BuildStopped, CatalogueError
 from .script import SHARE, script_of
 from .split import TEST_ROLES
 from .texts import (NOT_CHECKABLE, attach, count_applied, owner_text_counts, load_flags, settle_texts, start_accounting, test_state, test_states,
                     utc_moment)
 
 # The catalogue's public names; register_lines and load_flags live in their own modules and are reached from here.
-__all__ = ["BuildStopped", "Catalogue", "build", "keep_unmatched", "load_flags", "read_build", "register_lines",
-           "stand_in_stamp", "write"]
+__all__ = ["BuildStopped", "Catalogue", "CatalogueError", "build", "keep_unmatched", "load_flags", "read_build",
+           "register_lines", "stand_in_stamp", "write"]
 
 STAMP_MINUTES = 60                 # spec ledger: a build starts from a desk stamp at most 60 minutes old
 
@@ -183,9 +183,10 @@ def load_geometry(cfg, lines):
 def straight_counts(lines, geometry):
     if geometry is None:
         return {}
-    given = sum(1 for x in lines.values() if x["pictures"]["T"]["rule"]["frame"] == "corners as given")
-    far = sorted(x["label"] for x in lines.values() if x["pictures"]["edge"]["far"])
-    return {"straight_pictures": {"with geometry": len(lines) - given, "corners as given": given},
+    made = [x for x in lines.values() if x["pictures"] is not None]          # a frozen line has no picture made here
+    given = sum(1 for x in made if x["pictures"]["T"]["rule"]["frame"] == "corners as given")
+    far = sorted(x["label"] for x in made if x["pictures"]["edge"]["far"])
+    return {"straight_pictures": {"with geometry": len(made) - given, "corners as given": given},
             "outline_far_past_the_page": far}
 
 
@@ -218,8 +219,12 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     layouts, without_layout = read_layout(cfg, pages)
     cutters = load_cutters(cfg, len(records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)
+    old_entries, _ = oldtest.read_input(cfg)
+    old_test = oldtest.add_lines(old_entries, pages, layout_names(cfg, pages), lines, by_key, split) \
+        if oldtest.INPUT in cfg.inputs else None
     machine = labels.attach(cfg, lines, by_key, len(records))
-    routed = routing.resolve(records_in, routing.load_rules())
+    routed = routing.resolve(records_in, routing.load_rules(),
+                             (lambda key: oldtest.line_of_key(key, old_entries) is not None) if old_entries else None)
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
     not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout)
@@ -235,13 +240,15 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     for line in lines.values():
         try:
             settle_texts(line, conflicts, page_size)
-            settle_cut(line, cutters, page_bytes, straight=geometry is not None, pictures=False)
+            oldtest.settle_line(line)
+            if not oldtest.frozen(line):           # a frozen line keeps the old test's picture: none is made here
+                settle_cut(line, cutters, page_bytes, straight=geometry is not None, pictures=False)
         except BuildStopped as e:
             refused.append(str(e))
     if refused:
         raise BuildStopped(f"{len(refused)} input{'s' if len(refused) != 1 else ''} refused before any picture: "
                            + "; ".join(refused))
-    settle_pictures(lines, page_bytes, workers)
+    settle_pictures({i: x for i, x in lines.items() if not oldtest.frozen(x)}, page_bytes, workers)
     for line in lines.values():
         settle_state(line)
     count_applied(lines, accounting)
@@ -259,6 +266,9 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
               "card_level_saves": card_level_saves(records), "not_placed_documents": not_placed_documents,
               "owner_texts": owner_text_counts(lines, conflicts, sum(
                   1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
+    record["accounting"] = accounting           # also kept on the catalogue; build.json holds it once
+    if old_test is not None:
+        record["old_test"] = old_test
     return Catalogue(pages, lines, conflicts, accounting, record)
 
 
@@ -292,6 +302,6 @@ def read_build(folder):
         line = json.loads(text)
         lines[line["id"]] = line
     conflicts = json.loads((folder / "conflicts.json").read_text(encoding="utf-8"))
-    accounting = build_record.pop("accounting")
+    accounting = build_record["accounting"]         # in the record too, as the build gives it
     pages = build_record.pop("pages_index")
     return Catalogue(pages, lines, conflicts, accounting, build_record)

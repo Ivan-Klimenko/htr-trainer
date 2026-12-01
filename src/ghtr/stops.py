@@ -3,3 +3,7 @@
 
 class BuildStopped(Exception):
     pass
+
+
+class CatalogueError(BuildStopped):
+    """A catalogue input names something the build does not hold (for example an old-test line a layout lacks)."""

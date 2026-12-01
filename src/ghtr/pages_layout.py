@@ -161,6 +161,14 @@ def read_layout(cfg, pages):
     return out, sorted(without)
 
 
+def layout_names(cfg, pages):
+    """The page names that have a layout file of their own (an exact copy without one is a page name without a
+    layout)."""
+    folder = check_input(cfg, "layout", "read")
+    return {name for page in pages.values() for name in page["names"]
+            if (folder / Path(name).with_suffix(".json")).is_file()}
+
+
 def page_reader(cfg):
     """line -> the bytes of its page, each page read once."""
     store, cache = PageStore(cfg), {}

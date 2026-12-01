@@ -16,7 +16,6 @@ from conftest import add_saves, stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
-it = pytest.mark.xfail(strict=True, reason="tests-first: the old test carried, end to end (2026-12-01)")
 
 
 def _png(w, h, value=255):
@@ -64,7 +63,6 @@ def _catalogue(cfg, home, tmp_path):
     return catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
 
 
-@it
 def test_a_test_page_without_a_layout_gets_its_lines_from_the_old_test(sample_setup, tmp_path):
     """test-sets: Built from the catalogue, never from the desk"""
     cfg, home = _setup(sample_setup, tmp_path)
@@ -79,7 +77,6 @@ def test_a_test_page_without_a_layout_gets_its_lines_from_the_old_test(sample_se
     assert not any(x["line"].startswith("docU/") for x in cat.record["accounting"]["answer"]["not_applied"])
 
 
-@it
 def test_the_test_version_carries_both_lines_and_marks_the_frozen_one(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import oldtest, testset
@@ -95,7 +92,6 @@ def test_the_test_version_carries_both_lines_and_marks_the_frozen_one(sample_set
     assert set(version.record["old_test_comparison"]) == {"docU/p1/o1"}
 
 
-@it
 def test_the_acceptance_command_reports_every_line_and_the_headline_with_and_without_frozen(sample_setup, tmp_path,
                                                                                          capsys):
     """test-sets: Frozen versions; the newest is current"""
@@ -132,7 +128,6 @@ def _with_extra(sample_setup, tmp_path, extra_rows, extra_map, extra_pages, save
     return load(sample_setup["config"]), home
 
 
-@it
 def test_an_old_test_line_on_a_page_with_a_layout_attaches_to_the_named_layout_line(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently
 
@@ -148,7 +143,6 @@ def test_an_old_test_line_on_a_page_with_a_layout_attaches_to_the_named_layout_l
     assert got["attached_to_layout_lines"] == ["docT/p1/l01"]
 
 
-@it
 def test_an_old_test_line_matching_no_layout_line_stops_the_build_by_name(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import catalogue
@@ -162,7 +156,6 @@ def test_an_old_test_line_matching_no_layout_line_stops_the_build_by_name(sample
         _catalogue(cfg, home, tmp_path)
 
 
-@it
 def test_an_owner_excluded_old_test_line_stays_excluded_after_a_later_cut_fix(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently
 

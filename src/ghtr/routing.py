@@ -60,13 +60,16 @@ class Routing:
     counts: dict = field(default_factory=lambda: dict.fromkeys(TARGETS, 0))
 
 
-def resolve(records, rules):
+def resolve(records, rules, cut_by_rule=None):
+    """Route every record. An answer must name its cut, except an imported one and one on a line `cut_by_rule(key)`
+    names (an old-test line): the catalogue's rule gives those their cut."""
     out = Routing()
     for record in sorted(records, key=lambda r: (r["utc"], r["n"])):
         where = route(record["key"], rules)
         is_answer = record["kind"] == "answer"
         imported = str(record["fields"].get("imported_from", "")).startswith("old ledger")   # its cut: catalogue rule
-        if where["target"] in LINE_TARGETS and is_answer and "cut" not in record["fields"] and not imported:
+        if where["target"] in LINE_TARGETS and is_answer and "cut" not in record["fields"] and not imported and \
+                not (cut_by_rule and cut_by_rule(record["key"])):
             where = unrouted(where["card"], f"{record['key']}: an answer without its cut")
         out.counts[where["target"]] += 1
         if where["target"] == "unrouted":

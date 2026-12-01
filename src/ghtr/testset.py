@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
-from . import release
+from . import oldtest, release
 from .cuts import PICTURE_KIND
-from .pictures import baseline_of, line_picture
+from .pictures import baseline_of, line_picture, owner_fix_of
 from .pages_layout import page_store
 from .roots import records_home, write_record
 from .script import script_of
@@ -40,6 +40,11 @@ class Version:
     lines: list           # the rows of the three sets
     record: dict          # version.json
     pictures: dict        # picture path inside the version -> PNG bytes
+
+    @property
+    def rows(self):
+        """The rows of the three sets (the same list as `lines`)."""
+        return self.lines
 
 
 # --- The registry ---------------------------------------------------------------------------------------------------
@@ -149,7 +154,11 @@ def check_pictures(cfg, home, name):
     rows, record = read_version(home, name)
     kind = record.get("picture_kind", PICTURE_KIND)
     for row in rows:
-        made = line_picture((pages / row["page"]).read_bytes(), row["outline"], kind, row.get("baseline"))
+        if row["cut"] == oldtest.FROZEN_CUT:            # the old test's picture: checked by its hash, never re-cut
+            continue
+        owner_fix = (row.get("picture_rule") or {}).get("ends") == 0.0
+        made = line_picture((pages / row["page"]).read_bytes(), row["outline"], kind, row.get("baseline"),
+                            owner_fix=owner_fix)
         if (Path(home) / name / row["picture"]).read_bytes() != made:
             raise TestSetError(f"{row['label']}: the picture is not the crop of its cut")
 
@@ -216,17 +225,27 @@ def outline_of(line, cut):
     return next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
 
 
-def make_row(line, set_name, text, cut, pages, why=None, kind=PICTURE_KIND):
+OWNER_FIX_RULE = {"ends": 0.0, "cut": "the owner's fix, as saved (no end padding)"}
+
+
+def make_row(line, set_name, text, cut, pages, why=None, kind=PICTURE_KIND, crops=None):
+    """A row and its picture: the crop of its cut by the picture kind (an owner's fix as saved), or for a frozen line
+    the old test's picture, read in the plain view."""
+    if cut == oldtest.FROZEN_CUT:
+        return frozen_line_row(line, set_name, text, crops, why)
     page_name = line["page_names"][0]
     outline = outline_of(line, cut)
     baseline = baseline_of(line, cut)
-    picture = line_picture((pages / page_name).read_bytes(), outline, kind, baseline)
+    owner_fix = owner_fix_of(line, cut)
+    picture = line_picture((pages / page_name).read_bytes(), outline, kind, baseline, owner_fix=owner_fix)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "set": set_name, "text": text, "cut": cut,
            "script": script_of(text), "page": page_name, "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest()}
     if baseline is not None:
         row["baseline"] = baseline
+    if owner_fix:
+        row["picture_rule"] = dict(OWNER_FIX_RULE)
     if set_name == "old-style":
         row["note"] = OLD_STYLE_NOTE
     if why:
@@ -245,12 +264,26 @@ def frozen_row(entry, crop_bytes):
     return row, crop_bytes
 
 
+def frozen_line_row(line, set_name, text, crops, why=None):
+    """A catalogue line frozen in the old test: its registered crop (refused when the file changed), its text and set
+    from the catalogue."""
+    if crops is None:
+        raise TestSetError(f"{line['label']}: a frozen line, but the old-test input is not registered")
+    row, picture = frozen_row(line["old_test"], oldtest.read_crop(line["old_test"], crops))
+    row.update({"id": line["id"], "set": set_name, "text": text, "script": script_of(text),
+                "view": oldtest.FROZEN_VIEW})
+    if why:
+        row["why"] = why
+    return row, picture
+
+
 def left(line, state, reason):
     return {"id": line["id"], "label": line["label"], "state": state, "reason": reason}
 
 
-def place(line, draw, tags, pages, kind=PICTURE_KIND):
-    """-> ("row", row, picture) or ("left", entry, None) for one test line."""
+def place(line, draw, tags, pages, kind=PICTURE_KIND, crops=None):
+    """-> ("row", row, picture) or ("left", entry, None) for one test line; `crops`: the old test's crops (frozen
+    lines)."""
     if not line.get("reason"):
         raise TestSetError(f"{line['label']}: left out without a reason")
     if line["role"] == "test candidate":
@@ -259,7 +292,7 @@ def place(line, draw, tags, pages, kind=PICTURE_KIND):
         text, cut = owner_text(line)
         if text is None:
             return "left", left(line, "old-style kept", "This old-style line has no owner text yet."), None
-        return ("row", *make_row(line, "old-style", text, cut, pages, kind=kind))
+        return ("row", *make_row(line, "old-style", text, cut, pages, kind=kind, crops=crops))
     if line["state"] != "in test":
         return "left", left(line, line["state"], line["reason"]), None
     if line["role"] == "teacher test" and line["id"] not in draw:
@@ -267,9 +300,13 @@ def place(line, draw, tags, pages, kind=PICTURE_KIND):
     tag = tags.get(line["doc"])
     if tag and tag["script"] != "Georgian":
         why = f"document tagged {tag['script']} ({tag['source']})"
-        return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why, kind=kind))
+        return ("row", *make_row(line, "foreign", line["text"], line["current_cut"], pages, why, kind=kind,
+                                 crops=crops))
     set_name = "headline" if script_of(line["text"]) in ("Georgian", "none") else "foreign"
-    return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages, kind=kind))
+    old_set, why = (line.get("old_test") or {}).get("set"), None
+    if old_set in ("headline", "foreign") and old_set != set_name:       # the old test carried: its set stands
+        set_name, why = old_set, f"set as in the old test (by its letters: {set_name})"
+    return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages, why, kind=kind, crops=crops))
 
 
 def check_headline(previous, rows, left_out, catalogue):
@@ -296,6 +333,15 @@ def latest(home):
     return {"rows": rows, "record": record}
 
 
+def frozen_counts(rows):
+    """Frozen rows by set (only the sets that have one)."""
+    out = {}
+    for r in rows:
+        if r["cut"] == oldtest.FROZEN_CUT:
+            out[r["set"]] = out.get(r["set"], 0) + 1
+    return out
+
+
 def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
     """A new version from a catalogue build; not registered until `register`."""
     previous = latest(home)
@@ -303,16 +349,20 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
     tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"),
                      catalogue.record["ledger_count"])
     draw = read_teacher_draw(cfg, catalogue)
-    rows, left_out, pictures = [], [], {}
+    _, crops = oldtest.read_input(cfg)
+    rows, left_out, pictures, comparison = [], [], {}, {}
     test_lines = sorted((x for x in catalogue.lines.values() if x["role"] in TEST_ROLES), key=lambda x: x["label"])
     hand_checked = set(catalogue.record.get("hand_checked", []))
     for line in test_lines:
         if line.get("old_cutter") and line["doc"] not in hand_checked:
             raise TestSetError(f"{line['label']}: a test line on an old-cutter picture")
-        kind, item, picture = place(line, draw, tags, pages, picture_kind)
+        kind, item, picture = place(line, draw, tags, pages, picture_kind, crops)
         if kind == "row":
             rows.append(item)
             pictures[item["picture"]] = picture
+            entry = line.get("old_test")
+            if item.get("picture_rule") and entry and entry.get("crop"):         # an owner's fix
+                comparison[line["label"]] = oldtest.compare(picture, oldtest.read_crop(entry, crops))
         else:
             left_out.append(item)
     check_headline(previous, rows, left_out, catalogue)
@@ -322,6 +372,7 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
               "package": release.stamp(), "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
+              "frozen_lines": frozen_counts(rows), "old_test_comparison": comparison,
               "teacher_draw": draw, "picture_kind": picture_kind,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}

@@ -267,6 +267,12 @@ def baseline_of(line, cut):
     return line.get("baseline") if entry is not None and entry["by"] == "layout" else None
 
 
+def owner_fix_of(line, cut):
+    """Whether a cut of a line is an owner's fix from the ledger (its pictures are cut as saved, without end padding)."""
+    entry = next((c for c in line["cuts"] if c["cut"] == cut), None)
+    return entry is not None and str(entry["by"]).startswith("ledger")
+
+
 def summary_straight(made):
     """The straightened pictures as a catalogue line records them (no bytes)."""
     out = {k: {x: v for x, v in made[k].items() if x != "bytes"} for k in ("T", "V2")}

@@ -53,6 +53,13 @@ def run_folder(cfg, command, run):
     return folder
 
 
+def report_folder(cfg, command):
+    """<output root>/<command>, made: the folder of a command whose report is rewritten each run (latest.json)."""
+    folder = cfg.output_root / command
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def records_home(cfg, name):
     """A record file or folder under the records root (for example "ledger", "split.toml"); made by its writer."""
     return cfg.records_root / name

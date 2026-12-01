@@ -5,9 +5,14 @@ cut comes from ("owner fix": the owner's corners in the ledger; "frozen": the pi
 re-cut) and its crop file by sha256. A crop is read only through `read_crop`, which refuses bytes that changed since
 registration. A line the page's layout lacks gets a stable label of its own (o<n>). Every desk key form names the same
 test line. Owner-fix pictures are compared with the old crops by `compare`, whose measure and tolerance are recorded.
+
+The input is one folder: entries.json (the source and the entries) and crops/ (the crop files the entries name). In the
+catalogue (`add_lines`) an entry naming a layout line is attached to it; an entry on a page without a layout becomes a
+line of its own, cut by the owner's fix in the ledger or frozen as the old test's picture.
 """
 import hashlib
 import io
+import json
 import re
 from pathlib import Path
 
@@ -18,6 +23,12 @@ MEAN_TOLERANCE = 6.0           # mean absolute grey difference (0-255) at most t
 SHIFT_PX = 2                   # the difference must not fall when the new picture is shifted this far in x or y
 THRESHOLD_REASON = ("set by the research session 2026-12-01, observed on 123 owner-fix lines of the old test: sizes "
                     "identical, mean 0.81-4.10; the residual is the two resamplers and the old JPEG")
+INPUT = "old_test"                 # the registered input's folder name
+ENTRIES = "entries.json"
+CROPS = "crops"
+FROZEN_CUT = "frozen"              # the current cut of a line whose picture is the old test's crop
+FROZEN_VIEW = "plain (frozen; no taller picture exists)"
+TEXT_SOURCE = "the old test (the ledger holds no owner text on this line)"
 STEM = re.compile(r"(?:^|__)nplg__(?P<doc>[^_]+(?:_[^_]+)*?)__(?P=doc)__(?P<page>p\d+)__l(?P<n>\d+)$")
 
 
@@ -68,6 +79,27 @@ def build_input(rows, crops, line_map, page_map, left=()):
     return out
 
 
+def write_input(folder, entries, source):
+    """The input's file: <folder>/entries.json with where the entries come from and the entries (crops beside it, in
+    crops/)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    text = json.dumps({"source": source, "entries": entries}, ensure_ascii=False, indent=1, sort_keys=True)
+    (folder / ENTRIES).write_text(text + "\n", encoding="utf-8")
+    return folder / ENTRIES
+
+
+def read_input(cfg):
+    """(entries, crops folder) of the registered old-test input, or ([], None) when it is not registered."""
+    if INPUT not in cfg.inputs:
+        return [], None
+    from .roots import check_input
+
+    folder = check_input(cfg, INPUT, "read")
+    data = json.loads((folder / ENTRIES).read_text(encoding="utf-8"))
+    return data["entries"], folder / CROPS
+
+
 def read_crop(entry, crops):
     """The registered crop's bytes, refused when they changed since registration."""
     data = (Path(crops) / entry["crop"]["path"]).read_bytes()
@@ -77,7 +109,7 @@ def read_crop(entry, crops):
 
 
 def _key_parts(key):
-    """A desk key -> (doc, page id or page, line) in any of its forms."""
+    """A desk key -> (form, doc, page id or page name's last part, line) in any of its forms."""
     if "/" in key:
         card, rest = key.split("/", 1)
         parts = rest.split("/")
@@ -86,21 +118,117 @@ def _key_parts(key):
     return ("stem", m.group("doc"), m.group("page"), m.group("n")) if m else None
 
 
+def _names_page(entry, doc, page):
+    """A key's page part names the entry's page: its old page id, or its name (doc/page without the suffix)."""
+    return entry["page_id"] == page or entry["page"].rsplit(".", 1)[0] == f"{doc}/{page}"
+
+
 def line_of_key(key, entries):
-    """The label of the test line a desk key names: the new form (card/doc/page id/line) or an old stem with or
-    without a card prefix; None when no entry is named."""
+    """The label of the test line a desk key names: the new form (card/doc/page id or page/line) or an old stem with
+    or without a card prefix; None when no entry is named."""
     parts = _key_parts(key)
     if parts is None:
         return None
     form, doc, page, line = parts
     for e in entries:
-        if form == "new" and e["doc"] == doc and e["page_id"] == page and e["label"].rsplit("/", 1)[1] == line:
+        if form == "new" and e["doc"] == doc and _names_page(e, doc, page) and e["label"].rsplit("/", 1)[1] == line:
             return e["label"]
         if form == "stem":
             m = STEM.search(e["stem"])
             if m and m.group("doc") == doc and m.group("page") == page and int(m.group("n")) == int(line):
                 return e["label"]
     return None
+
+
+# --- In the catalogue ------------------------------------------------------------------------------------------------
+
+def _new_line(entry, page_hash, role):
+    """A catalogue line for an entry on a page without a layout: its place is the old box (or its label); a frozen
+    entry's one cut is the old test's picture, an owner fix's cut comes from the ledger."""
+    from .cuts import cut_id
+
+    name = entry["label"].rsplit("/", 1)[1]
+    line_id = f"{page_hash}:{cut_id(entry['box']) if entry.get('box') else entry['label']}"
+    line = {"id": line_id, "page": page_hash, "page_names": [entry["page"]], "doc": entry["doc"], "line": name,
+            "label": entry["label"], "role": role, "cuts": [], "current_cut": None, "band": None, "saves": [],
+            "texts": [], "text": None, "starting_text": None, "unmatched": False, "machine": [], "kind": None,
+            "kind_rule": None, "old_test": entry, "from_old_test": True}
+    if entry["cut_source"] == "frozen":
+        line["cuts"] = [{"cut": FROZEN_CUT, "outline": None, "from": None, "by": "the old test", "cutter": None}]
+        line.update({"current_cut": FROZEN_CUT, "frozen_crop": entry["crop"], "pictures": None,
+                     "empty_candidate": None, "old_cutter": False, "cutter": None, "turned": 0})
+    return line
+
+
+def _refusal(entry, pages_by_name, role):
+    """Why an entry cannot be placed, or None."""
+    from .split import TEST_ROLES
+
+    if role not in TEST_ROLES:
+        return f"its document is {role} by the split, not a test"
+    if entry["page"] not in pages_by_name:
+        return "its page is not among the pages"
+    if entry["cut_source"] == "frozen" and not entry.get("crop"):
+        return "a frozen line without its crop"
+    return None
+
+
+def add_lines(entries, pages, layout_names, lines, by_key, split):
+    """The old test's lines in the catalogue. An entry whose label names a layout line is attached to it; an entry on a
+    page with a layout that names no layout line stops the build by name; an entry on a page without a layout becomes a
+    line of its own; an entry that cannot be placed is refused by name. -> the build record's part."""
+    from .stops import BuildStopped, CatalogueError
+
+    pages_by_name = {name: h for h, page in pages.items() for name in page["names"]}
+    record = {"entries": len(entries), "placed": 0, "refused": [], "attached_to_layout_lines": []}
+    for entry in entries:
+        label, role = entry["label"], split.role(entry["doc"])
+        why = _refusal(entry, pages_by_name, role)
+        if why is not None:
+            record["refused"].append({"label": label, "why": why})
+            continue
+        if label in by_key:
+            lines[by_key[label]]["old_test"] = entry
+            record["attached_to_layout_lines"].append(label)
+        elif entry["page"] in layout_names:
+            raise CatalogueError(f"old-test line on a page with a layout: no line matches {label}")
+        else:
+            line = _new_line(entry, pages_by_name[entry["page"]], role)
+            if line["id"] in lines:
+                raise BuildStopped(f"{label}: its place is already the line {lines[line['id']]['label']}")
+            lines[line["id"]] = line
+            by_key[label] = line["id"]
+        record["placed"] += 1
+    return record
+
+
+def settle_line(line):
+    """After the texts, for a line the old test made: an owner fix needs its cut in the ledger; with no owner text in
+    the ledger at all, a scored old-test line keeps the old test's text, its source named."""
+    from .stops import BuildStopped
+
+    if not line.get("from_old_test"):
+        return
+    if line["current_cut"] is None:
+        raise BuildStopped(f"{line['label']}: an old-test owner fix with no cut fix in the ledger")
+    entry = line["old_test"]
+    if not line["texts"] and line["starting_text"] is None and entry["set"] is not None and entry["text"] is not None:
+        line["text"], line["text_source"] = entry["text"], TEXT_SOURCE
+
+
+def frozen(line):
+    return line["current_cut"] == FROZEN_CUT
+
+
+def current_picture(line, pages, crops):
+    """The plain picture of a catalogue line's current cut: the crop of the page by its outline, or for a frozen line
+    the old test's registered crop."""
+    from .cuts import crop
+
+    if frozen(line):
+        return read_crop(line["old_test"], crops)
+    outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
+    return crop((pages / line["page_names"][0]).read_bytes(), outline)
 
 
 def _shifted(a, dx, dy):
@@ -152,21 +280,31 @@ def text_for(entry, owner_last):
                        "source")
 
 
-def acceptance(rows, entries):
+EXCLUDED = "excluded by the owner"
+SCORED_BY_MISTAKE = "excluded line came out as scored"
+
+
+def acceptance(rows, entries, excluded=None):
     """Every old-test line against the new test's rows: present, the same text, the same picture (frozen: by hash;
-    owner fix: within the comparison's tolerance). -> {"passed", "lines", "summary"}."""
+    owner fix: within the comparison's tolerance). A line the owner excluded (`excluded`: label -> reason) is counted as
+    such and must not be scored. -> {"passed", "lines", "summary", "headline"}; the headline counts its lines with and
+    without the frozen ones."""
+    excluded = excluded or {}
     by_label = {r["label"]: r for r in rows}
     lines, passed = [], True
-    summary = {}
+    summary, headline = {}, {"lines": 0, "without_frozen": 0}
     for e in entries:
-        key = e["set"] or e["state"]
+        key = EXCLUDED if e["label"] in excluded else (e["set"] or e["state"])
         summary[key] = summary.get(key, 0) + 1
         r = by_label.get(e["label"])
-        if e["set"] is None:
-            state = "excluded line came out as scored" if r is not None else e["state"]
+        if e["label"] in excluded or e["set"] is None:
+            state = SCORED_BY_MISTAKE if r is not None else (EXCLUDED if e["label"] in excluded else e["state"])
             passed &= r is None
-            lines.append({"label": e["label"], "state": state, "reason": e.get("reason")})
+            lines.append({"label": e["label"], "state": state, "reason": excluded.get(e["label"], e.get("reason"))})
             continue
+        if e["set"] == "headline":
+            headline["lines"] += 1
+            headline["without_frozen"] += e["cut_source"] != "frozen"
         if r is None:
             passed = False
             lines.append({"label": e["label"], "state": "missing from the new test"})
@@ -175,9 +313,9 @@ def acceptance(rows, entries):
         if e["cut_source"] == "frozen":
             picture = "same" if r.get("picture_sha256") == e["crop"]["sha256"] else "differs"
         else:
-            picture = "within tolerance" if r.get("compare", {}).get("within") else "differs"
+            picture = "within tolerance" if (r.get("compare") or {}).get("within") else "differs"
         ok = text == "same" and picture != "differs" and r["set"] == e["set"]
         passed &= ok
         lines.append({"label": e["label"], "state": "matches" if ok else "differs", "text": text, "picture": picture,
                       "cut_source": e["cut_source"]})
-    return {"passed": bool(passed), "lines": lines, "summary": summary}
+    return {"passed": bool(passed), "lines": lines, "summary": summary, "headline": headline}

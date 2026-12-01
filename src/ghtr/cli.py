@@ -7,16 +7,17 @@ from pathlib import Path
 
 from .models import ModelError
 
-from . import cards, catalogue, ledger, queue, reading, rehearse, release, scoring, testset, train, trainset
+from . import cards, catalogue, ledger, oldtest, queue, reading, rehearse, release, scoring, testset, train, trainset
 from .config import ConfigError, from_args
-from .roots import InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, run_folder, run_name
+from .roots import (InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, report_folder,
+                    run_folder, run_name)
 from .split import SplitError
 from .stops import BuildStopped
 
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError)
+            release.ReleaseError, ModelError, oldtest.OldTestError)
 
 
 def file_in(cfg, folder, name):
@@ -466,6 +467,33 @@ def cmd_testset_check(args):
     return 0
 
 
+def cmd_test_accept(args):
+    """The old test against the current test version: one line per old-test line with its state, the headline with
+    and without the frozen lines; the report goes to <output root>/test-accept/latest.json; nothing is registered.
+    Exits 0 only when the acceptance passes."""
+    cfg = from_args(args.config)
+    home = records_home(cfg, "tests")
+    name = testset.current(home)
+    if name is None:
+        raise testset.TestSetError("no test version is registered")
+    entries, _ = oldtest.read_input(cfg)
+    if oldtest.INPUT not in cfg.inputs:
+        raise InputRefused(f"{oldtest.INPUT}: not registered in {cfg.path}")
+    rows, record = testset.read_version(home, name)
+    compared = record.get("old_test_comparison", {})
+    rows = [dict(r, compare=compared[r["label"]]) if r["label"] in compared else r for r in rows]
+    excluded = {x["label"]: x["reason"] for x in record["left_out"] if x.get("state") == "excluded"}
+    report = {"test_version": name, **oldtest.acceptance(rows, entries, excluded)}
+    for x in report["lines"]:
+        print(f"{x['label']}: {x['state']}")
+    h = report["headline"]
+    print(f"headline: {h['lines']} lines; without the frozen lines: {h['without_frozen']}")
+    folder = report_folder(cfg, "test-accept")
+    (folder / "latest.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"acceptance of {name}: {'passed' if report['passed'] else 'failed'} ({folder / 'latest.json'})")
+    return 0 if report["passed"] else 1
+
+
 def cmd_trainset_build(args):
     """One catalogue build, then each named card's set from it (two seeds of a family rest on one catalogue)."""
     cfg = from_args(args.config)
@@ -764,6 +792,11 @@ def parser():
     tco.add_argument("name")
     tco.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tco.set_defaults(run=cmd_testset_complete)
+    te = sub.add_parser("test", help="the test against the old test").add_subparsers(dest="test_command",
+                                                                                     required=True)
+    ta = te.add_parser("accept", help="compare every old-test line with the current test version (registers nothing)")
+    ta.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    ta.set_defaults(run=cmd_test_accept)
     tr = sub.add_parser("trainset", help="training sets").add_subparsers(dest="trainset_command", required=True)
     trb = tr.add_parser("build", help="build the catalogue, then the training set a card names, with its values")
     trb.add_argument("--card", required=True, action="append", help="a card whose [data] names the set and its values "

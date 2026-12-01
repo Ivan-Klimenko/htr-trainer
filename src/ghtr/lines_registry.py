@@ -8,8 +8,8 @@ import tomllib
 
 from .cuts import cut_id
 from .empty import is_empty
-from .pictures import (PictureError, baseline_of, box_of, make, make_straight, summary, summary_straight, turned,
-                       writing_frame)
+from .pictures import (PictureError, baseline_of, box_of, make, make_straight, owner_fix_of, summary, summary_straight,
+                       turned, writing_frame)
 from .roots import records_home, write_record
 from .split import check_source
 from .stops import BuildStopped
@@ -160,10 +160,11 @@ def stop_if_owner_lines_vanished(vanished, routed):
 def current_entry(line):
     return next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
 
-def line_pictures(page_bytes, outline, band, straight, baseline, image=None):
-    """(the pictures' summary, whether the picture looks empty) of one line's current cut; PictureError when none."""
+def line_pictures(page_bytes, outline, band, straight, baseline, image=None, owner_fix=False):
+    """(the pictures' summary, whether the picture looks empty) of one line's current cut; PictureError when none. An
+    owner's fix is straightened as saved (no end padding)."""
     if straight:
-        made = make_straight(page_bytes, outline, baseline, image=image)
+        made = make_straight(page_bytes, outline, baseline, image=image, owner_fix=owner_fix)
         return summary_straight(made), is_empty(made["T"]["bytes"])
     made = make(page_bytes, outline, band)
     return summary(made), is_empty(made["T"]["bytes"])
@@ -184,9 +185,10 @@ def pictures_of_page(page_bytes, items):
             image = opened.convert("RGB")
         megapixels = image.size[0] * image.size[1] / 1e6
     out = []
-    for line_id, outline, band, straight, baseline in items:
+    for line_id, outline, band, straight, baseline, owner_fix in items:
         try:
-            pictures, empty = line_pictures(page_bytes, outline, band, straight, baseline, image if straight else None)
+            pictures, empty = line_pictures(page_bytes, outline, band, straight, baseline, image if straight else None,
+                                            owner_fix)
             out.append((line_id, pictures, empty))
         except PictureError as e:
             out.append((line_id, None, str(e)))
@@ -196,7 +198,7 @@ def pictures_of_page(page_bytes, items):
 def picture_job(line, straight):
     current = current_entry(line)
     return (line["id"], current["outline"], line.get("band"), straight,
-            baseline_of(line, line["current_cut"]) if straight else None)
+            baseline_of(line, line["current_cut"]) if straight else None, owner_fix_of(line, line["current_cut"]))
 
 
 def settle_pictures(lines, page_bytes, workers):
@@ -289,7 +291,8 @@ def settle_cut(line, cutters, page_bytes, straight=False, pictures=True):
         return
     try:
         line["pictures"], line["empty_candidate"] = line_pictures(page_bytes(line), current["outline"],
-                                                                  line.get("band"), straight, baseline)
+                                                                  line.get("band"), straight, baseline, None,
+                                                                  owner_fix_of(line, line["current_cut"]))
     except PictureError as e:
         raise BuildStopped(f"{line['label']}: the picture of its cut cannot be made ({e})") from None
 
