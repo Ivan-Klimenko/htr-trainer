@@ -33,3 +33,16 @@ def test_setup_outside_a_repository(tmp_path, monkeypatch, capsys):
     assert main(["setup"]) == 0
     assert capsys.readouterr().out.splitlines()[0] == ("hooks: not a repository checkout (an installed package has "
                                                         "no hooks); nothing to enable")
+
+
+
+def test_a_test_never_sees_gits_hook_variables():
+    """release: Every requirement has a passing test
+
+    Known-bad (2026-12-01): a suite run from a commit hook in a linked worktree; a test's own git commands inherited
+    GIT_DIR / GIT_INDEX_FILE and wrote into the real repository."""
+    import os
+
+    from conftest import GIT_HOOK_VARIABLES
+
+    assert not [name for name in GIT_HOOK_VARIABLES if name in os.environ]

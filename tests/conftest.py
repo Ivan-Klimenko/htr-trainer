@@ -7,10 +7,20 @@ naming that data root, an output root and a model root, all under the test's tem
 import hashlib
 import json
 import math
+import os
 import shutil
 from pathlib import Path
 
 import pytest
+
+
+# Set by git for hooks (in a linked worktree GIT_DIR and GIT_INDEX_FILE are absolute): a test's own `git init` / `git
+# commit` inheriting them wrote a stray commit into the real repository and set core.bare (2026-12-01, local only).
+GIT_HOOK_VARIABLES = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
+                      "GIT_COMMON_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+                      "GIT_AUTHOR_DATE", "GIT_EDITOR")
+for _name in GIT_HOOK_VARIABLES:              # removed when the suite starts, before any fixture of any scope runs:
+    os.environ.pop(_name, None)                # a suite run from a commit hook never reaches the repository it runs in
 
 pytest_plugins = ["ghtr.testing"]     # the named group real_model: reported by name where it cannot run
 
@@ -45,6 +55,7 @@ def write_config(path, roots, inputs):
 def outside_any_job(monkeypatch):
     """Each test is its own world: a suite run inside a queued job does not hand the job's device to the tests."""
     monkeypatch.delenv("GHTR_DEVICE", raising=False)
+
 
 
 @pytest.fixture
