@@ -126,8 +126,12 @@ def page_store(cfg):
     return PageStore(cfg)
 
 
-def read_pages(cfg, split):
-    """page hash -> {"doc", "names"}; the same picture in documents of different roles stops the build."""
+def read_pages(cfg, split, aliases=None):
+    """page hash -> {"doc", "names"}; the same picture in documents of different roles stops the build. A page's
+    document is its folder, or the folder's alias (a title-named folder keyed by its number)."""
+    from .split import document_of
+
+    aliases = aliases or {}
     folder = check_input(cfg, "pages", "read")
     pages = {}
     listed = manifest_rows(cfg)
@@ -140,9 +144,9 @@ def read_pages(cfg, split):
         page = pages.setdefault(hashlib.sha256(path.read_bytes()).hexdigest(), {"names": []})
         page["names"].append(name)
     for page in pages.values():
-        docs = sorted({n.split("/")[0] for n in page["names"]}, key=lambda d: (split.role(d) == "training", d))
+        docs = sorted({document_of(n, aliases) for n in page["names"]}, key=lambda d: (split.role(d) == "training", d))
         if len({split.role(d) for d in docs}) > 1:
-            names = sorted(page["names"], key=lambda n: (split.role(n.split("/")[0]) == "training", n))
+            names = sorted(page["names"], key=lambda n: (split.role(document_of(n, aliases)) == "training", n))
             raise BuildStopped(f"the same page is {' and '.join(names)}, in documents with different roles: "
                                f"{' and '.join(split.role(d) for d in docs)}")
         page["doc"] = docs[0]

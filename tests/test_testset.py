@@ -130,10 +130,12 @@ def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledg
     v = _version(sample_setup, ledger_home, tests_home)
     [row] = _rows(v, "old-style")
     typed_on = layout_box("l01")                                       # the text's cut, not the current one
-    assert (row["text"], row["cut"]) == ("საცდელი სტრიქონი", cut_id(typed_on))
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the cut the text was typed on (the layout's)
+    assert (row["text"], row["cut"]) == ("საცდელი სტრიქონი", cut_id([20, 24, 620, 74]))
     assert row["note"] == "text and picture of the cut the owner checked"
     page = (sample_setup["data_root"] / "pages" / "docT" / "p1.png").read_bytes()
-    assert (tests_home / v.name / row["picture"]).read_bytes() == crop(page, typed_on)
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the crop of the layout's cut
+    assert (tests_home / v.name / row["picture"]).read_bytes() == crop(page, [20, 24, 620, 74])
     assert v.record["left_out"] == []                                  # nothing asks the owner to check it
 
 

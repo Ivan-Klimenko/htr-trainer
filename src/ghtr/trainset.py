@@ -50,6 +50,7 @@ def waiting_owner_pages(cfg):
 
 
 AWAITING = "a person's text for this line awaits the owner's confirmation"
+UNLISTED = "a document not in the split: refused, never trained by default"
 
 
 def optional_input(cfg, name, file, default):
@@ -118,6 +119,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
         if line["role"] == "held":                         # counted under its reason, never silently skipped
             reasons[line["id"]] = HELD_REASON
+            continue
+        if line["role"] == split_roles.NOT_IN_SPLIT:       # refused, never trained by default, never hidden
+            reasons[line["id"]] = UNLISTED
             continue
         if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
             continue
@@ -293,6 +297,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
     plan.update(records.plan(back_from_hold))       # page copies, turn marks, stamp lines: only where recorded
+    if catalogue.record.get("unlisted_documents"):  # by name with their line counts, for "Left out, and why"
+        plan["unlisted_documents"] = catalogue.record["unlisted_documents"]
     note = None
     if ends_named(params) is None:                 # legacy: the plan stays as FC1b's; the words go beside it
         note = {"ends": LEGACY_WORDS}

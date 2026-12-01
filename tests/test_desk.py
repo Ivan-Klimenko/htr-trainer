@@ -146,11 +146,14 @@ def test_mark_only_where_the_owner_must_act(made):
                                                                                NOW - timedelta(minutes=10)), NOW)
     built = _build(made)
     card = _card_of(built, "docT/p1/l01", "testread")
-    assert card["state"] == "needs a check" and card["mark"] == "!"
-    assert card["action"] == "confirm or retype the text on the new cut; that puts it back in the test"
-    assert card["prefill"] == {"text": "საცდელი სტრიქონი", "source": "owner",
-                               "note": "typed on an earlier picture"}
-    assert built.counts["needs your action"] == 1
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: "needs a check", mark "!"
+    assert card["state"] == "in test" and card["mark"] is None
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: "confirm or retype the text on the new cut; that puts it back in the test"
+    assert card["action"] is None
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the earlier text as a prefill to confirm
+    assert card["prefill"] is None and card["answer"]["text"] == "საცდელი სტრიქონი"
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: 1
+    assert built.counts["needs your action"] == 0
 
 
 def test_old_style_line_needs_nothing(made):

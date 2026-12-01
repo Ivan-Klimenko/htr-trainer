@@ -622,6 +622,16 @@ def cmd_records_line_tag(args):
     return 0
 
 
+def cmd_records_owner_words(args):
+    """The owner's words, verbatim, as records/owner_words/<name>.txt (written once), for the records commands."""
+    from . import owner_records
+
+    words = Path(args.file).read_bytes() if args.file else args.text.encode("utf-8")
+    path = owner_records.add_owner_words(from_args(args.config), args.name, words)
+    print(f"owner's words: {args.name} recorded ({len(words)} bytes, {path.name})")
+    return 0
+
+
 def cmd_card_approve_unseen(args):
     """An approval made unseen on the owner's words (a file in records/owner_words), for the owner's later review."""
     import hashlib
@@ -946,6 +956,14 @@ def parser():
         a.add_argument("--owner-words", required=True, help="the owner's words: a file name in records/owner_words")
         a.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
         a.set_defaults(run=func)
+    ow = rc.add_parser("owner-words", help="the owner's words, written once, for the records commands")
+    owa = ow.add_subparsers(dest="records_action", required=True).add_parser("add", help="write NAME once, verbatim")
+    owa.add_argument("name", help="the words file's name in records/owner_words")
+    given = owa.add_mutually_exclusive_group(required=True)
+    given.add_argument("--text", help="the owner's words, quoted")
+    given.add_argument("--file", help="a file holding the owner's words, copied byte for byte")
+    owa.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    owa.set_defaults(run=cmd_records_owner_words)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
                                  ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),

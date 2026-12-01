@@ -15,11 +15,12 @@ in records/owner_words); a decision written by anyone else is refused.
 """
 import hashlib
 import json
+import re
 import tomllib
 
 from . import release
 from .owner_sources import OWNER_WORDS, OwnerSourceError, owner_words_file, pending_or_none
-from .roots import latest_run, records_home, write_record
+from .roots import create_record, latest_run, records_home, write_record
 from .split import SplitError, check_source, not_the_owners
 
 PAGE_COPIES = "page_copies.toml"
@@ -33,7 +34,9 @@ UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line
 STALE = "turn mark made on an earlier cut: a re-cut line needs a new look"
 TAGS_LINES = "document_tags.toml [lines]"     # the line-tag part of the document tags, fingerprinted on its own
 RECORDS_FILES = "records_files"                # the plan's field: the sha256 of each records file a set was built with
-DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record"}
+DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record",
+         "owner-words": "an owner's words record"}
+PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 class RecordsError(Exception):
@@ -274,6 +277,23 @@ def add_line_tag(cfg, label, kind, words):
     _append(cfg, TAGS, f"[lines.{_q(label)}]\n" + "".join(f"{k} = {_q(v)}\n" for k, v in entry.items()),
             lambda data: data["lines"][label] == entry or _broken(TAGS))
     return entry, run
+
+
+def add_owner_words(cfg, name, words):
+    """Write the owner's words (bytes, verbatim) as records/owner_words/<name>.txt, once."""
+    release.require(DOORS["owner-words"], cfg=cfg)
+    if not PLAIN_NAME.fullmatch(name or "") or ".." in name:
+        raise RecordsError(f"{name}: not a plain name (letters, digits, '.', '-' and '_')")
+    if not words.decode("utf-8").strip():
+        raise RecordsError(f"{name}: no words")
+    path = owner_words_file(cfg, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        create_record(path, words)
+    except FileExistsError:
+        raise RecordsError(f"{name}: the owner's words are already recorded ({path.name}); a name is written once") \
+            from None
+    return path
 
 
 def _broken(name):

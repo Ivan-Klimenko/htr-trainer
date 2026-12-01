@@ -184,8 +184,9 @@ def test_turned_cut_flagged(sample_setup, home):
     cat = _catalogue(sample_setup, home)
     hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
     again = desk.build(_cfg(sample_setup), cat, tests_home, hints)
-    card = again.cards["recheck/docB/p1/l01"]                             # back, with its earlier text to confirm
-    assert card["prefill"]["text"] == "წერილი ⁇ სახლიდან" and card["prefill"]["source"] == "owner"
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the recheck card, its earlier text to confirm
+    card = again.cards["read/docB/p1/l01"]                                # back, its text current on the upright fix
+    assert card["answer"]["text"] == "წერილი ⁇ სახლიდან" and card["prefill"] is None
 
 
 def test_slightly_slanted_cut_is_not_turned(sample_setup, home):

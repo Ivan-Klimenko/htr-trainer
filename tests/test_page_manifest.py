@@ -185,8 +185,9 @@ def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_p
                                                                           "export_3.json", "export_4.json"))
     # docB has pages: it stops the build; docC has no page, no layout and no machine label, only a script-card save
     # in the sample's ledger (export_2): listed "not placed: no role, no page", never a stop (htr-e8, 2026-12-01)
-    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docB$"):
-        catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
+    # corrected 2026-12-02: the owner: "yes, but it should't be hidden - we should see it in our 'Left out, and why' section on the card"; before: the build stopped: "1 document is in the data and not in the split: docB"
+    built = catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
+    assert built.record["unlisted_documents"] == [{"doc": "docB", "lines": 1}]
 
 
 
@@ -230,5 +231,6 @@ def test_a_document_named_only_by_ledger_saves_is_listed_until_it_has_a_page(sam
     Image.new("RGB", (64, 40), (240, 240, 240)).save(picture)
     pages_layout.register_pages(cfg, [{"doc": "docC", "name": "docC/p1.png", "path": str(picture)}], add=True)
     (tmp_path / "s2").mkdir()
-    with pytest.raises(BuildStopped, match=r"^1 document is in the data and not in the split: docC$"):
-        catalogue.build(cfg, home, stamp_for(home, tmp_path / "s2", now - timedelta(minutes=30)), now)
+    # corrected 2026-12-02: the owner: "yes, but it should't be hidden - we should see it in our 'Left out, and why' section on the card"; before: the build stopped: "1 document is in the data and not in the split: docC"
+    built = catalogue.build(cfg, home, stamp_for(home, tmp_path / "s2", now - timedelta(minutes=30)), now)
+    assert built.record["unlisted_documents"] == [{"doc": "docC", "lines": 0}]

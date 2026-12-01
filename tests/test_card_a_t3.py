@@ -1,4 +1,4 @@
-"""Card A T3 (the owner's decisions of 2026-12-01; tests first).
+"""Card A T3 (the owner's decisions of 2026-12-01).
 
 (6) A document named by a title is keyed by its number: records/document_aliases.toml carries the alias
 ([documents."<title>"] number, source; the files keep their names). The catalogue gives the title folder's lines the
@@ -27,17 +27,6 @@ EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 TITLE = "Made_Up_Title"              # a document folder named by a title
 NUMBER = "12345"                     # its (made-up) number
 UNLISTED = "a document not in the split: refused, never trained by default"
-
-T3_NUMBER = pytest.mark.xfail(strict=True, reason="tests-first: a title-named document keyed by its number "
-                                                  "(card A T3, 2026-12-02)")
-T3_TEXT = pytest.mark.xfail(strict=True, reason="tests-first: a text typed before the owner's later cut fix is current "
-                                                "on the fix's cut (card A T3, 2026-12-02)")
-T3_EXCLUDE = pytest.mark.xfail(strict=True, reason="tests-first: the owner's exclusion stays with the line whatever "
-                                                   "happens to its cut (card A T3, 2026-12-02)")
-T3_UNLISTED = pytest.mark.xfail(strict=True, reason="tests-first: an unlisted document refused and listed with its line "
-                                                    "count (card A T3, 2026-12-02)")
-T3_WORDS = pytest.mark.xfail(strict=True, reason="tests-first: the owner's words written by a command, once "
-                                                 "(card A T3, 2026-12-02)")
 
 
 def _decision(sample_setup, ident, words):
@@ -98,7 +87,6 @@ def _alias(sample_setup, source):
         f'[documents."{TITLE}"]\nnumber = "{NUMBER}"\n', encoding="utf-8")
 
 
-@T3_NUMBER
 def test_a_title_named_document_is_keyed_by_its_number(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
@@ -118,7 +106,6 @@ def test_a_title_named_document_is_keyed_by_its_number(sample_setup, tmp_path):
     assert all(x["label"].startswith(f"{TITLE}/p1/") for x in lines)
 
 
-@T3_NUMBER
 def test_a_document_alias_without_a_source_is_refused(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     from ghtr.split import SplitError
@@ -132,7 +119,6 @@ def test_a_document_alias_without_a_source_is_refused(sample_setup, tmp_path):
 
 # --- (8) a text typed before the owner's later cut fix is current on the fix's cut ---------------------------------------
 
-@T3_TEXT
 def test_a_text_typed_before_a_later_cut_fix_is_current_on_the_fixs_cut(sample_setup, tmp_path):
     """catalogue: The owner's own cut fix counts as a look
 
@@ -152,7 +138,6 @@ def test_a_text_typed_before_a_later_cut_fix_is_current_on_the_fixs_cut(sample_s
 
 # --- (9) the owner's exclusion stays with the line -------------------------------------------------------------------
 
-@T3_EXCLUDE
 def test_an_excluded_line_stays_excluded_whatever_happens_to_its_cut(sample_setup, tmp_path):
     """catalogue: Every line has one role and every test line a state with a reason
 
@@ -189,7 +174,6 @@ def test_an_excluded_line_stays_excluded_whatever_happens_to_its_cut(sample_setu
 
 # --- (10) an unlisted document on real data: refused, listed with its line count -----------------------------------------
 
-@T3_UNLISTED
 def test_an_unlisted_document_is_left_out_and_listed_with_its_line_count(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions
 
@@ -232,7 +216,6 @@ def _run(capsys, *argv):
     return code, out.out + out.err
 
 
-@T3_WORDS
 def test_owner_words_add_writes_the_words_once_verbatim(sample_setup, tmp_path, capsys):
     """config: Records that only grow have their own root
 
@@ -254,7 +237,6 @@ def test_owner_words_add_writes_the_words_once_verbatim(sample_setup, tmp_path, 
     assert (words / "w-text.txt").read_bytes() == text.encode("utf-8")
 
 
-@T3_WORDS
 @pytest.mark.parametrize("name, args, message", [
     ("../w", ["--text", "made-up"], "../w: not a plain name"),
     ("w-empty", ["--text", "   "], "w-empty: no words"),
@@ -267,7 +249,6 @@ def test_owner_words_add_refuses_a_bad_name_or_no_words(sample_setup, capsys, na
     assert not folder.exists() or not any(folder.iterdir())                       # nothing written
 
 
-@T3_WORDS
 def test_owner_words_add_is_a_release_door(sample_setup, tmp_path, monkeypatch, capsys):
     """release: No uncommitted code runs"""
     from ghtr import release

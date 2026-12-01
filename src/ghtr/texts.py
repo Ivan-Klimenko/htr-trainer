@@ -2,7 +2,9 @@
 the cut it belongs to (and the two-minute own-cut-fix carry), conflicts, the flag vocabulary and test-line states.
 A cut is named by its outline (cuts.cut_id); the layout gives the first cut, each owner cut fix may add one, and the
 current cut is the latest fix by (utc, n). An owner text belongs to the cut it was typed on, and also to a cut the owner
-made within two minutes after saving it (Q4)."""
+made after saving it: within two minutes (Q4), or later at any distance in time (decision 5, 2026-12-01: "if I fix a
+boxes, I control consistency with the labels by myself"). Only the owner's own cut fixes carry a text; a cutter's re-cut
+never does."""
 import re
 import tomllib
 from datetime import datetime, timezone
@@ -15,6 +17,7 @@ from .split import TEST_ROLES
 from .stops import BuildStopped
 
 OWN_CUT_FIX_SECONDS = 120          # owner 2026-11-30, Q4: a cut fix within 2 minutes after a save is a look at the text
+LATER_OWN_FIX = "the owner's later cut fix"     # decision 5 (2026-12-01): the owner's fix at any distance carries the text
 UNREADABLE = set("⁇ ")
 
 
@@ -101,8 +104,9 @@ def assign_imported_cuts(line, fix_cuts, conflicts):
         save["fields"] = {**save["fields"], "cut": cut, "cut_assigned": IMPORTED_RULE}
 
 def text_entries(line, fix_cuts=None):
-    """Every owner text with the cut it belongs to: typed on it, or carried to a cut the owner made within the window
-    (the fix's cut from the one map apply_cut_fixes made)."""
+    """Every owner text with the cut it belongs to: typed on it, or carried to a cut the owner's own fix made after it
+    (within the window: "own cut fix"; later, at any distance: decision 5), the fix's cut from the one map
+    apply_cut_fixes made."""
     fix_cuts = fix_cuts if fix_cuts is not None else apply_cut_fixes(dict(line, cuts=list(line.get("cuts", []))))
     fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
     entries = []
@@ -115,9 +119,10 @@ def text_entries(line, fix_cuts=None):
         for fix in fixes:
             seconds = (utc_moment(fix["utc"]) - utc_moment(save["utc"])).total_seconds()
             fixed_cut = fix_cuts[fix["n"]]
-            if 0 <= seconds <= OWN_CUT_FIX_SECONDS and fixed_cut != typed["cut"]:
-                entries.append({**typed, "cut": fixed_cut, "ledger": fix["n"], "utc": fix["utc"],
-                                "checked_by": "own cut fix"})
+            if seconds < 0 or fixed_cut == typed["cut"]:
+                continue
+            entries.append({**typed, "cut": fixed_cut, "ledger": fix["n"], "utc": fix["utc"],
+                            "checked_by": "own cut fix" if seconds <= OWN_CUT_FIX_SECONDS else LATER_OWN_FIX})
     return sorted(entries, key=lambda e: (e["utc"], e["ledger"]))
 
 def resolve_texts(line, conflicts, fix_cuts=None):
@@ -158,10 +163,14 @@ def state_flag(line):
 
 
 def test_state(line):
-    """(state, one-sentence reason) of a test line: the first known flag in the vocabulary's order, else the text."""
+    """(state, one-sentence reason) of a test line: the first known flag in the vocabulary's order, else the text. The
+    owner's exclusion belongs to the line and stays in force whatever happens to its cut (decision of 2026-12-01), so an
+    excluding flag decides before a new layout's missing match."""
+    flag = state_flag(line)
+    if flag is not None and FLAGS[flag]["state"] == "excluded":
+        return FLAGS[flag]["state"], FLAGS[flag]["reason"]
     if line.get("unmatched") and line["starting_text"] is not None:
         return "needs a check", "no line of the new layout matches it."
-    flag = state_flag(line)
     if flag is not None:
         return FLAGS[flag]["state"], FLAGS[flag]["reason"]
     if line.get("no_owner_text"):                               # a frozen old-test line the owner never typed
