@@ -189,7 +189,7 @@ def test_same_model_same_eval(ready):
     model = models.load(ready["tmp"] / "run" / "model.pt")
     assert model.hash() == result["model_sha256"]
     rows = train.validation_rows(ready["cfg"], ready["card"])
-    assert train.evaluate(model, rows) == train.evaluate(models.load(ready["tmp"] / "run" / "model.pt"), rows)
+    assert train.evaluate(model, rows, 2) == train.evaluate(models.load(ready["tmp"] / "run" / "model.pt"), rows, 2)
 
 
 # --- Guards ---------------------------------------------------------------------------------------------------------
@@ -618,10 +618,8 @@ def test_the_worst_batch_needs_a_margin(peak, total, ok):
     assert train.MARGIN_GB == 4.0
 
 
-val = pytest.mark.xfail(strict=True, reason="tests-first: validation in batches, no reads, V2 rule, no cache (0.2.18)")
 
 
-@val
 def test_validation_runs_in_batches_with_the_same_loss_and_never_reads(ready, monkeypatch):
     """training: Saved model and evaluation
 
@@ -640,7 +638,6 @@ def test_validation_runs_in_batches_with_the_same_loss_and_never_reads(ready, mo
     assert abs(batched - whole) <= 1e-5
 
 
-@val
 @pytest.mark.parametrize("size, want", [((3000, 196), (2400, 196)), ((900, 150), (960, 160))])
 def test_v2_pictures_follow_the_old_loaders_rule(size, want):
     """cuts-and-views: One outline per line, two pictures
@@ -665,7 +662,6 @@ def test_a_v2_picture_that_fits_is_unchanged():
     assert real.sized(Image.new("RGB", (900, 196), "white"), settings).size == (900, 196)
 
 
-@val
 def test_the_v2_rule_counts_what_it_changes():
     """training: Start receipt
 
@@ -678,7 +674,6 @@ def test_the_v2_rule_counts_what_it_changes():
     assert train.v2_rule_counts(sizes, settings) == {"pictures": 4, "squeezed": 1, "raised": 1}
 
 
-@val
 def test_the_trainable_parameters_are_counted_by_group_in_the_receipt_and_the_check(ready):
     """training: Start receipt
 

@@ -118,6 +118,10 @@ class TinySample:
     def read_height(self):
         return TINY_SETTINGS["height"]
 
+    def loss_weight(self, texts, masks):
+        """What the loss's mean is over: the lines (CTC's mean reduction)."""
+        return len(texts)
+
     def trainable(self):
         return list(self.net.parameters())
 

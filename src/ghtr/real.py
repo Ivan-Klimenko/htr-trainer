@@ -56,8 +56,9 @@ ACTIVATION_CHECKPOINTING = "on (the old trainer's gradient_checkpointing_enable)
 
 
 def sized(image, settings):
-    """A picture at the size the model reads it: T views (and a row read in view "T") resized to the line height,
-    V2 views at their stored size."""
+    """A picture at the size the model reads it: T views (and a row read in view "T") resized to the line height; V2
+    views as the old loader read them (h = max(line height, stored height), the width scaled with it and clamped to the
+    card's limits, BICUBIC), unchanged when they already fit."""
     view = image.info.get("ghtr_view") or settings["view"]
     image = image.convert("RGB")
     if view in ("T", "T/1", "T/2"):
@@ -65,7 +66,16 @@ def sized(image, settings):
         width = round(image.width * height / image.height)
         width = max(settings["min_width"], min(settings["max_width"], width))
         return image.resize((width, height), Image.BICUBIC)
-    return image
+    size = v2_size(image.size, settings)
+    return image if size == image.size else image.resize(size, Image.BICUBIC)
+
+
+def v2_size(size, settings):
+    """The old loader's size for a V2 picture of the given (width, height)."""
+    w, h = size
+    height = max(settings["line_height"], h)
+    width = round(w * height / h)
+    return max(settings["min_width"], min(settings["max_width"], width)), height
 
 class Inputs:
     """What the real model is given for a picture: the card's picture rule and the base's processor, without the
@@ -197,11 +207,17 @@ class RealModel:
         return {"input_ids": input_ids.to(self.device), "attention_mask": attention.to(self.device),
                 "labels": labels.to(self.device), "mm_token_type_ids": token_kinds.to(self.device),
                 "pixel_values": enc["pixel_values"].to(self.device),
-                "image_grid_thw": enc["image_grid_thw"].to(self.device)}
+                "image_grid_thw": enc["image_grid_thw"].to(self.device),
+                "use_cache": False}                   # no key-value cache for a loss (the old trainer's setting)
 
     def loss(self, images, texts, masks):
         """The mean token loss of the batch (the caller sets train or eval mode)."""
         return self.net(**self._batch(images, texts, masks)).loss
+
+    def loss_weight(self, texts, masks):
+        """What the loss's mean is over: the counted target tokens (the end token included)."""
+        return sum(sum(1 for x in adapter.target_labels(self.tokenizer, t, m)[1] if x != adapter.IGNORE) + 1
+                   for t, m in zip(texts, masks))
 
     def trainable(self):
         return [p for p in self.net.parameters() if p.requires_grad]

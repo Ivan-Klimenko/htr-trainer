@@ -140,4 +140,5 @@ def test_carried_rows_are_read_at_the_line_height_under_any_view(tmp_path):
     image = loader.open_picture(tmp_path, {"picture": "p.png", "view": "T"})
     assert real.sized(image, settings).size == (800, 160)
     plain = loader.open_picture(tmp_path, {"picture": "p.png"})
-    assert real.sized(plain, settings).size == (300, 60)               # a V2/2 picture is read at its stored size
+    assert real.sized(plain, settings).size == (800, 160)              # a V2/2 picture under the line height is raised
+    #                                                                     (the old loader's V2 rule; corrected 2026-12-01)

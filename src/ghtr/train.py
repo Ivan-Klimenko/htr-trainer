@@ -113,6 +113,30 @@ SAMPLERS = ("passes, continued", "passes, last partial batch dropped")
 RECIPE_CHOICES = {"optimizer": tuple(OPTIMIZERS), "schedule": SCHEDULES, "sampler": SAMPLERS}
 
 
+def trainable_counts(named):
+    """Trainable tensors and parameters by group (language, vision) and in total, as the old trainer logged them."""
+    out = {}
+    for n, p in named:
+        group = out.setdefault("vision" if ".visual." in f".{n}" else "language", {"tensors": 0, "parameters": 0})
+        group["tensors"] += 1
+        group["parameters"] += p.numel()
+    out["total_parameters"] = sum(g["parameters"] for g in out.values())
+    return out
+
+
+def v2_rule_counts(sizes, settings):
+    """How many V2 pictures (stored (width, height)) the old sizing rule squeezes or raises."""
+    from .real import v2_size
+
+    out = {"pictures": 0, "squeezed": 0, "raised": 0}
+    for w, h in sizes:
+        out["pictures"] += 1
+        nw, nh = v2_size((w, h), settings)
+        out["raised"] += nh > h
+        out["squeezed"] += nw < round(w * nh / h)
+    return out
+
+
 def parameter_groups(named, lr, vision_rate):
     """The trainable parameters in two groups: the vision tower's at lr x vision_rate, the rest at lr."""
     vision = [p for n, p in named if ".visual." in f".{n}"]
@@ -209,9 +233,13 @@ def check_worst_batch(cfg, card, folder):
     data = trainset_folder(cfg, card)
     model = models.for_card(cfg, card, charset_of(cfg, card))
     rows = read_manifest(data, "train") + read_manifest(data, "synthetic")
-    sized_rows = []
+    sized_rows, stored_v2 = [], []
+    settings = model.inputs.settings if getattr(model, "inputs", None) is not None else None
     for row in rows:                                   # the size each picture reaches the model at
-        w, h = model_picture(model, open_picture(data, row)).size
+        image = open_picture(data, row)
+        if settings and (image.info.get("ghtr_view") or settings["view"]) not in ("T", "T/1", "T/2"):
+            stored_v2.append(image.size)
+        w, h = model_picture(model, image).size
         sized_rows.append((w * h, row))
     worst = [r for _, r in sorted(sized_rows, key=lambda x: (-x[0], x[1]["id"]))[:card.value("batch")]]
     pictures = [open_picture(data, r) for r in worst]
@@ -231,8 +259,12 @@ def check_worst_batch(cfg, card, folder):
     record = {"card": card.id, "card_sha256": card.sha256, "batch": card.value("batch"), "margin_gb": MARGIN_GB,
               "rows": [{"id": r["id"], "label": r["label"], "pixels": w * h, "size": [w, h]}
                        for r, (w, h) in zip(worst, areas)],
+              "trainable": trainable_counts(model.named_trainable()),
+              "v2_rule": v2_rule_counts(stored_v2, settings) if settings else {"pictures": 0, "squeezed": 0,
+                                                                                "raised": 0},
               "loss": float(loss.detach()), "peak_gb": None if peak is None else round(peak, 2),
               "total_gb": None if total is None else round(total, 2), "verdict": verdict, "package": release.stamp()}
+    Path(folder).mkdir(parents=True, exist_ok=True)
     write_json(Path(folder) / "check.json", record)
     if not verdict.startswith("fits"):
         raise TrainingStopped(f"worst batch: {verdict}")
@@ -298,14 +330,21 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def evaluate(model, rows):
-    """Validation loss (mean over rows) and readings, from the trainer's own pictures."""
-    images = [open_picture(row["_folder"], row) for row in rows]
+def evaluate(model, rows, batch):
+    """Validation loss from the trainer's own pictures, in batches (the old trainer's), each batch's mean weighted by
+    what it is a mean over; no reading (a reading-based measure would be its own card value and cadence)."""
+    total = weight = 0.0
     model.net.eval()
     with torch.no_grad():
-        loss = float(model.loss(images, [r["text"] for r in rows], [r["mask"] for r in rows]))
+        for start in range(0, len(rows), batch):
+            part = rows[start:start + batch]
+            images = [open_picture(row["_folder"], row) for row in part]
+            texts, masks = [r["text"] for r in part], [r["mask"] for r in part]
+            w = model.loss_weight(texts, masks)
+            total += float(model.loss(images, texts, masks)) * w
+            weight += w
     model.net.train()
-    return {"validation_loss": round(loss, 6), "reads": model.read(images)}
+    return {"validation_loss": round(total / weight, 6)}
 
 
 def band_check(curve, band):
@@ -343,6 +382,8 @@ def start(cfg, card, folder):
     if model.init_identity() != got["starting_model"]["sha256"]:
         raise TrainingStopped(f"init: the model starts as {model.init_identity()}, the receipt names "
                               f"{got['starting_model']['sha256']}")
+    got["trainable"] = trainable_counts(model.named_trainable())       # known once the adapter is attached
+    write_json(folder / "receipt.json", got)
     return got, model
 
 
@@ -374,10 +415,10 @@ def loop(cfg, card, model, folder):
                 schedule.step()
             points = [{"step": step, "loss": round(loss.item(), 6), "lr": rate}]
             if validates(card, step):                       # the cadence, every checkpoint and the last step
-                points.append({"step": step, "validation_loss": evaluate(model, validation)["validation_loss"]})
+                points.append({"step": step, "validation_loss": evaluate(model, validation, card.value("batch"))["validation_loss"]})
                 if synthetic:                                    # logged only; save() chooses on validation_loss
                     points.append({"step": step,
-                                   "synthetic_validation_loss": evaluate(model, synthetic)["validation_loss"]})
+                                   "synthetic_validation_loss": evaluate(model, synthetic, card.value("batch"))["validation_loss"]})
                 if not (folder / "first_evaluation.json").exists():
                     write_json(folder / "first_evaluation.json", points[-1])
             for point in points:

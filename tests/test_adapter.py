@@ -585,7 +585,6 @@ def test_real_one_step_at_the_recipe_batch_fits():
     assert torch.isfinite(loss)
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: no key-value cache in training and validation (0.2.18)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=10)
 def test_real_loss_forward_builds_no_cache(tmp_path):
@@ -602,7 +601,6 @@ def test_real_loss_forward_builds_no_cache(tmp_path):
     assert model._batch(pictures, texts, [[], []])["use_cache"] is False
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: trainable parameters counted by group (0.2.18)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=40, minutes=10)
 def test_real_trainable_parameters_equal_the_old_runs():
