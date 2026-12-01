@@ -13,6 +13,12 @@ refuses an unknown page or line by name at write time, writes an entry once (the
 file unchanged), and leaves the file in exactly the form the training-set build reads. A page-copy add takes either
 name of a page registered under two names, and the copy covers both. The commands check names against the latest
 catalogue build, so each test builds one first.
+
+Round 3 (2026-12-02): a turn mark's --cut must be one of the line's cuts in the latest build; without --cut the mark is
+made on the line's current cut there, printed and recorded. A conflicting add (the same page with another --copy-of,
+the same line and cut with another --turn, the same line with another --kind) is refused by name, never a second
+entry. A mark on a new cut of a line is a new entry; the earlier one stays as history, and the build uses the entry
+whose cut is the line's current cut. Line tags take the kinds "stamp", "typed" and "printed".
 """
 import json
 import tomllib
@@ -225,3 +231,95 @@ def test_a_records_command_is_a_release_door(sample_setup, tmp_path, monkeypatch
     code, out = _run(capsys, *GOOD[command], "--owner-words", WORDS, "--config", str(real))
     assert code == 2 and f"ghtr: {DOORS[command]} refused: not a release install ({dirty.stamp}" in out, out
     assert not (sample_setup["records_root"] / COMMANDS[command][1]).exists()
+
+
+# --- round 3: the cut of a turn mark, and conflicting adds ------------------------------------------------------------
+
+T2C = pytest.mark.xfail(strict=True, reason="tests-first: a turn mark's cut checked against the latest build, "
+                                            "conflicting adds refused (card A T2, 2026-12-02)")
+L04 = cut_id(layout_box("l04"))                   # docA/p1/l04's cutter cut, its current cut in the sample
+
+
+@T2C
+def test_a_turn_mark_on_a_cut_the_line_does_not_have_is_refused_by_name(sample_setup, capsys):
+    """cuts-and-views: A turned cut is flagged"""
+    import re
+
+    cfg, _ = _setup(sample_setup)
+    code, out = _run(capsys, "records", "turn-mark", "add", "docA/p1/l04", "--cut", "k000000000000", "--turn", "right",
+                     "--owner-words", WORDS, "--config", cfg)
+    assert code == 2 and re.search(r"docA/p1/l04: cut k000000000000 is not one of this line's cuts \(latest build "
+                                   r"\S+\)", out), out
+    assert not (sample_setup["records_root"] / "turn_marks.toml").exists()
+
+
+@T2C
+def test_a_turn_mark_without_a_cut_is_made_on_the_current_cut(sample_setup, capsys):
+    """cuts-and-views: A turned cut is flagged
+
+    --cut omitted: the line's current cut in the latest build, printed and recorded in the entry."""
+    cfg, _ = _setup(sample_setup)
+    code, out = _run(capsys, "records", "turn-mark", "add", "docA/p1/l04", "--turn", "upside down",
+                     "--owner-words", WORDS, "--config", cfg)
+    assert code == 0 and L04 in out, out
+    assert _toml(sample_setup["records_root"] / "turn_marks.toml") == {"marks": [
+        {"line": "docA/p1/l04", "cut": L04, "turn": "upside down", "source": f"owner_words:{WORDS}"}]}
+
+
+CONFLICTS = {
+    "page-copy": (["records", "page-copy", "add", "docV/p1.png", "--copy-of", "docB/p1.png"], "page_copies.toml",
+                  r"docV/p1\.png: already recorded as a copy of docA/p1\.png"),
+    "turn-mark": (["records", "turn-mark", "add", "docA/p1/l04", "--cut", L04, "--turn", "upside down"],
+                  "turn_marks.toml", rf"docA/p1/l04: cut {L04} is already marked right"),
+    "line-tag": (["records", "line-tag", "add", "docB/p1/l01", "--kind", "printed"], "document_tags.toml",
+                 r"docB/p1/l01: already tagged stamp"),
+}
+
+
+@T2C
+@pytest.mark.parametrize("command", sorted(CONFLICTS))
+def test_a_conflicting_add_is_refused_by_name(sample_setup, capsys, command):
+    """config: Records that only grow have their own root
+
+    After an add (GOOD), the same page, line and cut, or line with another value: refused by name, the file unchanged
+    (never a second entry)."""
+    import re
+
+    cfg, _ = _setup(sample_setup)
+    assert _run(capsys, *GOOD[command], "--owner-words", WORDS, "--config", cfg)[0] == 0
+    argv, file, message = CONFLICTS[command]
+    path = sample_setup["records_root"] / file
+    before = path.read_bytes()
+    code, out = _run(capsys, *argv, "--owner-words", WORDS, "--config", cfg)
+    assert code == 2 and re.search(message, out), out
+    assert path.read_bytes() == before
+
+
+@T2C
+def test_a_mark_on_a_new_cut_is_a_new_entry_and_the_build_uses_the_current_one(sample_setup, capsys):
+    """cuts-and-views: A turned cut is flagged
+
+    docA/p1/l04 marked "upside down" on the cutter's cut; the owner re-cuts it, still turned; a new build; the mark
+    "right" on the new cut (--cut omitted) is a second entry, the first stays as history. The build applies the
+    entry on the current cut: the line trains, and the earlier entry is history, not stale."""
+    from conftest import add_saves, stamp_for as stamp_again
+    from ghtr.cli import main
+
+    cfg, _ = _setup(sample_setup, geometry=["docA/p1/l04"])
+    assert _run(capsys, "records", "turn-mark", "add", "docA/p1/l04", "--cut", L04, "--turn", "upside down",
+                "--owner-words", WORDS, "--config", cfg)[0] == 0
+    data, home = sample_setup["data_root"], sample_setup["records_root"] / "ledger"
+    still_turned = [[620, 252], [20, 252], [20, 202], [620, 202]]       # the writing's top-left at the bottom-right
+    add_saves(data, home, "cuts", [("cutfix/docA/p1/l04", "2026-01-08T09:31:00Z", {"corners": still_turned})], "recut")
+    stamp = stamp_again(home, data / "desk_stamp", datetime.now(timezone.utc))
+    assert main(["catalogue", "build", "--stamp", stamp.name, "--config", cfg]) == 0
+    new_cut = cut_id(still_turned)
+    code, out = _run(capsys, "records", "turn-mark", "add", "docA/p1/l04", "--turn", "right", "--owner-words", WORDS,
+                     "--config", cfg)
+    assert code == 0 and new_cut in out, out
+    assert _toml(sample_setup["records_root"] / "turn_marks.toml") == {"marks": [
+        {"line": "docA/p1/l04", "cut": L04, "turn": "upside down", "source": f"owner_words:{WORDS}"},
+        {"line": "docA/p1/l04", "cut": new_cut, "turn": "right", "source": f"owner_words:{WORDS}"}]}
+    ts = _trainset(sample_setup, stamp)
+    assert "docA/p1/l04" in {r["label"] for r in ts.rows}
+    assert ts.plan["turn_marks"] == {"right": 1, "upside down": 0, "refused": [], "stale": []}
