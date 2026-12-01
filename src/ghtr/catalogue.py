@@ -213,22 +213,23 @@ def page_sizer(page_bytes):
 
 def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     """The build, as a sequence: stamp and split, pages and layouts, lines and identities, saves, each line settled."""
-    records = ledger.read(ledger_home)
+    all_records = ledger.read(ledger_home)
+    records, repeated_sources = ledger.once_per_source(all_records)      # each imported source read once
     stamp = json.loads(Path(stamp_path).read_text(encoding="utf-8"))
-    check_stamp(stamp, records, now)
-    split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(records))
+    check_stamp(stamp, all_records, now)
+    split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(all_records))
     check_change(from_record(previous["split"]) if previous else None, split)
     pages = read_pages(cfg, split)
     not_placed_documents = check_documents_named(cfg, split, pages, records)
     held_back = {d["doc"] for d in not_placed_documents}
     records_in = [r for r in records if doc_of_record(r) not in held_back]
     layouts, without_layout = read_layout(cfg, pages)
-    cutters = load_cutters(cfg, len(records))
+    cutters = load_cutters(cfg, len(all_records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)
     old_entries, _ = oldtest.read_input(cfg)
     old_test = oldtest.add_lines(old_entries, pages, layout_names(cfg, pages), lines, by_key, split) \
         if oldtest.INPUT in cfg.inputs else None
-    machine = labels.attach(cfg, lines, by_key, len(records))
+    machine = labels.attach(cfg, lines, by_key, len(all_records))
     routed = routing.resolve(records_in, routing.load_rules(),
                              (lambda key: oldtest.line_of_key(key, old_entries) is not None) if old_entries else None)
     stop_if_owner_lines_vanished(vanished, routed)
@@ -262,8 +263,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
         settle_state(line)
     count_applied(lines, accounting)
     record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
-              "ledger_head": ledger.head(records), "ledger_count": len(records),
-              "added_since_previous": len(records) - (previous["ledger_count"] if previous else 0),
+              "ledger_head": ledger.head(all_records), "ledger_count": len(all_records),
+              "added_since_previous": len(all_records) - (previous["ledger_count"] if previous else 0),
               "split": split.rows, "pages": len(pages), "pages_without_layout": without_layout,
               "pages_same_bytes": same_bytes(pages), "lines": len(lines),
               "conflicts": len(conflicts), "test_states": test_states(lines), "hand_checked": cutters["hand_checked"],
@@ -277,6 +278,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
               "owner_texts": owner_text_counts(lines, conflicts, sum(
                   1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
     record["accounting"] = accounting           # also kept on the catalogue; build.json holds it once
+    record["repeated_sources"] = repeated_sources
     record["texts_on_a_later_fix"] = texts_on_a_later_fix(lines)
     if old_test is not None:
         record["old_test"] = old_test
