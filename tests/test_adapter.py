@@ -543,3 +543,45 @@ def test_real_mean_of_checkpoints_is_the_exact_mean(tmp_path):
         got = next(m for n, m in layers.items() if n.endswith(target)).get_delta_weight("default").float().cpu()
         want = ((adapter.change(states[0], target) + adapter.change(states[1], target)) / 2).float()
         assert float((got - want).abs().max()) <= 1e-5 * float(want.abs().max()) + 1e-8, target
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: activation checkpointing in training (0.2.18)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=4, minutes=10)
+def test_real_training_checkpoints_activations(tmp_path):
+    """training: Every model provides one interface
+
+    The old trainer always called gradient_checkpointing_enable() and enable_input_require_grads() on the real model;
+    without them the recipe's batch (16 V2/2 lines) did not fit an 80 GB GPU (FC1, 2026-12-01). The real model trains
+    with activation checkpointing on, and says so in its record."""
+    from ghtr import real
+
+    tiny = real.tiny_base(_real(), tmp_path / "tiny-base")
+    model = _model(dtype="float32", base=tiny)
+    assert model.net.base_model.model.is_gradient_checkpointing
+    assert model.activation_checkpointing == "on (the old trainer's gradient_checkpointing_enable)"
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: one step at the recipe's batch fits (0.2.18)")
+@pytest.mark.real_model
+@pytest.mark.limits(peak_gb=75, minutes=15)
+def test_real_one_step_at_the_recipe_batch_fits():
+    """training: Every model provides one interface
+
+    One optimizer step of the registered base at the recipe's batch (16) on V2/2-size pictures (196 x 2,400, the tallest
+    and widest real lines) fits the GPU: the limits plugin fails the test above its stated peak."""
+    from PIL import Image
+
+    from ghtr import models, real
+
+    settings = real.settings_from_card(real.sample_card())
+    settings["view"] = {"value": "V2/2", "source": "this test: the first training's view"}
+    settings["stored_size"] = {"value": "as stored", "source": "this test: the first training's view"}
+    model = models.get(models.REAL, None, 1, base=_real(), settings=settings)
+    pictures = [Image.new("RGB", (2400, 196), (240, 236, 224)) for _ in range(16)]
+    texts = ["ა" * 60 + " " + "ბ" * 19] * 16
+    model.net.train()
+    loss = model.loss(pictures, texts, [[] for _ in range(16)])
+    loss.backward()
+    torch.optim.AdamW(model.trainable(), lr=1e-4).step()
+    assert torch.isfinite(loss)

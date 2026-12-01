@@ -587,3 +587,35 @@ def test_every_checkpoint_has_its_validation_off_the_cadence(sample_setup, tmp_p
     curve = [json.loads(x) for x in (tmp_path / "run" / "curve.jsonl").read_text(encoding="utf-8").splitlines()]
     validated = {p["step"] for p in curve if "validation_loss" in p}
     assert {5, 7, 10, 15, 20} <= validated
+
+
+worst = pytest.mark.xfail(strict=True, reason="tests-first: the worst-batch check (0.2.18)")
+
+
+@worst
+def test_the_worst_batch_check_records_its_rows_and_verdict(ready, capsys):
+    """training: Start receipt
+
+    Before the seeds, one optimizer step on the set's largest pictures as the model receives them (the batch the
+    sampler could at worst draw), its peak memory recorded against the device's total; on a CPU the peak is not
+    measured and says so."""
+    from ghtr.cli import main
+
+    assert main(["train", "check", "--card", "C0001", "--name", "check1", "--config", str(ready["cfg"].path)]) == 0
+    record = json.loads((ready["cfg"].output_root / "train-checks" / "check1" / "check.json").read_text(encoding="utf-8"))
+    assert record["card"] == "C0001" and record["batch"] == ready["card"].value("batch")
+    assert len(record["rows"]) == min(ready["card"].value("batch"), 5)          # the sample set has 5 real rows
+    areas = [r["pixels"] for r in record["rows"]]
+    assert areas == sorted(areas, reverse=True)
+    assert record["verdict"] == "fits (not measured on cpu)" and record["peak_gb"] is None
+    assert "check1: fits (not measured on cpu)" in capsys.readouterr().out
+
+
+@worst
+@pytest.mark.parametrize("peak, total, ok", [(70.0, 80.0, True), (76.5, 80.0, False)])
+def test_the_worst_batch_needs_a_margin(peak, total, ok):
+    """training: Start receipt"""
+    from ghtr import train
+
+    assert train.fits(peak, total) is ok
+    assert train.MARGIN_GB == 4.0
