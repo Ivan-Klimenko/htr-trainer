@@ -7,7 +7,6 @@ from the stem); a development key "dev|<stem>" (not used by an old test: refused
 "modern|<doc>" (a document entry, never a line). Anything else is refused by name.
 """
 import io
-import json
 
 import pytest
 
