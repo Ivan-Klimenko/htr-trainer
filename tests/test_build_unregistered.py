@@ -50,3 +50,95 @@ def test_the_old_test_is_accepted_against_a_built_version_by_name(sample_setup, 
     assert report["test_version"] == version.name and report["passed"]
     with pytest.raises(testset.TestSetError, match="no test version is registered"):
         testset.accept_old_test(cfg)                                  # without a name: the current one, as before
+
+
+# --- research 2026-12-01: the rule in code, not a promise -------------------------------------------------------------
+
+def _built(sample_setup, tmp_path):
+    from ghtr import testset
+
+    cfg, home = _setup(sample_setup, tmp_path)
+    cat = _catalogue(cfg, home, tmp_path)
+    tests_home = sample_setup["records_root"] / "tests"
+    version = testset.build(cfg, cat, NOW, tests_home)
+    testset.write_built(tests_home, version)
+    return cfg, tests_home, version.name
+
+
+@bu
+def test_a_built_unregistered_version_is_read_or_scored_by_nothing(sample_setup, tmp_path):
+    """test-sets: Frozen versions; the newest is current"""
+    from ghtr import reading, scoring
+
+    cfg, _, name = _built(sample_setup, tmp_path)
+    message = rf"{name} is built, not registered"
+    with pytest.raises(reading.ReadError, match=message):                 # checked before any model is opened
+        reading.read(cfg, tmp_path / "no-model", name, tmp_path / "reads")
+    with pytest.raises(scoring.ScoreError, match=message):
+        scoring.readout(cfg, {}, "made-up", test_version=name)
+
+
+@bu
+def test_registering_needs_the_acceptance_report_and_records_its_verdict(sample_setup, tmp_path):
+    """test-sets: Frozen versions; the newest is current"""
+    import hashlib
+    import json
+
+    from ghtr import testset
+    from ghtr.cli import main
+
+    cfg, tests_home, name = _built(sample_setup, tmp_path)
+    config = str(sample_setup["config"])
+    with pytest.raises(testset.TestSetError, match=rf"{name}: no acceptance report; run ghtr test accept --version {name} "
+                                                    r"first"):
+        testset.register_built(cfg, tests_home, name)
+    assert main(["test", "accept", "--version", name, "--config", config]) == 0
+    report = sample_setup["output_root"] / "test-accept" / f"{name}.json"
+    assert json.loads(report.read_text(encoding="utf-8"))["test_version"] == name
+    testset.register_built(cfg, tests_home, name)
+    entry = next(e for e in testset.load_registry(tests_home)["versions"] if e["name"] == name)
+    assert entry["acceptance"] == {"kind": "old test", "passed": True,
+                                   "report_sha256": hashlib.sha256(report.read_bytes()).hexdigest(), "despite": None}
+    assert testset.current(tests_home) == name
+
+
+@bu
+def test_a_failed_report_registers_only_with_words_on_record(sample_setup, tmp_path):
+    """test-sets: Frozen versions; the newest is current"""
+    import json
+
+    from ghtr import testset
+
+    cfg, tests_home, name = _built(sample_setup, tmp_path)
+    report = sample_setup["output_root"] / "test-accept" / f"{name}.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"test_version": name, "passed": False}), encoding="utf-8")   # a planted failed report
+    with pytest.raises(testset.TestSetError, match=rf"{name}: its acceptance report did not pass; register it only with "
+                                                    r"--despite and the reason"):
+        testset.register_built(cfg, tests_home, name)
+    testset.register_built(cfg, tests_home, name, despite="made-up: the owner's word to use it anyway")
+    entry = next(e for e in testset.load_registry(tests_home)["versions"] if e["name"] == name)
+    assert entry["acceptance"]["passed"] is False
+    assert entry["acceptance"]["despite"] == "made-up: the owner's word to use it anyway"
+
+
+@bu
+def test_without_an_old_test_the_build_check_stands_in_for_the_report(sample_setup, tmp_path):
+    """test-sets: Frozen versions; the newest is current
+
+    A version built with no old-test input (a later, new test): registering runs the plain build check (every file
+    and picture of the built version matches its record) and records it as the acceptance."""
+    from conftest import sync_exports
+
+    from ghtr import catalogue, testset
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json", "export_3.json"))
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW), NOW)
+    tests_home = sample_setup["records_root"] / "tests"
+    version = testset.build(cfg, cat, NOW, tests_home)
+    testset.write_built(tests_home, version)
+    testset.register_built(cfg, tests_home, version.name)
+    entry = next(e for e in testset.load_registry(tests_home)["versions"] if e["name"] == version.name)
+    assert entry["acceptance"]["kind"] == "build check" and entry["acceptance"]["passed"] is True
