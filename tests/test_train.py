@@ -537,7 +537,6 @@ def test_a_loss_that_is_not_finite_stops_the_run(ready, monkeypatch):
     assert not (ready["tmp"] / "run" / "model.pt").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the configuration's hash in the plan and the receipt (0.2.12)")
 def test_the_receipt_carries_the_configurations_hash(ready):
     """training: Start receipt
 

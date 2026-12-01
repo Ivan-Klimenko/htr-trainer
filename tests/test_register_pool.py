@@ -12,7 +12,7 @@ import pytest
 
 from test_carried_synth import RENDERER, _pool, _set
 
-register = pytest.mark.xfail(strict=True, reason="tests-first: synthetic register-pool (0.2.12)")
+
 
 
 def _register(sample_setup, name, *extra):
@@ -23,7 +23,6 @@ def _register(sample_setup, name, *extra):
                  *extra, "--config", str(sample_setup["config"])])
 
 
-@register
 def test_register_pool_writes_the_entry_from_the_files(sample_setup, tmp_path, capsys):
     """synthetic: Every synthetic picture can be re-made"""
     import hashlib
@@ -46,7 +45,6 @@ def test_register_pool_writes_the_entry_from_the_files(sample_setup, tmp_path, c
     _set(sample_setup, tmp_path)                                         # a card may draw it
 
 
-@register
 def test_a_superseded_pool_is_refused_and_the_old_entry_is_kept(sample_setup, tmp_path):
     """synthetic: Every synthetic picture can be re-made"""
     from ghtr import trainset

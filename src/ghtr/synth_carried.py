@@ -20,7 +20,10 @@ VIEW = "T"                     # the old loader read every synthetic row at the 
 
 def load_pool(cfg, name, ledger_count):
     path = records_home(cfg, "synthetic_carried.toml")
-    pools = tomllib.loads(path.read_text(encoding="utf-8")).get("pools", {}) if path.exists() else {}
+    data = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    pools = data.get("pools", {})
+    if name in data.get("superseded", {}):
+        raise SynthError(f"carried synthetic pool {name} is superseded by {data['superseded'][name]['by']}")
     if name not in pools:
         raise SynthError(f"carried synthetic pool {name}: not named in synthetic_carried.toml")
     entry = pools[name]
@@ -46,7 +49,7 @@ def draw(cfg, values, ledger_count):
     """-> (training rows, validation rows, pictures, the plan's synthetic section) from the carried pool."""
     name = values["carried"]
     entry = load_pool(cfg, name, ledger_count)
-    folder = check_input(cfg, "synthetic_carried", "train") / name
+    folder = check_input(cfg, "synthetic_carried", "train") / entry.get("folder", name)
     data = (folder / "pool.jsonl").read_bytes()
     if hashlib.sha256(data).hexdigest() != entry["pool_sha256"]:
         raise SynthError(f"carried synthetic pool {name}: pool.jsonl is not the recorded one")
@@ -101,3 +104,43 @@ def _count(rows, key):
     for r in rows:
         out[str(r.get(key))] = out.get(str(r.get(key)), 0) + 1
     return out
+
+
+def register_pool(cfg, name, folder, owner_words, exception, retired, supersedes=None):
+    """Write a pool's entry in synthetic_carried.toml from its files (written once; a listed name is refused);
+    --supersedes adds a superseded entry for the old pool, never editing it. -> the entry."""
+    from datetime import datetime, timezone
+
+    from .owner_sources import owner_words_file
+
+    path = records_home(cfg, "synthetic_carried.toml")
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    data = tomllib.loads(text) if text else {}
+    pools = data.get("pools", {})
+    if name in pools:
+        raise SynthError(f"{name} is already listed; a pool is registered once")
+    if supersedes and supersedes not in pools:
+        raise SynthError(f"{supersedes} is not listed; nothing to supersede")
+    if not owner_words_file(cfg, owner_words).is_file():
+        raise SynthError(f"no owner's words {owner_words} in records/owner_words")
+    if not str(exception).strip():
+        raise SynthError(f"{name}: no exception in words")
+    base = check_input(cfg, "synthetic_carried", "train") / folder
+    pool_bytes = (base / "pool.jsonl").read_bytes()
+    renderers = {json.loads(x)["renderer"] for x in pool_bytes.decode("utf-8").splitlines() if x.strip()}
+    if len(renderers) != 1:
+        raise SynthError(f"{folder}: the rows name {len(renderers)} renderers; a carried pool has one")
+    entry = {"folder": folder, "pool_sha256": hashlib.sha256(pool_bytes).hexdigest(),
+             "drawn_sha1": hashlib.sha1((base / "drawn.txt").read_bytes()).hexdigest(), "renderer": renderers.pop(),
+             "retired_families": list(retired), "exception": exception, "source": f"owner_words:{owner_words}",
+             "pending": True,
+             "chosen_by": "the sessions under the owner's words, not yet seen by the owner; pending their review"}
+    q = lambda v: json.dumps(v, ensure_ascii=False)        # noqa: E731
+    block = f'\n[pools.{q(name)}]\n' + "".join(f"{k} = {q(v) if not isinstance(v, bool) else str(v).lower()}\n"
+                                               for k, v in entry.items())
+    if supersedes:
+        block += (f'\n[superseded.{q(supersedes)}]\nby = {q(name)}\n'
+                  f'at = {q(datetime.now(timezone.utc).isoformat())}\n')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + block, encoding="utf-8")
+    return entry

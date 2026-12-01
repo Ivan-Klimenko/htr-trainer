@@ -96,7 +96,11 @@ def sandbox(cfg, folder):
             shutil.copytree(source, folder / "records" / name)
         elif source.is_file():
             shutil.copy2(source, folder / "records" / name)
-    return replace(cfg, records_root=folder / "records", output_root=folder / "output")
+    from .config import write
+
+    inner = replace(cfg, records_root=folder / "records", output_root=folder / "output", path=folder / "sandbox.toml")
+    write(inner, inner.path)                 # the sandbox's own configuration file, the same one its jobs are given
+    return inner
 
 
 def queue_home(cfg):

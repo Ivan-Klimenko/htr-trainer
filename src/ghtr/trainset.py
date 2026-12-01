@@ -184,4 +184,5 @@ def build(cfg, catalogue, name, params, now, reference=None):
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
     plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
+    plan["config_sha256"] = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
     return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)

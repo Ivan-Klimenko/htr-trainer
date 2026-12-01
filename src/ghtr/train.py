@@ -161,6 +161,8 @@ def receipt(cfg, card):
         sources[row["label_source"]] = sources.get(row["label_source"], 0) + 1
     band = band_of(card)
     return {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "plan_rows": plan["rows"],
+            "config_sha256": hashlib.sha256(cfg.path.read_bytes()).hexdigest(),
+            "plan_config_sha256": plan.get("config_sha256"),
             "plan_machine": plan.get("machine", {}),
             "files": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
                       for name in ("plan.json", *MANIFESTS.values(), "machine_out.jsonl")},
@@ -183,6 +185,8 @@ def receipt(cfg, card):
 
 def check_receipt(cfg, card, got):
     """Stop on any difference from the card and its plan, before any model exists, naming the stage."""
+    if got.get("plan_config_sha256") and got["config_sha256"] != got["plan_config_sha256"]:
+        raise TrainingStopped(f"configuration: {cfg.path} changed since the training set was built")
     pinned = card.value("torch")
     if got["environment"]["torch"] != pinned:
         raise TrainingStopped(f"environment: torch {got['environment']['torch']} installed (runtime "

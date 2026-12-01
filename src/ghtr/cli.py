@@ -246,6 +246,20 @@ def cmd_pages_map(args):
     return 0
 
 
+def cmd_register_pool(args):
+    from . import synth, synth_carried
+
+    try:
+        entry = synth_carried.register_pool(from_args(args.config), args.name, args.folder, args.owner_words,
+                                            args.exception, args.retired, args.supersedes)
+    except synth.SynthError as e:
+        print(f"register-pool: {e}")
+        return 1
+    print(f"register-pool {args.name}: pool {entry['pool_sha256'][:12]}, drawn {entry['drawn_sha1'][:12]}, "
+          f"renderer {entry['renderer']}" + (f"; supersedes {args.supersedes}" if args.supersedes else ""))
+    return 0
+
+
 def cmd_desk_stamp(args):
     cfg = from_args(args.config)
     folder = check_input(cfg, "desk_stamp", "read")
@@ -621,6 +635,16 @@ def parser():
     pm.add_argument("--ledger", help="a ledger home: count the old page ids in its keys the map resolves")
     pm.add_argument("--config")
     pm.set_defaults(run=cmd_pages_map)
+    sy = sub.add_parser("synthetic", help="synthetic lines").add_subparsers(dest="synthetic_command", required=True)
+    srp = sy.add_parser("register-pool", help="register a carried pool from its files (written once)")
+    srp.add_argument("name")
+    srp.add_argument("--folder", required=True, help="the pool's folder in the synthetic_carried input")
+    srp.add_argument("--owner-words", required=True, help="records/owner_words/<name>.txt the pool rests on")
+    srp.add_argument("--exception", required=True, help="the exception, in words")
+    srp.add_argument("--retired", action="append", default=[], help="a retired family (repeat)")
+    srp.add_argument("--supersedes", help="a listed pool this one supersedes")
+    srp.add_argument("--config")
+    srp.set_defaults(run=cmd_register_pool)
     dk = sub.add_parser("desk", help="the desk").add_subparsers(dest="desk_command", required=True)
     dst = dk.add_parser("stamp", help="a desk stamp from a named read of the live desk (written once)")
     dst.add_argument("live", help="a JSON file: read_at, read_by, desk, newest (per ledger collection)")
