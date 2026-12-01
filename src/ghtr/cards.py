@@ -71,7 +71,7 @@ class Card:
     def trainset_params(self):
         params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
                   "card_sha256": self.sha256}
-        for name in ("label_method", "arbiter_masks", "picture_ends"):
+        for name in ("label_method", "arbiter_masks", "picture_ends", "experiment"):
             if self.optional(name) is not None:
                 params[name] = self.value(name)
         if self.optional("view") is not None:            # the training set is made in the model's view
@@ -506,6 +506,57 @@ def check_validation_rows(card, plan):
     raise CardError(why)
 
 
+# --- One training set per experiment, shared by its seeds (owner 2026-12-01) ------------------------------------------
+
+SEED_VALUES = ("seed",)          # what the seeds of one experiment may differ in (beside their id)
+
+
+def experiment_cards(cfg, name):
+    """The cards (ids, sorted) that name the experiment `name`: its seeds."""
+    folder = records_home(cfg, "cards")
+    out = []
+    for path in sorted(folder.glob("*.toml")) if folder.is_dir() else []:
+        fields = tomllib.loads(path.read_text(encoding="utf-8"))
+        if name in (fields.get("data", {}).get("experiment"), fields.get("recipe", {}).get("experiment")):
+            out.append(fields.get("id", path.stem))
+    return sorted(out)
+
+
+def check_experiment(cfg, card, plan):
+    """A seed of an experiment: its seeds name one training set, and differ from the seed the set was built for only in
+    the seed."""
+    name = card.optional("experiment")
+    if name is None:
+        return
+    seeds = {seed: load(cfg, seed) for seed in experiment_cards(cfg, name)}
+    named = {seed: other.trainset for seed, other in seeds.items()}
+    if len(set(named.values())) > 1:
+        listed = [f"{named[seed]} ({seed})" for seed in sorted(named)]
+        raise CardError(f"{card.id}: experiment {name} trains on one set; its seeds name "
+                        f"{', '.join(listed[:-1])} and {listed[-1]}")
+    builder = plan.get("card")
+    if builder in seeds and builder != card.id:
+        differ = differing_values(seeds[builder], card)
+        if differ:
+            raise CardError(f"{card.id}: experiment {name}'s seeds must differ only in the seed; {', '.join(differ)} "
+                            f"differ{'s' if len(differ) == 1 else ''}")
+
+
+def differing_values(first, other):
+    """The data and recipe values (flattened, sorted) two seed cards differ in, beside the seed."""
+    a, b = first.values(), other.values()
+    return sorted(k for k in set(a) | set(b) if k not in SEED_VALUES and a.get(k) != b.get(k))
+
+
+def seed_of_the_set(cfg, card, plan):
+    """Whether the card is a later seed of the experiment the set was built for (by a seed card unchanged since)."""
+    name = card.optional("experiment")
+    builder = plan.get("card")
+    if name is None or plan.get("experiment") != name or builder not in experiment_cards(cfg, name):
+        return False
+    return load(cfg, builder).sha256 == plan.get("card_sha256")
+
+
 def preflight(cfg, card_id):
     """A job may run under this card only if every check holds; -> the card."""
     card = load(cfg, card_id)
@@ -523,7 +574,8 @@ def preflight(cfg, card_id):
         plan = json.loads((existing_run(cfg, "trainsets", card.trainset) / "plan.json").read_text(encoding="utf-8"))
     except InputRefused:
         raise CardError(f"{card_id}: trainset {card.trainset} does not exist") from None
-    if plan.get("card") != card_id or plan.get("card_sha256") != card.sha256:
+    check_experiment(cfg, card, plan)
+    if (plan.get("card") != card_id or plan.get("card_sha256") != card.sha256) and not seed_of_the_set(cfg, card, plan):
         raise CardError(f"trainset {card.trainset} was built from card {card_id} at another version")
     check_pending(card_id, plan, approval)
     check_validation_rows(card, plan)

@@ -460,7 +460,7 @@ def cmd_testset_build(args):
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
     home = records_home(cfg, "tests")
-    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now), now, home)
+    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now, workers=args.workers), now, home)
     if args.no_register:
         testset.write_built(home, version)
         state = (f"built, not registered: read its acceptance report, then ghtr testset register {version.name}")
@@ -518,6 +518,21 @@ def cmd_test_accept(args):
     return 0 if report["passed"] else 1
 
 
+def shared_set(cfg, card):
+    """For a seed of an experiment whose set is already written: the line saying so; else None."""
+    name = card.optional("experiment")
+    if name is None:
+        return None
+    try:
+        folder = existing_run(cfg, "trainsets", card.trainset)
+    except InputRefused:
+        return None
+    plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+    if plan.get("experiment") != name:
+        return None
+    return f"trainset {card.trainset}: the set of experiment {name}, built for {plan.get('card')}; {card.id} trains on it"
+
+
 def cmd_trainset_build(args):
     """One catalogue build, then each named card's set from it (two seeds of a family rest on one catalogue)."""
     cfg = from_args(args.config)
@@ -525,6 +540,10 @@ def cmd_trainset_build(args):
     built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
     for card_id in args.card:
         card = cards.load(cfg, card_id)
+        shared = shared_set(cfg, card)
+        if shared:                                   # a later seed of an experiment: the set built once is its set
+            print(shared)
+            continue
         reference = card.fields["reference"]
         reference_set = (cards.load(cfg, reference).trainset
                          if (records_home(cfg, "cards") / f"{reference}.toml").is_file() else None)
@@ -858,6 +877,7 @@ def parser():
     ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)
     tb = ts.add_parser("build", help="build the catalogue, then a new test version, and register it as current")
     tb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    tb.add_argument("--workers", type=int, default=1, help="processes making the catalogue's pictures, page by page")
     tb.add_argument("--no-register", action="store_true",
                     help="write the version built, not registered: read its acceptance report, then register it")
     tb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

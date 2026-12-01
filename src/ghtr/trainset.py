@@ -307,4 +307,9 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
         plan["validation_picture_rule"] = set_rule(params, plan["picture_kind"])   # validation by the same rule
     plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
     plan["config_sha256"] = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
+    if params.get("experiment"):                   # one set per experiment, shared by its seeds
+        from .cards import experiment_cards
+
+        plan["experiment"] = params["experiment"]
+        plan["experiment_cards"] = experiment_cards(cfg, params["experiment"])
     return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out, note)
