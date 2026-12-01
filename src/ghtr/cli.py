@@ -569,7 +569,8 @@ def cmd_train(args):
         print(f"{args.name}: {record['verdict']} ({peak}; {len(record['rows'])} rows, the largest "
               f"{record['rows'][0]['size'] if record['rows'] else None})")
         return 0
-    result = train.run(cfg, args.card, run_folder(cfg, "train", args.name))
+    folder = (existing_run(cfg, "train", args.name) if args.resume else run_folder(cfg, "train", args.name))
+    result = train.run(cfg, args.card, folder, resume=args.resume)
     print(f"train {args.name}: card {result['card']}, chosen step {result['chosen']} "
           f"(validation loss {result['validation_loss']}), model {result['model_sha256'][:16]}")
     return 0
@@ -782,6 +783,8 @@ def parser():
     tr2.add_argument("action", nargs="?", default="run", choices=["run", "check"],
                      help="run (default) or check: one step on the set's largest pictures, its peak memory")
     tr2.add_argument("--card", required=True)
+    tr2.add_argument("--resume", action="store_true",
+                     help="continue the run of this name from its latest resume point (same card, set, release, config)")
     tr2.add_argument("--name", required=True, help="the run's name under the output root's train folder")
     tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tr2.set_defaults(run=cmd_train)

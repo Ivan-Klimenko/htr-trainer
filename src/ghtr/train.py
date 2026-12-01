@@ -7,6 +7,7 @@ checkpoint_<step>.pt, model.pt (the chosen one) and result.json.
 """
 import hashlib
 import json
+import os
 import platform
 import random
 from importlib.metadata import version as installed
@@ -259,7 +260,7 @@ def check_worst_batch(cfg, card, folder):
     record = {"card": card.id, "card_sha256": card.sha256, "batch": card.value("batch"), "margin_gb": MARGIN_GB,
               "rows": [{"id": r["id"], "label": r["label"], "pixels": w * h, "size": [w, h]}
                        for r, (w, h) in zip(worst, areas)],
-              "trainable": trainable_counts(model.named_trainable()),
+              "trainable": trainable_counts(model.named_trainable()), "allocator": allocator_setting(),
               "v2_rule": v2_rule_counts(stored_v2, settings) if settings else {"pictures": 0, "squeezed": 0,
                                                                                 "raised": 0},
               "loss": float(loss.detach()), "peak_gb": None if peak is None else round(peak, 2),
@@ -269,6 +270,69 @@ def check_worst_batch(cfg, card, folder):
     if not verdict.startswith("fits"):
         raise TrainingStopped(f"worst batch: {verdict}")
     return record
+
+
+RESUME_EVERY = 500     # steps between resume points (a stated value; apart from the card's checkpoints)
+RESUME_KEEP = 2        # resume points kept: the latest two
+IDENTITY_FIELDS = ("card_sha256", "plan_sha256", "package", "config_sha256")
+TINY_CHECKPOINTING = "not applicable (the tiny model)"
+
+
+def allocator_setting():
+    """The CUDA allocator setting the job runs with: stated, never set here."""
+    return os.environ.get("PYTORCH_ALLOC_CONF") or os.environ.get("PYTORCH_CUDA_ALLOC_CONF") or "default (not set)"
+
+
+def memory_now():
+    """Allocated, reserved and the maximum allocated since the last call, in GB (None without a GPU)."""
+    if not torch.cuda.is_available():
+        return {"allocated_gb": None, "reserved_gb": None, "max_allocated_gb": None}
+    out = {"allocated_gb": round(torch.cuda.memory_allocated() / 2 ** 30, 2),
+           "reserved_gb": round(torch.cuda.memory_reserved() / 2 ** 30, 2),
+           "max_allocated_gb": round(torch.cuda.max_memory_allocated() / 2 ** 30, 2)}
+    torch.cuda.reset_peak_memory_stats()
+    return out
+
+
+def run_identity(got):
+    """What a resume must find unchanged: the card, the set's plan, the release and the configuration."""
+    return {"card_sha256": got["card_sha256"], "plan_sha256": got["files"]["plan.json"], "package": got["package"],
+            "config_sha256": got["config_sha256"]}
+
+
+def random_states():
+    return {"torch": torch.get_rng_state(), "python": random.getstate(),
+            "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}
+
+
+def set_random_states(states):
+    torch.set_rng_state(states["torch"])
+    random.setstate(states["python"])
+    if states["cuda"] is not None:
+        torch.cuda.set_rng_state_all(states["cuda"])
+
+
+def write_resume_point(folder, step, model, optimiser, schedule):
+    """The trainable state, the optimizer, the schedule, the sampler position (the step) and the random states; the
+    latest RESUME_KEEP kept."""
+    where = Path(folder) / "resume"
+    where.mkdir(exist_ok=True)
+    state = {"step": step, "model": model.checkpoint(), "optimiser": optimiser.state_dict(),
+             "schedule": schedule.state_dict() if schedule is not None else None, "random": random_states()}
+    part = where / f"resume_{step}.pt.part"
+    torch.save(state, part)
+    part.replace(where / f"resume_{step}.pt")
+    points = sorted(where.glob("resume_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
+    for old in points[:-RESUME_KEEP]:
+        old.unlink()                                       # this run's own earlier resume points
+
+
+def latest_resume_point(folder):
+    where = Path(folder) / "resume"
+    points = sorted(where.glob("resume_*.pt"), key=lambda p: int(p.stem.split("_")[1])) if where.is_dir() else []
+    if not points:
+        raise TrainingStopped(f"resume: no resume point in {folder}")
+    return points[-1]
 
 
 def check_one_pass(got):
@@ -376,6 +440,7 @@ def batches(folder, size, seed, steps, sampler=SAMPLERS[0]):
 def start(cfg, card, folder):
     """Receipt written and checked, then the model built and its start identity checked; -> (receipt, model)."""
     got = receipt(cfg, card)
+    got["allocator"] = allocator_setting()
     write_json(folder / "receipt.json", got)
     check_receipt(cfg, card, got)
     model = models.for_card(cfg, card, got["charset"])
@@ -383,12 +448,40 @@ def start(cfg, card, folder):
         raise TrainingStopped(f"init: the model starts as {model.init_identity()}, the receipt names "
                               f"{got['starting_model']['sha256']}")
     got["trainable"] = trainable_counts(model.named_trainable())       # known once the adapter is attached
+    got["activation_checkpointing"] = getattr(model, "activation_checkpointing", TINY_CHECKPOINTING)
+    got["resumed_from"] = []
     write_json(folder / "receipt.json", got)
+    (folder / "resume").mkdir(exist_ok=True)
+    write_json(folder / "resume" / "identity.json", run_identity(got))
     return got, model
 
 
-def loop(cfg, card, model, folder):
-    """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out."""
+def resume_start(cfg, card, folder):
+    """A run killed between steps continued from its latest resume point: the same card, plan, release and
+    configuration, or refused by name; -> (receipt, model, the resume point's state, its record)."""
+    point = latest_resume_point(folder)
+    identity_file = folder / "resume" / "identity.json"
+    stored = json.loads(identity_file.read_text(encoding="utf-8"))
+    now = receipt(cfg, card)
+    for field in IDENTITY_FIELDS:
+        if stored.get(field) != run_identity(now)[field]:
+            raise TrainingStopped(f"resume: the {field} differs from the interrupted run's")
+    got = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    model = models.for_card(cfg, card, got["charset"])
+    if model.init_identity() != got["starting_model"]["sha256"]:
+        raise TrainingStopped(f"init: the model starts as {model.init_identity()}, the receipt names "
+                              f"{got['starting_model']['sha256']}")
+    state = torch.load(point, weights_only=False)
+    record = {"step": state["step"], "sha256": hashlib.sha256(point.read_bytes()).hexdigest(),
+              "package": release.stamp()}
+    got["resumed_from"] = got.get("resumed_from", []) + [record]
+    write_json(folder / "receipt.json", got)
+    return got, model, state
+
+
+def loop(cfg, card, model, folder, state=None):
+    """Batches in; the curve (with validation and the band checked at the card's cadence) and the checkpoints out;
+    with a resume point's state, continued after its step."""
     data, validation, band = trainset_folder(cfg, card), validation_rows(cfg, card), band_of(card)
     synthetic = synthetic_validation_rows(cfg, card) if "synthetic validation" in curves(card) else []
     groups = parameter_groups(model.named_trainable(), card.value("lr"), card.value("vision_rate"))
@@ -396,11 +489,29 @@ def loop(cfg, card, model, folder):
                                                     lr=card.value("lr"), weight_decay=card.value("weight_decay"))
     schedule = schedule_of(card, optimiser)
     clip = card.value("clip_norm")
-    checkpoints, curve = {}, []
+    checkpoints, curve, done = {}, [], 0
+    if state is not None:
+        done = state["step"]
+        model.restore(state["model"])
+        optimiser.load_state_dict(state["optimiser"])
+        if schedule is not None:
+            schedule.load_state_dict(state["schedule"])
+        curve = [json.loads(x) for x in (folder / "curve.jsonl").read_text(encoding="utf-8").splitlines()
+                 if json.loads(x)["step"] <= done]
+        (folder / "curve.jsonl").write_text("".join(json.dumps(p) + "\n" for p in curve), encoding="utf-8")
+        first = folder / "first_evaluation.json"
+        if first.exists() and json.loads(first.read_text(encoding="utf-8"))["step"] > done:
+            first.unlink()                                 # written after the resume point: made again
+        for step in card.value("checkpoints"):
+            if step <= done:
+                checkpoints[step] = torch.load(folder / f"checkpoint_{step}.pt", weights_only=False)
+        set_random_states(state["random"])
     model.net.train()
-    with (folder / "curve.jsonl").open("w", encoding="utf-8") as log:
+    with (folder / "curve.jsonl").open("a" if state is not None else "w", encoding="utf-8") as log:
         for step, batch in enumerate(batches(data, card.value("batch"), card.value("seed"), card.value("steps"),
                                              card.value("sampler")), 1):
+            if step <= done:
+                continue                                   # the sampler position: the same batches, in order
             loss = model.loss([open_picture(data, r) for r in batch], [r["text"] for r in batch],
                               [r["mask"] for r in batch])
             if not torch.isfinite(loss):
@@ -416,11 +527,13 @@ def loop(cfg, card, model, folder):
             points = [{"step": step, "loss": round(loss.item(), 6), "lr": rate}]
             if validates(card, step):                       # the cadence, every checkpoint and the last step
                 points.append({"step": step, "validation_loss": evaluate(model, validation, card.value("batch"))["validation_loss"]})
+                points[-1]["memory"] = memory_now()
                 if synthetic:                                    # logged only; save() chooses on validation_loss
                     points.append({"step": step,
                                    "synthetic_validation_loss": evaluate(model, synthetic, card.value("batch"))["validation_loss"]})
                 if not (folder / "first_evaluation.json").exists():
                     write_json(folder / "first_evaluation.json", points[-1])
+                torch.cuda.empty_cache()                         # frees cached memory; no result changes
             for point in points:
                 log.write(json.dumps(point) + "\n")
                 curve.append(point)
@@ -431,10 +544,12 @@ def loop(cfg, card, model, folder):
             if step in card.value("checkpoints"):
                 checkpoints[step] = model.checkpoint()            # the real model: the adapter only
                 torch.save(checkpoints[step], folder / f"checkpoint_{step}.pt")
+            if step % RESUME_EVERY == 0 and step < card.value("steps"):
+                write_resume_point(folder, step, model, optimiser, schedule)
     return curve, checkpoints
 
 
-def save(card, model, folder, curve, checkpoints, validation=()):
+def save(card, model, folder, curve, checkpoints, validation=(), resumed_from=()):
     """The checkpoint the card's rule chooses from the validation scores (or the exact mean of named checkpoints),
     saved as the model; -> the result."""
     scores = {p["step"]: p["validation_loss"] for p in curve if "validation_loss" in p}
@@ -448,19 +563,23 @@ def save(card, model, folder, curve, checkpoints, validation=()):
         digest, loss = model.save(folder / "model.pt"), scores[chosen]
     result = {"card": card.id, "chosen": chosen, "chosen_by": card.value("choose"), "model_sha256": digest,
               "validation_loss": loss, "inputs": {"trainset": card.trainset, "card": card.id},
-              "steps": card.value("steps"), "package": release.stamp()}
+              "steps": card.value("steps"), "package": release.stamp(), "resumed_from": list(resumed_from)}
     write_json(folder / "result.json", result)
     return result
 
 
-def run(cfg, card_id, folder):
-    """Train under an approved card into an empty folder; -> the result record."""
+def run(cfg, card_id, folder, resume=False):
+    """Train under an approved card into an empty folder, or (resume) continue the run killed in that folder from its
+    latest resume point; -> the result record."""
     card = cards.preflight(cfg, card_id)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if any(folder.iterdir()):
-        raise TrainingStopped(f"run: {folder} is not empty; a run never writes over another")
     models.set_determinism(card.value("model"))
-    _, model = start(cfg, card, folder)
-    curve, checkpoints = loop(cfg, card, model, folder)
-    return save(card, model, folder, curve, checkpoints, validation_rows(cfg, card))
+    if resume:
+        got, model, state = resume_start(cfg, card, folder)
+    else:
+        if any(folder.iterdir()):
+            raise TrainingStopped(f"run: {folder} is not empty; a run never writes over another")
+        (got, model), state = start(cfg, card, folder), None
+    curve, checkpoints = loop(cfg, card, model, folder, state)
+    return save(card, model, folder, curve, checkpoints, validation_rows(cfg, card), got["resumed_from"])

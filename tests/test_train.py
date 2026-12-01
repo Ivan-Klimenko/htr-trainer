@@ -702,7 +702,6 @@ def test_the_trainable_parameters_are_counted_by_group_in_the_receipt_and_the_ch
 
 # --- 0.2.20: memory in the curve, resume (tests first, 2026-12-01) -----------------------------------------------------
 
-r20 = pytest.mark.xfail(strict=True, reason="tests-first: memory records and resume (0.2.20)")
 
 
 class _Killed(Exception):
@@ -723,7 +722,6 @@ def _killed_after(monkeypatch, steps_done):
     monkeypatch.setattr(train, "batches", dying)
 
 
-@r20
 def test_validation_points_carry_memory_and_the_cache_is_emptied_after_each(ready, monkeypatch):
     """training: Saved model and evaluation
 
@@ -745,7 +743,6 @@ def test_validation_points_carry_memory_and_the_cache_is_emptied_after_each(read
             assert set(p["memory"].values()) == {None}
 
 
-@r20
 @pytest.mark.parametrize("value", [None, "expandable_segments:True"])
 def test_the_allocator_setting_is_stated_in_the_receipt_and_the_check(ready, monkeypatch, value):
     """training: Start receipt
@@ -765,7 +762,6 @@ def test_the_allocator_setting_is_stated_in_the_receipt_and_the_check(ready, mon
     assert record["allocator"] == want
 
 
-@r20
 def test_the_receipt_states_activation_checkpointing(ready):
     """training: Start receipt"""
     _run(ready)
@@ -773,7 +769,6 @@ def test_the_receipt_states_activation_checkpointing(ready):
     assert receipt["activation_checkpointing"] == "not applicable (the tiny model)"
 
 
-@r20
 def test_resume_points_are_written_at_their_cadence_and_only_the_latest_two_kept(ready, monkeypatch):
     """training: Saved model and evaluation
 
@@ -788,7 +783,6 @@ def test_resume_points_are_written_at_their_cadence_and_only_the_latest_two_kept
     assert kept == ["resume_12.pt", "resume_16.pt"]
 
 
-@r20
 @pytest.mark.parametrize("steps_done, resumed_at", [(9, 8), (14, 12)])   # (14: after the card's checkpoint at 10)
 def test_an_interrupted_run_resumed_gives_the_same_curve_and_the_same_model(ready, monkeypatch, steps_done,
                                                                             resumed_at):
@@ -806,6 +800,8 @@ def test_an_interrupted_run_resumed_gives_the_same_curve_and_the_same_model(read
         _killed_after(m, steps_done)
         with pytest.raises(_Killed):
             _run(ready, "cut")
+    point = ready["tmp"] / "cut" / "resume" / f"resume_{resumed_at}.pt"
+    point_sha256 = hashlib.sha256(point.read_bytes()).hexdigest()    # before the resume: kept points move on
     got = train.run(ready["cfg"], "C0001", ready["tmp"] / "cut", resume=True)
     read = lambda name: (ready["tmp"] / name / "curve.jsonl").read_text(encoding="utf-8")   # noqa: E731
     assert read("cut") == read("whole")
@@ -813,11 +809,9 @@ def test_an_interrupted_run_resumed_gives_the_same_curve_and_the_same_model(read
     assert [r["step"] for r in got["resumed_from"]] == [resumed_at]
     receipt = json.loads((ready["tmp"] / "cut" / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["resumed_from"] == got["resumed_from"]
-    point = ready["tmp"] / "cut" / "resume" / f"resume_{resumed_at}.pt"
-    assert got["resumed_from"][0]["sha256"] == hashlib.sha256(point.read_bytes()).hexdigest()
+    assert got["resumed_from"][0]["sha256"] == point_sha256
 
 
-@r20
 @pytest.mark.parametrize("field", ["card_sha256", "plan_sha256", "package", "config_sha256"])
 def test_a_resume_is_refused_when_the_run_it_continues_differs(ready, monkeypatch, field):
     """training: Start receipt
@@ -839,7 +833,6 @@ def test_a_resume_is_refused_when_the_run_it_continues_differs(ready, monkeypatc
         train.run(ready["cfg"], "C0001", ready["tmp"] / "cut", resume=True)
 
 
-@r20
 def test_a_resume_needs_a_resume_point(ready):
     """training: Start receipt"""
     from ghtr import train

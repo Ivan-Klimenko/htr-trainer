@@ -231,7 +231,8 @@ class RealModel:
         shape = self.adapter_state()
         members = [{**shape, "tensors": dict(s), "members": []} for s in states]
         digest = adapter.save(path, adapter.soup(members))
-        meta = {"model": NAME, "seed": self.seed, "base": self.base, "settings": self.values}
+        meta = {"model": NAME, "seed": self.seed, "base": self.base, "settings": self.values,
+                "activation_checkpointing": self.activation_checkpointing}
         (Path(path) / MODEL_FILE).write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         return digest, None
 
@@ -313,7 +314,8 @@ class RealModel:
 
     def save(self, folder):
         digest = adapter.save(folder, self.adapter_state())
-        meta = {"model": NAME, "seed": self.seed, "base": self.base, "settings": self.values}
+        meta = {"model": NAME, "seed": self.seed, "base": self.base, "settings": self.values,
+                "activation_checkpointing": self.activation_checkpointing}
         (Path(folder) / MODEL_FILE).write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         return digest
 

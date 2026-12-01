@@ -614,7 +614,7 @@ def test_real_trainable_parameters_equal_the_old_runs():
     assert (got["language"]["tensors"], got["vision"]["tensors"], got["total_parameters"]) == (504, 232, 104_987_648)
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the loss at the answer positions only; the model record (0.2.20)")
+@pytest.mark.xfail(strict=True, reason="tests-first: the loss at the answer positions only, after the GPU measurement (0.2.20)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=10)
 def test_real_loss_at_the_answer_positions_equals_the_full_loss(tmp_path):
@@ -638,7 +638,6 @@ def test_real_loss_at_the_answer_positions_equals_the_full_loss(tmp_path):
     assert model.loss_positions == "answer positions only"
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the loss at the answer positions only; the model record (0.2.20)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=10)
 def test_real_model_record_states_activation_checkpointing(tmp_path):
