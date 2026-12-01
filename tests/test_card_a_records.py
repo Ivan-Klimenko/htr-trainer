@@ -10,17 +10,22 @@ records/page_copies.toml, one row per copy:
 
 A kept-out (validation) page listed as a copy of a training page leaves validation: its lines are left out under "a
 copy of <page>"; the training page it copies is no longer held by the near-copy hold-out, nor stopped by the screen,
-and trains. A page never has two roles.
+and trains. A page never has two roles. A page registered under two names (one page hash; its lines carry the first
+name) is covered by a record naming either name (2026-12-02).
 
 (2) Turn marks: the owner's look at lines the cutter turned. records/turn_marks.toml, one row per line:
 
     [[marks]]
     line = "docA/p1/l04"          # the line's label
+    cut = "k0d77ff4ca94e"         # the cut the owner looked at (2026-12-02: a mark holds only for that cut)
     turn = "upside down"          # "right" (the cutter's turn is right: the line may train) or "upside down"
     source = "decision:D0202"
 
 A not-upright line marked "right" trains; one marked "upside down" is refused by name with its reason, counted; an
 unmarked not-upright line keeps today's rule (left out, "the cutter's writing direction is not upright: for a look").
+A mark made on another cut than the line's current one does not apply (2026-12-02): a line still not upright is left
+out under "turn mark made on an earlier cut: a re-cut line needs a new look"; a line re-cut upright trains as any
+upright line; both are listed as stale.
 
 (3) A stamp line: one line's text is a stamp, not handwriting, treated like the printed lines. The printed lines leave
 Georgian sets by the document tags (records/document_tags.toml, kind "printed"); a stamp is one line, so the same file
@@ -40,19 +45,23 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import stamp_for, sync_exports
+from conftest import add_saves, cut_id, layout_box, stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")   # export_4: docV's validation texts
 
 T2 = pytest.mark.xfail(strict=True, reason="tests-first: card A's records - page copies, turn marks, the stamp line "
                                            "(card A T2, 2026-12-01)")
+T2B = pytest.mark.xfail(strict=True, reason="tests-first: turn marks bound to their cut, page copies under two names "
+                                            "(card A T2, 2026-12-02)")
 
 COPY_OF_A = "a copy of docA/p1.png"
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
 STAMP = "stamp, not handwriting"
 NEAR_COPY_HELD = "looks like a kept-out page: for the owner's look"
 NOT_UPRIGHT = "the cutter's writing direction is not upright: for a look"
+STALE = "turn mark made on an earlier cut: a re-cut line needs a new look"
+LONG = "docV/p1-long-name.png"        # docV/p1's second name: it sorts first, so docV's lines are named after it
 
 
 # --- the setup --------------------------------------------------------------------------------------------------------
@@ -124,12 +133,28 @@ def _stamp_line(sample_setup, label, source):
         f'[lines."{label}"]\nkind = "stamp"\nsource = "{source}"\n', encoding="utf-8")
 
 
-def _build(sample_setup, tmp_path):
+def _cutter_cut(label):
+    """The cut id of the sample cutter's box of a line (the same box on every sample page)."""
+    return cut_id(layout_box(label.split("/")[-1]))
+
+
+def _two_names(sample_setup):
+    """docV/p1 registered under a second, longer name: the same bytes, one page hash."""
+    import shutil
+
+    folder = sample_setup["data_root"] / "pages" / "docV"
+    shutil.copy(folder / "p1.png", folder / "p1-long-name.png")
+
+
+def _build(sample_setup, tmp_path, saves=()):
+    """saves: (collection, [(key, at, fields)]) added to the ledger after the sample exports."""
     from ghtr import cards, catalogue, trainset
     from ghtr.config import load
 
     cfg = load(sample_setup["config"])
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    for i, (collection, rows) in enumerate(saves):
+        add_saves(sample_setup["data_root"], home, collection, rows, f"extra_{i}")
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     card = cards.load(cfg, "C0001")
     return cat, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW)
@@ -189,6 +214,24 @@ def test_a_page_copy_record_without_a_source_or_an_unknown_page_is_refused(sampl
         _build(sample_setup, tmp_path)
 
 
+@T2B
+def test_a_copy_recorded_by_one_name_covers_the_pages_other_name(sample_setup, tmp_path):
+    """training-set: Split by document; test lines never train
+
+    docV/p1 is registered under two names; its lines carry the first, docV/p1-long-name.png. The copy recorded by the
+    short name docV/p1.png still takes them out of validation."""
+    _two_names(sample_setup)
+    _copies(sample_setup, [{"page": "docV/p1.png", "copy_of": "docA/p1.png",
+                            "source": _decision(sample_setup, "D0201", "docV/p1 is a copy of docA/p1")}])
+    cat, ts = _build(sample_setup, tmp_path)
+    names = {x["label"]: x["page_names"] for x in cat.lines.values() if x["doc"] == "docV"}
+    assert names == {"docV/p1-long-name/l01": [LONG, "docV/p1.png"],
+                     "docV/p1-long-name/l02": [LONG, "docV/p1.png"]}                  # the plant holds
+    assert ts.validation == []
+    assert ts.plan["exclusions"].get(COPY_OF_A) == 2
+    assert ts.plan["page_copies"]["lines_out"] == ["docV/p1-long-name/l01", "docV/p1-long-name/l02"]
+
+
 # --- (2) turn marks ---------------------------------------------------------------------------------------------------
 
 @T2
@@ -199,11 +242,12 @@ def test_turn_marks_let_a_right_turn_train_and_refuse_an_upside_down_one_by_name
     refused with its reason; docB/p1/l01, unmarked, stays out under today's reason (unchanged)."""
     _turned_by_the_cutter(sample_setup, ["docA/p1/l01", "docA/p1/l04", "docB/p1/l01"])
     source = _decision(sample_setup, "D0202", "the owner's look at the lines the cutter turned")
-    _marks(sample_setup, [{"line": "docA/p1/l01", "turn": "right", "source": source},
-                          {"line": "docA/p1/l04", "turn": "upside down", "source": source}])
+    _marks(sample_setup, [{"line": "docA/p1/l01", "cut": _cutter_cut("l01"), "turn": "right", "source": source},
+                          {"line": "docA/p1/l04", "cut": _cutter_cut("l04"), "turn": "upside down", "source": source}])
     cat, ts = _build(sample_setup, tmp_path)
     turned = {x["label"]: x["turned"] for x in cat.lines.values() if x["turned"]}
     assert turned == {"docA/p1/l01": 180, "docA/p1/l04": 180, "docB/p1/l01": 180}      # the plant holds
+    assert {x["label"]: x["current_cut"] for x in cat.lines.values() if x["turned"]}["docA/p1/l04"] == _cutter_cut("l04")
     assert "docA/p1/l01" in _labels(ts.rows)                                           # "right": trains
     assert "docA/p1/l04" not in _labels(ts.rows)
     assert ts.plan["exclusions"].get(UPSIDE_DOWN) == 1                                 # refused, with its reason
@@ -213,9 +257,11 @@ def test_turn_marks_let_a_right_turn_train_and_refuse_an_upside_down_one_by_name
 
 @T2
 @pytest.mark.parametrize("row, message", [
-    ({"line": "docA/p1/l04", "turn": "upside down"}, r"docA/p1/l04: no source"),
-    ({"line": "docA/p1/l04", "turn": "sideways", "source": "decision:D0005"},
+    ({"line": "docA/p1/l04", "cut": "k0d77ff4ca94e", "turn": "upside down"}, r"docA/p1/l04: no source"),
+    ({"line": "docA/p1/l04", "cut": "k0d77ff4ca94e", "turn": "sideways", "source": "decision:D0005"},
      r"docA/p1/l04: unknown turn 'sideways' \(right, upside down\)"),
+    ({"line": "docA/p1/l04", "turn": "upside down", "source": "decision:D0005"},       # corrected 2026-12-02
+     r"docA/p1/l04: a turn mark names no cut"),
 ])
 def test_a_turn_mark_without_a_source_or_with_an_unknown_turn_is_refused(sample_setup, tmp_path, row, message):
     """cuts-and-views: A turned cut is flagged"""
@@ -226,6 +272,32 @@ def test_a_turn_mark_without_a_source_or_with_an_unknown_turn_is_refused(sample_
     _marks(sample_setup, [row])
     with pytest.raises((TrainSetError, SplitError), match=message):
         _build(sample_setup, tmp_path)
+
+
+@T2B
+def test_a_turn_mark_holds_only_for_the_cut_it_was_made_on(sample_setup, tmp_path):
+    """cuts-and-views: A turned cut is flagged
+
+    Both marks were made on the cutter's cut, and both lines were re-cut by the owner afterwards. docB/p1/l01, marked
+    "right", is re-cut still upside down: the mark does not carry to the new cut, the line stays out under the stale
+    reason (not trained on a look at another cut). docA/p1/l04, marked "upside down", is re-cut upright: it trains,
+    as any upright line. Both marks are listed as stale; none is counted as applied."""
+    _turned_by_the_cutter(sample_setup, ["docA/p1/l04"])
+    source = _decision(sample_setup, "D0202", "the owner's look at the lines the cutter turned")
+    _marks(sample_setup, [{"line": "docB/p1/l01", "cut": _cutter_cut("l01"), "turn": "right", "source": source},
+                          {"line": "docA/p1/l04", "cut": _cutter_cut("l04"), "turn": "upside down", "source": source}])
+    upside_down = [[620, 72], [20, 72], [20, 22], [620, 22]]           # the writing's top-left given at the bottom-right
+    cat, ts = _build(sample_setup, tmp_path, saves=[("cuts", [
+        ("cutfix/docB/p1/l01", "2026-01-08T09:30:00Z", {"corners": upside_down}),
+        ("cutfix/docA/p1/l04", "2026-01-08T09:31:00Z", {"box": [22, 202, 620, 252]})])])
+    by_label = {x["label"]: x for x in cat.lines.values()}
+    assert by_label["docB/p1/l01"]["turned"] == 180 and by_label["docA/p1/l04"]["turned"] == 0   # the plant holds
+    assert by_label["docB/p1/l01"]["current_cut"] != _cutter_cut("l01")
+    assert ts.plan["exclusions"].get(STALE) == 1
+    assert NOT_UPRIGHT not in ts.plan["exclusions"]
+    assert "docB/p1/l01" not in _labels(ts.rows) and "docA/p1/l04" in _labels(ts.rows)
+    assert ts.plan["turn_marks"] == {"right": 0, "upside down": 0, "refused": [],
+                                     "stale": ["docA/p1/l04", "docB/p1/l01"]}
 
 
 # --- (3) the stamp line -----------------------------------------------------------------------------------------------
@@ -270,12 +342,13 @@ def test_the_plan_counts_the_copies_the_turn_marks_and_the_stamp_lines(sample_se
                             "source": _decision(sample_setup, "D0201", "docV/p1 is a copy of docA/p1")}])
     _turned_by_the_cutter(sample_setup, ["docA/p1/l01", "docA/p1/l04"])
     source = _decision(sample_setup, "D0202", "the owner's look at the lines the cutter turned")
-    _marks(sample_setup, [{"line": "docA/p1/l01", "turn": "right", "source": source},
-                          {"line": "docA/p1/l04", "turn": "upside down", "source": source}])
+    _marks(sample_setup, [{"line": "docA/p1/l01", "cut": _cutter_cut("l01"), "turn": "right", "source": source},
+                          {"line": "docA/p1/l04", "cut": _cutter_cut("l04"), "turn": "upside down", "source": source}])
     _stamp_line(sample_setup, "docB/p1/l01", _decision(sample_setup, "D0203", "docB/p1/l01 is a stamp"))
     _, ts = _build(sample_setup, tmp_path)
     assert ts.plan["page_copies"] == {"pages": 1, "rows_out": 2, "lines_out": ["docV/p1/l01", "docV/p1/l02"],
                                       "pages_back_from_hold": ["docA/p1.png"]}
-    assert ts.plan["turn_marks"] == {"right": 1, "upside down": 1, "refused": ["docA/p1/l04"]}
+    assert ts.plan["turn_marks"] == {"right": 1, "upside down": 1, "refused": ["docA/p1/l04"],
+                                     "stale": []}                                    # corrected 2026-12-02
     assert ts.plan["stamp_lines"] == {"rows_out": 1, "lines": ["docB/p1/l01"]}
     assert _labels(ts.rows) == ["docA/p1/l01", "docA/p1/l02", "docA/p1/l05"] and ts.validation == []
