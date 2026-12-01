@@ -198,3 +198,25 @@ def test_teacher_page_rows_are_owner_rows(sample_setup, tmp_path, capsys):
             .splitlines()]
     row = next(r for r in rows if r["stem"] == "teacher__docB__p1__l03")
     assert row["owner_row"] is True and row["rule"] == "a teacher-page row (an owner row of the old builder)"
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: base readings' doubt masked (0.2.16)")
+def test_a_base_readings_doubt_is_masked_like_the_run_masked_it(sample_setup, tmp_path):
+    """labels: Doubtful parts of machine labels
+
+    The approved run masked its rows' doubt spans; imported as base readings, those spans are masked when the card's
+    arbiter_masks is on, and the plan counts them (the dry run of 2026-12-01 found 10 masked rows where the run had 106:
+    a base reading's doubt was dropped)."""
+    from ghtr import cards, trainset
+
+    mix = [dict(r, mask_spans=[[0, 2]]) if r["stem"] == "rp__docB__p1__l03" else r for r in MIX]
+    s = _setup(sample_setup, tmp_path, mix=mix)
+    assert _import(s)[0] == 0
+    cat = _rebuild(s)
+    card = cards.load(s["cfg"], "C0001")
+    params = {**card.trainset_params(), "label_method": "p2f/1", "arbiter_masks": True,
+              "weights": {"confirmed": 6, "unconfirmed": 2, "machine": 2}}
+    ts = trainset.build(s["cfg"], cat, card.trainset, params, s["now"])
+    row = next(r for r in ts.rows if r["label"] == "docB/p1/l03")
+    assert [0, 2] in row["mask"] and row["doubt"] == [[0, 2]]
+    assert ts.plan["machine"]["rows_doubt_masked"] == 1
