@@ -191,9 +191,11 @@ def read(cfg, train_run, test_version, folder, read=AS_LABELLED):
         raise ReadError(f"no read {read!r} ({', '.join(READS)})")
     if folder.exists() and any(folder.iterdir()):
         raise ReadError(f"{folder} is not empty; a read never writes over another")
-    model, view, says, extra = model_of(cfg, train_run)
     home = records_home(cfg, "tests")
     name = testset.current(home) if test_version == "current" else test_version
+    if testset.is_built(home, name):                   # before any model is opened
+        raise ReadError(f"{name} is built, not registered")
+    model, view, says, extra = model_of(cfg, train_run)
     rows, version = testset.read_version(home, name)
     opening = None
     if name in sealed.sealed(cfg):

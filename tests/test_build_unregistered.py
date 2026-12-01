@@ -8,10 +8,17 @@ import pytest
 from conftest import stamp_for
 from test_old_test_build import NOW, _catalogue, _setup
 
-bu = pytest.mark.xfail(strict=True, reason="tests-first: build, read, then register (0.2.24)")
 
 
-@bu
+def _real_crop(data):
+    """o1's crop made from its page, as the old test would hold it (corrected 2026-12-01: the default white crop never
+    passes the acceptance's comparison, by design)."""
+    from ghtr import pictures
+
+    page = (data / "pages" / "docU" / "p1.png").read_bytes()
+    return pictures.line_picture(page, [[12, 20], [612, 20], [612, 60], [12, 60]], "T/2", owner_fix=True)
+
+
 def test_a_version_built_without_registering_is_not_current_until_registered(sample_setup, capsys):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -35,12 +42,11 @@ def test_a_version_built_without_registering_is_not_current_until_registered(sam
     assert main(["testset", "check", "--config", cfg]) == 0
 
 
-@bu
 def test_the_old_test_is_accepted_against_a_built_version_by_name(sample_setup, tmp_path):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
 
-    cfg, home = _setup(sample_setup, tmp_path)
+    cfg, home = _setup(sample_setup, tmp_path, o1_crop=_real_crop)
     cat = _catalogue(cfg, home, tmp_path)
     tests_home = sample_setup["records_root"] / "tests"
     version = testset.build(cfg, cat, NOW, tests_home)
@@ -57,7 +63,7 @@ def test_the_old_test_is_accepted_against_a_built_version_by_name(sample_setup, 
 def _built(sample_setup, tmp_path):
     from ghtr import testset
 
-    cfg, home = _setup(sample_setup, tmp_path)
+    cfg, home = _setup(sample_setup, tmp_path, o1_crop=_real_crop)
     cat = _catalogue(cfg, home, tmp_path)
     tests_home = sample_setup["records_root"] / "tests"
     version = testset.build(cfg, cat, NOW, tests_home)
@@ -65,7 +71,6 @@ def _built(sample_setup, tmp_path):
     return cfg, tests_home, version.name
 
 
-@bu
 def test_a_built_unregistered_version_is_read_or_scored_by_nothing(sample_setup, tmp_path):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import reading, scoring
@@ -78,7 +83,6 @@ def test_a_built_unregistered_version_is_read_or_scored_by_nothing(sample_setup,
         scoring.readout(cfg, {}, "made-up", test_version=name)
 
 
-@bu
 def test_registering_needs_the_acceptance_report_and_records_its_verdict(sample_setup, tmp_path):
     """test-sets: Frozen versions; the newest is current"""
     import hashlib
@@ -102,7 +106,6 @@ def test_registering_needs_the_acceptance_report_and_records_its_verdict(sample_
     assert testset.current(tests_home) == name
 
 
-@bu
 def test_a_failed_report_registers_only_with_words_on_record(sample_setup, tmp_path):
     """test-sets: Frozen versions; the newest is current"""
     import json
@@ -122,7 +125,6 @@ def test_a_failed_report_registers_only_with_words_on_record(sample_setup, tmp_p
     assert entry["acceptance"]["despite"] == "made-up: the owner's word to use it anyway"
 
 
-@bu
 def test_without_an_old_test_the_build_check_stands_in_for_the_report(sample_setup, tmp_path):
     """test-sets: Frozen versions; the newest is current
 
@@ -142,3 +144,10 @@ def test_without_an_old_test_the_build_check_stands_in_for_the_report(sample_set
     testset.register_built(cfg, tests_home, version.name)
     entry = next(e for e in testset.load_registry(tests_home)["versions"] if e["name"] == version.name)
     assert entry["acceptance"]["kind"] == "build check" and entry["acceptance"]["passed"] is True
+
+
+def test_the_accept_command_takes_a_version_by_name():
+    """test-sets: Frozen versions; the newest is current"""
+    from ghtr.cli import parser
+
+    assert parser().parse_args(["test", "accept", "--version", "test_v9"]).version == "test_v9"

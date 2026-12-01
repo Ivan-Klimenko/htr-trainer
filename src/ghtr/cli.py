@@ -460,10 +460,22 @@ def cmd_testset_build(args):
     now = datetime.now(timezone.utc)
     home = records_home(cfg, "tests")
     version = testset.build(cfg, build_catalogue(cfg, args.stamp, now), now, home)
-    testset.register(home, version)
+    if args.no_register:
+        testset.write_built(home, version)
+        state = (f"built, not registered: read its acceptance report, then ghtr testset register {version.name}")
+    else:
+        testset.register(home, version)
+        state = "current"
     s = version.record["sets"]
     print(f"testset {version.name}: headline {s['headline']}, old-style {s['old-style']}, foreign {s['foreign']}, "
-          f"left out {len(version.record['left_out'])} (current)")
+          f"left out {len(version.record['left_out'])} ({state})")
+    return 0
+
+
+def cmd_testset_register(args):
+    cfg = from_args(args.config)
+    name = testset.register_built(cfg, records_home(cfg, "tests"), args.name, despite=args.despite)
+    print(f"testset {name}: registered (current)")
     return 0
 
 
@@ -490,14 +502,16 @@ def cmd_test_accept(args):
     and without the frozen lines; the report goes to <output root>/test-accept/latest.json; nothing is registered.
     Exits 0 only when the acceptance passes."""
     cfg = from_args(args.config)
-    report = testset.accept_old_test(cfg)
+    report = testset.accept_old_test(cfg, args.version)
     for x in report["lines"]:
         print(f"{x['label']}: {x['state']}")
     h = report["headline"]
     print(f"headline: old-test lines {h['lines']} (without the frozen lines: {h['without_frozen']}); the version's "
           f"whole headline: {h['whole']}")
     folder = report_folder(cfg, "test-accept")
-    (folder / "latest.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    text = json.dumps(report, ensure_ascii=False, indent=1) + "\n"
+    (folder / "latest.json").write_text(text, encoding="utf-8")
+    (folder / f"{report['test_version']}.json").write_text(text, encoding="utf-8")   # what registering it reads
     print(f"acceptance of {report['test_version']}: {'passed' if report['passed'] else 'failed'} "
           f"({folder / 'latest.json'})")
     return 0 if report["passed"] else 1
@@ -796,8 +810,15 @@ def parser():
     ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)
     tb = ts.add_parser("build", help="build the catalogue, then a new test version, and register it as current")
     tb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    tb.add_argument("--no-register", action="store_true",
+                    help="write the version built, not registered: read its acceptance report, then register it")
     tb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tb.set_defaults(run=cmd_testset_build)
+    trg = ts.add_parser("register", help="register a built version as current, on its acceptance report")
+    trg.add_argument("name")
+    trg.add_argument("--despite", help="the owner's words for registering a version whose acceptance did not pass")
+    trg.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    trg.set_defaults(run=cmd_testset_register)
     tc = ts.add_parser("check", help="re-hash every registered version and re-make its pictures")
     tc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tc.set_defaults(run=cmd_testset_check)
@@ -808,6 +829,7 @@ def parser():
     te = sub.add_parser("test", help="the test against the old test").add_subparsers(dest="test_command",
                                                                                      required=True)
     ta = te.add_parser("accept", help="compare every old-test line with the current test version (registers nothing)")
+    ta.add_argument("--version", help="a built or registered version's name (default: the current one)")
     ta.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     ta.set_defaults(run=cmd_test_accept)
     tr = sub.add_parser("trainset", help="training sets").add_subparsers(dest="trainset_command", required=True)

@@ -26,6 +26,8 @@ OLD_DESK_UNIT = "corners in page-relative units of the old desk"
 SCALED = "corners scaled from the old desk's page-relative units"
 PAST_THE_PAGE = 0.25      # a named value nobody decided: real fixes reach at most 0.028 of the page past it
 IMPORTED_RULE = "cut assigned from the old catalogue's rule (an imported answer named no cut)"
+LATER_FIX_RULE = ("cut assigned by the owner's decision 5: a text saved before the line's first cut fix belongs to "
+                  "that fix")
 
 
 def old_desk_units(fields):
@@ -69,7 +71,8 @@ def apply_cut_fixes(line, page_size=None):
 
 def assign_imported_cuts(line, fix_cuts, conflicts):
     """An imported answer names no cut: the old catalogue held it for the owner's fix its for_cut_at names, else for the
-    owner's latest fix saved before it, else for the line's layout cut."""
+    owner's latest fix saved before it, else for the line's layout cut; on a line with neither, the owner's first cut
+    fix saved after it (decision 5, at any distance in time)."""
     layout_cuts = [c["cut"] for c in line["cuts"] if not str(c["by"]).startswith("ledger")]
     fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
     for save in line["saves"]:
@@ -87,6 +90,10 @@ def assign_imported_cuts(line, fix_cuts, conflicts):
         else:
             before = [f for f in fixes if f["utc"] <= save["utc"]]
             cut = fix_cuts[before[-1]["n"]] if before else (layout_cuts[-1] if layout_cuts else None)
+            after = [f for f in fixes if f["utc"] > save["utc"]]
+            if cut is None and after:                   # decision 5: the text belongs to the fix saved after it
+                save["fields"] = {**save["fields"], "cut": fix_cuts[after[0]["n"]], "cut_assigned": LATER_FIX_RULE}
+                continue
         if cut is None:
             conflicts.append({"kind": "owner text not placed: the line has no cut", "line": line["label"],
                               "ledger": save["n"]})
@@ -99,7 +106,7 @@ def text_entries(line, fix_cuts=None):
     fix_cuts = fix_cuts if fix_cuts is not None else apply_cut_fixes(dict(line, cuts=list(line.get("cuts", []))))
     fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
     entries = []
-    for save in (s for s in line["saves"] if s["kind"] == "answer"):
+    for save in (s for s in line["saves"] if s["kind"] == "answer" and "cut" in s["fields"]):   # unplaced: a conflict
         typed = {"cut": save["fields"]["cut"], "text": save["fields"]["text"], "ledger": save["n"],
                  "utc": save["utc"], "checked_by": "typed"}
         entries.append(typed)
@@ -276,6 +283,13 @@ def settle_texts(line, conflicts, page_size=None):
     resolve_texts(line, conflicts, fix_cuts)
     for value in sorted(flags(line) - set(FLAGS)):
         conflicts.append({"kind": f"unknown flag value {value!r}", "line": line["label"], "ledger": None})
+
+
+def texts_on_a_later_fix(lines):
+    """The lines with an owner text placed on a cut fix saved after it (decision 5): count and labels."""
+    labels = sorted(x["label"] for x in lines.values() if any(
+        s["kind"] == "answer" and s["fields"].get("cut_assigned") == LATER_FIX_RULE for s in x["saves"]))
+    return {"count": len(labels), "lines": labels}
 
 
 def test_states(lines):

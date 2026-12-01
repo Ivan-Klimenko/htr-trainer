@@ -20,7 +20,7 @@ from .stops import BuildStopped, CatalogueError
 from .script import SHARE, script_of
 from .split import TEST_ROLES
 from .texts import (NOT_CHECKABLE, attach, count_applied, owner_text_counts, load_flags, settle_texts, start_accounting, test_state, test_states,
-                    utc_moment)
+                    texts_on_a_later_fix, utc_moment)
 
 # The catalogue's public names; register_lines and load_flags live in their own modules and are reached from here.
 __all__ = ["BuildStopped", "Catalogue", "CatalogueError", "build", "keep_unmatched", "load_flags", "read_build",
@@ -277,6 +277,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
               "owner_texts": owner_text_counts(lines, conflicts, sum(
                   1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
     record["accounting"] = accounting           # also kept on the catalogue; build.json holds it once
+    record["texts_on_a_later_fix"] = texts_on_a_later_fix(lines)
     if old_test is not None:
         record["old_test"] = old_test
     return Catalogue(pages, lines, conflicts, accounting, record)

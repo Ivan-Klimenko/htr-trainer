@@ -9,6 +9,7 @@ written once, and is listed in <records root>/tests/registry.json.
 """
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
@@ -105,13 +106,49 @@ def write_registry(home, registry):
     write_record(Path(home) / "registry.json", (json.dumps(registry, indent=1) + "\n").encode("utf-8"))
 
 
-def add_to_registry(home, name, number, registered_at):
+def add_to_registry(home, name, number, registered_at, acceptance=None):
     registry = load_registry(home)
     for entry in registry["versions"]:
         entry["status"] = "previous"
-    registry["versions"].append({"name": name, "number": number, "status": "current", "registered_at": registered_at,
-                                 "files": file_hashes(Path(home) / name)})
+    entry = {"name": name, "number": number, "status": "current", "registered_at": registered_at,
+             "files": file_hashes(Path(home) / name)}
+    if acceptance is not None:                    # a version built, read, then registered: the verdict it rests on
+        entry["acceptance"] = acceptance
+    registry["versions"].append(entry)
     write_registry(home, registry)
+
+
+BUILT = "built"           # <tests home>/built/<name>/: a version written, read by its acceptance, not yet registered
+
+
+def registered_names(home):
+    return {e["name"] for e in load_registry(home)["versions"]}
+
+
+def is_built(home, name):
+    """Whether a version is built and not registered (read or scored by nothing until it is)."""
+    return name not in registered_names(home) and (Path(home) / BUILT / str(name)).is_dir()
+
+
+def version_files(version):
+    """The files of a version folder: lines.jsonl, version.json (with the lines' sha256) and the pictures."""
+    rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines).encode("utf-8")
+    record = {**version.record, "lines_sha256": hashlib.sha256(rows).hexdigest()}
+    return record, {"lines.jsonl": rows,
+                    "version.json": (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode(),
+                    **version.pictures}
+
+
+def write_version(folder, files):
+    write_record(folder, files)
+    for path in Path(folder).rglob("*"):
+        if path.is_file():
+            path.chmod(0o444)
+
+
+def check_new_name(home, name):
+    if (Path(home) / name).exists() or (Path(home) / BUILT / name).exists() or name in registered_names(home):
+        raise TestSetError(f"{name} is already built or registered")
 
 
 def register(home, version):
@@ -119,19 +156,74 @@ def register(home, version):
     home = Path(home)
     release.require("registering a test version", where=home)
     home.mkdir(parents=True, exist_ok=True)
-    registry = load_registry(home)
-    if (home / version.name).exists() or any(e["name"] == version.name for e in registry["versions"]):
+    if (home / version.name).exists() or version.name in registered_names(home):
         raise TestSetError(f"{version.name} is already registered")
-    rows = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in version.lines).encode("utf-8")
-    record = {**version.record, "lines_sha256": hashlib.sha256(rows).hexdigest()}
-    files = {"lines.jsonl": rows, "version.json": (json.dumps(record, ensure_ascii=False, indent=1) + "\n").encode(),
-             **version.pictures}
-    write_record(home / version.name, files)
-    for path in (home / version.name).rglob("*"):
-        if path.is_file():
-            path.chmod(0o444)
+    record, files = version_files(version)
+    write_version(home / version.name, files)
     add_to_registry(home, version.name, record["number"], record["built_at"])
     return version.name
+
+
+def write_built(home, version):
+    """Write a version once into <home>/built/<name>/, not registered and not current: it is read (its acceptance
+    report) before `register_built` moves it into place, files unchanged."""
+    home = Path(home)
+    release.require("writing a built test version", where=home)
+    check_new_name(home, version.name)
+    write_version(home / BUILT / version.name, version_files(version)[1])
+    return home / BUILT / version.name
+
+
+def acceptance_of(cfg, home, name, despite):
+    """What registering a built version rests on: its old-test acceptance report (which must exist, and pass unless
+    the owner's words say why it is registered anyway), or without an old-test input the plain build check."""
+    from .roots import report_folder
+
+    if oldtest.INPUT not in cfg.inputs:
+        check_built(cfg, home, name)
+        return {"kind": "build check", "passed": True, "report_sha256": None, "despite": despite}
+    path = report_folder(cfg, "test-accept") / f"{name}.json"
+    if not path.is_file():
+        raise TestSetError(f"{name}: no acceptance report; run ghtr test accept --version {name} first")
+    data = path.read_bytes()
+    report = json.loads(data.decode("utf-8"))
+    if report.get("test_version") != name:
+        raise TestSetError(f"{name}: the acceptance report is for {report.get('test_version')}")
+    if not report.get("passed") and not despite:
+        raise TestSetError(f"{name}: its acceptance report did not pass; register it only with --despite and the "
+                           "reason")
+    return {"kind": "old test", "passed": bool(report.get("passed")), "report_sha256": hashlib.sha256(data).hexdigest(),
+            "despite": despite}
+
+
+def check_built(cfg, home, name):
+    """The plain build check of a built version: its lines as its record says, every picture as its row says and as
+    its cut makes it."""
+    folder = Path(home) / BUILT / name
+    record = json.loads((folder / "version.json").read_text(encoding="utf-8"))
+    if hashlib.sha256((folder / "lines.jsonl").read_bytes()).hexdigest() != record.get("lines_sha256"):
+        raise TestSetError(f"{name}: lines.jsonl does not match its version record")
+    rows, _ = read_version(Path(home) / BUILT, name)
+    for row in rows:
+        if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
+            raise TestSetError(f"{name}: {row['picture']} does not match its row")
+    check_pictures(cfg, Path(home) / BUILT, name)
+
+
+def register_built(cfg, home, name, despite=None):
+    """Register a built version (moved into place, files unchanged) and make it current, recording the acceptance it
+    rests on."""
+    home = Path(home)
+    if not is_built(home, name):
+        raise TestSetError(f"{name} is not a built version waiting to be registered")
+    acceptance = acceptance_of(cfg, home, name, despite)
+    release.require("registering a test version", where=home)
+    if (home / name).exists():
+        raise TestSetError(f"{name} is already registered")
+    record = json.loads((home / BUILT / name / "version.json").read_text(encoding="utf-8"))
+    os.rename(home / BUILT / name, home / name)
+    add_to_registry(home, name, record["number"], record["built_at"], acceptance)
+    return name
 
 
 def complete(home, name):
@@ -398,16 +490,20 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
 
 # --- The old test's acceptance ---------------------------------------------------------------------------------------
 
-def accept_old_test(cfg):
-    """Every old-test line against the current test version (`oldtest.acceptance`), with the version's comparisons,
-    the owner's exclusions by their flag and its lines without an owner text; registers nothing. -> the report, with
-    the test version's name and its whole headline count."""
+def accept_old_test(cfg, name=None):
+    """Every old-test line against a test version (`oldtest.acceptance`): the one named, built or registered, else the
+    current one; with the version's comparisons, the owner's exclusions by their flag and its lines without an owner
+    text; registers nothing. -> the report, with the test version's name and its whole headline count."""
     from .roots import InputRefused
 
-    home = records_home(cfg, "tests")
-    name = current(home)
+    tests_home = records_home(cfg, "tests")
     if name is None:
-        raise TestSetError("no test version is registered")
+        name = current(tests_home)
+        if name is None:
+            raise TestSetError("no test version is registered")
+    home = Path(tests_home) / BUILT if is_built(tests_home, name) else tests_home
+    if not (Path(home) / name / "version.json").is_file():
+        raise TestSetError(f"{name}: no such test version, built or registered")
     if oldtest.INPUT not in cfg.inputs:
         raise InputRefused(f"{oldtest.INPUT}: not registered in {cfg.path}")
     entries, _ = oldtest.read_input(cfg)

@@ -5,14 +5,9 @@ An answer that names no cut, on a line with no layout cut and no owner fix saved
 first cut fix saved after it (at any distance in time). The build never crashes on a text it could not place: such a
 text is a named conflict, and the line's own rule (an old-test owner fix needs its cut fix) stops the build by name.
 """
-import pytest
-
 from test_old_test_build import _catalogue, _setup
 
-tb = pytest.mark.xfail(strict=True, reason="tests-first: a text saved before the owner's fix (0.2.24)")
 
-
-@tb
 def test_a_text_saved_before_the_owners_fix_belongs_to_that_fix(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
     from conftest import add_saves
@@ -28,7 +23,6 @@ def test_a_text_saved_before_the_owners_fix_belongs_to_that_fix(sample_setup, tm
     assert not [c for c in cat.conflicts if c.get("line") == "docU/p1/o1"]
 
 
-@tb
 def test_a_text_that_cannot_be_placed_never_crashes_the_build():
     """catalogue: Every piece of owner work is accounted for"""
     from ghtr import texts
@@ -39,7 +33,6 @@ def test_a_text_that_cannot_be_placed_never_crashes_the_build():
 
 
 
-@tb
 def test_a_single_text_saved_before_the_lines_only_fix_is_its_current_text(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for
 

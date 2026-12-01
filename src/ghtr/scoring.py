@@ -324,6 +324,8 @@ def readout(cfg, reads, name, test_version=None):
         if any(record.get("official", True) is False for record in recs):     # older reads have no field: official
             raise ScoreError("not official: the official score reads the test as labelled")
     version = test_version or next(iter(records.values()))[0]["test_version"]
+    if testset.is_built(records_home(cfg, "tests"), version):
+        raise ScoreError(f"{version} is built, not registered")
     lines = [f"read-out {name} on {version} package {release.stamp()}",
              f"check: {check_known()} known numbers reproduced"]
     for m, folders in reads.items():
