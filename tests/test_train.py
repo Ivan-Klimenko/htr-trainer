@@ -840,3 +840,58 @@ def test_a_resume_needs_a_resume_point(ready):
     (ready["tmp"] / "empty").mkdir()
     with pytest.raises(train.TrainingStopped, match="resume: no resume point"):
         train.run(ready["cfg"], "C0001", ready["tmp"] / "empty", resume=True)
+
+
+keep = pytest.mark.xfail(strict=True, reason="tests-first: a run removes only its own older resume points (0.2.20)")
+
+
+@keep
+def test_the_trainer_deletes_only_its_own_older_resume_points(ready, monkeypatch):
+    """training: Saved model and evaluation
+
+    Resume points are working files of the run, not records: the trainer removes only its own older ones, under the
+    run's resume/ folder. A file planted anywhere else in the run folder survives a full run, a kill and a resume;
+    every delete the trainer makes is of a resume point."""
+    import os
+    from pathlib import Path
+
+    from ghtr import train
+
+    monkeypatch.setattr(train, "RESUME_EVERY", 4)
+    deleted = []
+    real_unlink, real_remove = Path.unlink, os.remove
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (deleted.append(self), real_unlink(self, *a, **k))[1])
+    monkeypatch.setattr(os, "remove", lambda p, *a, **k: (deleted.append(Path(p)), real_remove(p, *a, **k))[1])
+    folder = ready["tmp"] / "cut"
+    with monkeypatch.context() as m:
+        _killed_after(m, 6)          # resumes from 4: before the first validation (5)
+        with pytest.raises(_Killed):
+            _run(ready, "cut")
+    planted = [folder / "planted.txt", folder / "resume" / "planted.txt"]
+    for p in planted:
+        p.write_text("made-up: must survive", encoding="utf-8")
+    train.run(ready["cfg"], "C0001", folder, resume=True)
+    assert all(p.read_text(encoding="utf-8") == "made-up: must survive" for p in planted)
+    assert deleted and all(p.parent == folder / "resume" and p.name.startswith("resume_") and p.suffix == ".pt"
+                           for p in deleted)
+
+
+@keep
+def test_a_resume_keeps_the_interrupted_runs_curve_and_first_evaluation(ready, monkeypatch):
+    """training: Saved model and evaluation
+
+    The interrupted run's curve is kept as it was (curve_interrupted_<resume step>.jsonl, byte-identical) before
+    curve.jsonl continues from the resume point; first_evaluation.json is never removed."""
+    from ghtr import train
+
+    monkeypatch.setattr(train, "RESUME_EVERY", 4)
+    folder = ready["tmp"] / "cut"
+    with monkeypatch.context() as m:
+        _killed_after(m, 6)          # resumes from 4: before the first validation (5)
+        with pytest.raises(_Killed):
+            _run(ready, "cut")
+    before = (folder / "curve.jsonl").read_bytes()
+    first = (folder / "first_evaluation.json").read_bytes()
+    train.run(ready["cfg"], "C0001", folder, resume=True)
+    assert (folder / "curve_interrupted_4.jsonl").read_bytes() == before
+    assert (folder / "first_evaluation.json").read_bytes() == first
