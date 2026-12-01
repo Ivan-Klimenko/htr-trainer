@@ -16,11 +16,11 @@ import pytest
 imp = pytest.mark.xfail(strict=True, reason="tests-first: the old-test import (2026-12-01)")
 
 
-def _png(w, h, value=255):
+def _png(w, h, value=255, fmt="PNG"):
     from PIL import Image
 
     out = io.BytesIO()
-    Image.new("L", (w, h), value).save(out, format="PNG")
+    Image.new("L", (w, h), value).save(out, format=fmt)
     return out.getvalue()
 
 
@@ -28,11 +28,11 @@ def _files(sample_setup, tmp_path):
     old = tmp_path / "old_root"
     (old / "crops").mkdir(parents=True)
     (old / "crops" / "a.png").write_bytes(_png(300, 40))
-    (old / "crops" / "b.png").write_bytes(_png(280, 44))
+    (old / "crops" / "b.jpg").write_bytes(_png(280, 44, 200, fmt="JPEG"))       # the real crops are JPEG
     rows = [{"stem": "nplg__docOA__docOA__p01__l01", "doc": "docOA", "set": "main", "text": "a b c",
              "image": "crops/a.png", "cut": "owner fix 2026-01-02"},
             {"stem": "nplg__docOB__docOB__p01__l01", "doc": "docOB", "set": "oldstyle", "text": "d e",
-             "image": "crops/b.png", "cut": "as in test_v1"}]
+             "image": "crops/b.jpg", "cut": "as in test_v1"}]
     left = [{"stem": "nplg__docOC__docOC__p01__l01", "doc": "docOC", "state": "excluded", "reason": "made-up"}]
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     (tmp_path / "left.jsonl").write_text("".join(json.dumps(r) + "\n" for r in left), encoding="utf-8")
@@ -75,6 +75,10 @@ def test_the_import_writes_every_line_with_its_crop_by_hash_once(sample_setup, t
     assert a["crop"]["sha256"] == sha and a["crop"]["from"] == "crops/a.png"          # provenance: the old path
     stored = sample_setup["data_root"] / "old_test" / a["crop"]["path"]
     assert a["crop"]["path"] == f"crops/{sha}.png" and hashlib.sha256(stored.read_bytes()).hexdigest() == sha
+    b = entries["nplg__docOB__docOB__p01__l01"]                                 # bytes copied unchanged, own extension
+    assert b["crop"]["path"].endswith(".jpg")
+    assert (sample_setup["data_root"] / "old_test" / b["crop"]["path"]).read_bytes() == (old / "crops" / "b.jpg").read_bytes()
+    assert stored.read_bytes() == (old / "crops" / "a.png").read_bytes()
     assert entries["nplg__docOB__docOB__p01__l01"]["cut_source"] == "frozen"
     c = entries["nplg__docOC__docOC__p01__l01"]
     assert (c["set"], c["state"], c["reason"]) == (None, "excluded", "made-up")
