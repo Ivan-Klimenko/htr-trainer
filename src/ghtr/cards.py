@@ -194,6 +194,48 @@ def legacy_cards(cfg):
             for card_id, entry in listed.items()}
 
 
+LEGACY_DOOR = "a legacy card record"
+
+
+def add_legacy(cfg, card_id, approved, owner_words, now=None):
+    """Append a card naming no end rule to the legacy records file: its id and the sha256 of its file as it is now (a
+    plain entry, or { sha256, approved = true }), with a comment naming the owner's words it rests on. The file is
+    append-only: a listed id is refused, even when its card changed since. -> the entry."""
+    from datetime import datetime, timezone
+
+    from . import release
+    from .owner_sources import owner_words_file
+    from .roots import write_record
+
+    release.require(LEGACY_DOOR, cfg=cfg)
+    path = records_home(cfg, "cards") / f"{card_id}.toml"
+    if not path.is_file():
+        raise CardError(f"{card_id}: no such card")
+    data = path.read_bytes()
+    fields = tomllib.loads(data.decode("utf-8"))
+    if not names_no_end_rule({"recipe": fields.get("recipe", {}), "data": fields.get("data", {})}):
+        raise CardError(f"{card_id}: names picture_ends, so it is not a legacy card")
+    listed = legacy_cards(cfg)
+    if card_id in listed:
+        raise CardError(f"{card_id}: already listed (sha256 {listed[card_id]['sha256'][:12]}...); the legacy list is "
+                        "append-only")
+    if not owner_words or not owner_words_file(cfg, owner_words).is_file():
+        raise CardError(f"{card_id}: rests on no owner's words ({owner_words}: no such file in records/owner_words)")
+    sha = hashlib.sha256(data).hexdigest()
+    entry = {"sha256": sha, "approved": True} if approved else sha
+    value = f'{{ sha256 = "{sha}", approved = true }}' if approved else f'"{sha}"'
+    target = records_home(cfg, LEGACY_FILE)
+    before = target.read_text(encoding="utf-8") if target.is_file() else "[cards]\n"
+    if not before.endswith("\n"):
+        before += "\n"
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%d")
+    after = before + f"# {card_id}: owner_words:{owner_words}, added {moment}\n{json.dumps(card_id)} = {value}\n"
+    if tomllib.loads(after).get("cards", {}).get(card_id) != entry:
+        raise CardError(f"{card_id}: the entry does not read back under [cards]; nothing written")
+    write_record(target, after.encode("utf-8"))
+    return {"sha256": sha, "approved": bool(approved)}
+
+
 def check_legacy_approval(cfg, card):
     """Approving a listed legacy card whose sha256 is not the listed one is refused when its entry is marked approved:
     a legacy card approved before the rule, then changed, must name its end rule."""
