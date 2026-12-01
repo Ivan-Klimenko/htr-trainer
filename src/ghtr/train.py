@@ -183,6 +183,13 @@ def receipt(cfg, card):
             "model_loaded": False}
 
 
+def validates(card, step):
+    """The steps the trainer validates at: the cadence, every checkpoint (the old run saved off its cadence) and the
+    last step."""
+    return (step % card.value("val_every") == 0 or step in card.value("checkpoints")
+            or step == card.value("steps"))
+
+
 def check_one_pass(got):
     """A card whose steps are one pass of the pool: the steps are round(samples per pass / batch)."""
     recipe = got["recipe"]
@@ -230,7 +237,7 @@ def check_receipt(cfg, card, got):
         raise TrainingStopped(f"card: choose {card.value('choose')!r} is not a known rule (known: "
                               f"{', '.join(sorted(CHOICES))})")
     for step in card.value("checkpoints"):
-        if step % card.value("val_every") or step > card.value("steps"):
+        if step > card.value("steps") or not validates(card, step):  # a checkpoint the rule may pick has its value
             raise TrainingStopped(f"card: checkpoint {step} has no validation at that step")
     split = from_record(got["split"])
     for row in validation_rows(cfg, card):
@@ -317,7 +324,7 @@ def loop(cfg, card, model, folder):
             if schedule is not None:
                 schedule.step()
             points = [{"step": step, "loss": round(loss.item(), 6), "lr": rate}]
-            if step % card.value("val_every") == 0:
+            if validates(card, step):                       # the cadence, every checkpoint and the last step
                 points.append({"step": step, "validation_loss": evaluate(model, validation)["validation_loss"]})
                 if synthetic:                                    # logged only; save() chooses on validation_loss
                     points.append({"step": step,

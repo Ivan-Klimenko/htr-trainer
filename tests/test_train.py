@@ -345,8 +345,10 @@ def test_known_bad_checkpoint_without_validation(ready):
     """training: Saved model and evaluation"""
     from ghtr import train
 
-    _variant(ready, ("checkpoints = [10, 20]", "checkpoints = [12, 20]"))
-    with pytest.raises(train.TrainingStopped, match=r"^card: checkpoint 12 has no validation at that step"):
+    # since 2026-12-01 a checkpoint off the cadence is validated by construction; a checkpoint past the last step
+    # still has no validation
+    _variant(ready, ("checkpoints = [10, 20]", "checkpoints = [10, 25]"))
+    with pytest.raises(train.TrainingStopped, match=r"^card: checkpoint 25 has no validation at that step"):
         _run(ready)
     assert not (ready["tmp"] / "run" / "curve.jsonl").exists()
 
@@ -557,7 +559,6 @@ def test_the_receipt_carries_the_configurations_hash(ready):
         train.check_receipt(cfg, card, train.receipt(cfg, card))
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: validation at every checkpoint (0.2.16)")
 def test_every_checkpoint_has_its_validation_off_the_cadence(sample_setup, tmp_path):
     """training: Saved model and evaluation
 
