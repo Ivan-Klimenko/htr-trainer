@@ -82,6 +82,8 @@ def test_an_owner_fixed_line_in_the_training_set_uses_the_owner_fix_rule(sample_
     assert cutter and all(r["picture_ends"] == "1 body" for r in cutter)
     assert ts.plan["picture_rule"] == {"ends": "1 body", "ends_value": "the frame height / 2.3 at each end",
                                        "owner_fix_ends": "none", "kind": "V2/2"}
+    assert ts.validation and all(r["picture_ends"] in ("1 body", "owner fix: none") for r in ts.validation)
+    assert ts.plan["validation_picture_rule"] == ts.plan["picture_rule"]       # the curve on pictures like the training's
 
 
 @t1
