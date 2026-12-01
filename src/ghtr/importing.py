@@ -416,6 +416,33 @@ def apply(cfg, name):
     return ledger.sync(records_home(cfg, "ledger"), folder / "export.json")
 
 
+# --- Lines whose person-typed text awaits the owner's confirmation ---------------------------------------------------
+
+def write_awaiting_lines(cfg, run):
+    """The ledger import run's confirm list -> awaiting_owner/lines.json {line: rows} (line ids as the page's layout
+    names them: l03 is l3 on a page whose layout says l3); written once. -> (lines, rows)."""
+    path = existing_run(cfg, "import", run) / "confirm.jsonl"
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    lines, layouts = {}, check_input(cfg, "layout", "read")
+    for r in rows:
+        doc, page = page_of_stem(r["key"])
+        line = r["key"].split("__")[-1]
+        path = layouts / doc / f"{page}.json"
+        if path.is_file() and re.fullmatch(r"l\d+", line):         # the line id as the page's own layout names it
+            same = [n for n in json.loads(path.read_text(encoding="utf-8"))["lines"]
+                    if re.fullmatch(r"l\d+", n) and int(n[1:]) == int(line[1:])]
+            line = same[0] if len(same) == 1 else line
+        key = f"{doc}/{page}/{line}"
+        lines[key] = lines.get(key, 0) + 1
+    folder = check_input(cfg, "awaiting_owner", "read")
+    target = folder / "lines.json"
+    if target.exists():
+        raise ImportStopped(f"{target.name} exists; the awaiting lines are written once")
+    folder.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(lines, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return len(lines), len(rows)
+
+
 # --- Pages holding owner text still waiting (c2) ----------------------------------------------------------------------
 
 WAITING_PAGES = "pages.json"

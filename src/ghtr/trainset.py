@@ -18,7 +18,7 @@ from .machine_rows import (without_writer, cap_writers, check_accounting, doubt_
 from .cuts import PICTURE_KIND
 from .texts import FLAGS
 from .texts import flags as flags_of
-from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
+from .real_rows import (NEAR_COPY_HELD, KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .pages_layout import page_store
 from .roots import existing_run, records_home
@@ -46,7 +46,63 @@ def waiting_owner_pages(cfg):
     return set(json.loads(path.read_text(encoding="utf-8")))
 
 
-def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozenset()):
+AWAITING = "a person's text for this line awaits the owner's confirmation"
+
+
+def optional_input(cfg, name, file, default):
+    """A registered input's JSON file, or `default` where the input is not registered."""
+    if name not in cfg.inputs:
+        return default
+    from .roots import check_input
+
+    path = check_input(cfg, name, "read") / file
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+
+
+def set_pictures_of_page(page_bytes, items):
+    """A worker's part of the set: each (key, outline, kind, baseline) of one page, the page decoded once."""
+    import io
+
+    from PIL import Image
+
+    from .pictures import line_picture
+
+    image = None
+    if any(kind != "T/1" for _, _, kind, _ in items):
+        with Image.open(io.BytesIO(page_bytes)) as opened:
+            image = opened.convert("RGB")
+    return [(key, line_picture(page_bytes, outline, kind, baseline, image)) for key, outline, kind, baseline in items]
+
+
+def pictures_in_workers(catalogue, params, pages_dir, workers):
+    """Every picture a training or validation line may need (its current cut, and its starting text's cut), made page
+    by page in worker processes; -> picture_of(line, cut, outline, kind, baseline)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    from .pictures import baseline_of
+
+    kind = params.get("picture_kind", PICTURE_KIND)
+    by_page = {}
+    for line in catalogue.lines.values():
+        if line["role"] not in ("training", "validation"):
+            continue
+        cuts = {line["current_cut"]} | ({line["starting_text"]["cut"]} if line.get("starting_text") else set())
+        for cut in sorted(cuts):
+            outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
+            by_page.setdefault(line["page_names"][0], []).append(((line["id"], cut), outline, kind,
+                                                                   baseline_of(line, cut)))
+    made = {}
+    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+        futures = [pool.submit(set_pictures_of_page, (pages_dir / name).read_bytes(), items)
+                   for name, items in by_page.items()]
+        for future in futures:
+            made.update(dict(future.result()))
+    return lambda line, cut, outline, kind_, baseline: made[(line["id"], cut)]
+
+
+def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozenset(), awaiting=frozenset(),
+            near_held=frozenset(), picture_of=None):
     """Each training or validation line to a real row, a machine row (by the order of truth) or a counted reason;
     machine_outcome and machine_mask are read from this module, where a test may plant a fault.
     -> (rows, validation, pictures, reasons, machine_out, lines with readings, picture-check disagreements)."""
@@ -57,6 +113,12 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             reasons[line["id"]] = HELD_REASON
             continue
         if line["role"] not in ("training", "validation"):
+            continue
+        if line["label"] in awaiting and line["text"] is None and line["starting_text"] is None:
+            reasons[line["id"]] = AWAITING                  # a person's text exists, not confirmed: never a machine label
+            continue
+        if set(line["page_names"]) & near_held:
+            reasons[line["id"]] = NEAR_COPY_HELD
             continue
         if (line["text"] is None and line["starting_text"] is None
                 and any(m.get("owner_row") for m in line.get("machine", []))):
@@ -89,9 +151,10 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             reasons[line["id"]] = why
             continue
         if reading is not None:
-            row, picture = make_machine_row(line, reading, params, pages_dir, machine_mask)
+            row, picture = make_machine_row(line, reading, params, pages_dir, machine_mask, picture_of=picture_of)
         else:
-            row, picture = make_row(line, params["weights"], pages_dir, params.get("picture_kind", PICTURE_KIND))
+            row, picture = make_row(line, params["weights"], pages_dir, params.get("picture_kind", PICTURE_KIND),
+                                    picture_of=picture_of)
         (rows if line["role"] == "training" else validation).append(row)
         pictures[row["picture"]] = picture
         if empty_on and line.get("empty_candidate") and owner_typed(line):    # the owner's text beats the check
@@ -157,11 +220,15 @@ def synthetic_part(cfg, params, count):
         raise TrainSetError(str(e)) from None
 
 
-def build(cfg, catalogue, name, params, now, reference=None):
+def trainset_folder_of(cfg, name):
+    return existing_run(cfg, "trainsets", name)
+
+
+def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     """The build, as a sequence: values, inputs, rows, machine filters and accounting, synthetic rows, checks, plan."""
     check_params(params)
     pages_dir = page_store(cfg)
-    check_near_copies(catalogue, pages_dir)
+    near_held = check_near_copies(catalogue, pages_dir, optional_input(cfg, "near_copy_holdout", "pairs.json", []))
     count, decisions = catalogue.record["ledger_count"], records_home(cfg, "decisions")
     tags = load_tags(records_home(cfg, "document_tags.toml"), decisions, count)
     never = load_never_train(records_home(cfg, "never_train.toml"), decisions, count)
@@ -170,8 +237,10 @@ def build(cfg, catalogue, name, params, now, reference=None):
     except empty.EmptyError as e:
         raise TrainSetError(str(e)) from None
     returned = load_returned(cfg, count)
+    awaiting = set(optional_input(cfg, "awaiting_owner", "lines.json", {}))
+    picture_of = pictures_in_workers(catalogue, params, pages_dir, workers) if workers > 1 else None
     rows, validation, pictures, reasons, machine_out, with_readings, disagree = rows_of(
-        catalogue, params, tags, pages_dir, empty_on, waiting_owner_pages(cfg))
+        catalogue, params, tags, pages_dir, empty_on, waiting_owner_pages(cfg), awaiting, near_held, picture_of)
     rows, never_out, capped, listed = filter_machine(rows, never, params["writer_cap"])
     machine_out += listed
     machine_in = [r for r in rows + validation if r["label_source"] != "owner"]

@@ -183,8 +183,20 @@ def receipt(cfg, card):
             "model_loaded": False}
 
 
+def check_one_pass(got):
+    """A card whose steps are one pass of the pool: the steps are round(samples per pass / batch)."""
+    recipe = got["recipe"]
+    if recipe.get("steps_rule") != "one pass":
+        return
+    want = round(got["rows"]["samples"] / recipe["batch"])
+    if recipe["steps"] != want:
+        raise TrainingStopped(f"steps {recipe['steps']} is not one pass of the pool: "
+                              f"round({got['rows']['samples']} / {recipe['batch']}) = {want}")
+
+
 def check_receipt(cfg, card, got):
     """Stop on any difference from the card and its plan, before any model exists, naming the stage."""
+    check_one_pass(got)
     if got.get("plan_config_sha256") and got["config_sha256"] != got["plan_config_sha256"]:
         raise TrainingStopped(f"configuration: {cfg.path} changed since the training set was built")
     pinned = card.value("torch")

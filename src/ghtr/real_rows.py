@@ -31,17 +31,31 @@ def load_never_train(path, decisions_dir, ledger_count):
     return {doc: row["reason"] for doc, row in documents.items()}
 
 
-def check_near_copies(catalogue, pages_dir):
-    """No page of a training document looks like a page of a document kept out of training."""
+NEAR_COPY_HELD = "looks like a kept-out page: for the owner's look"
+
+
+def near_copy_pairs(pages, role_of, pages_dir):
+    """Every (training page, kept-out page, its role, distance) the screen flags."""
     kept, training = [], []
-    for page in catalogue.pages.values():
-        role = catalogue.record["split"].get(page["doc"], {}).get("role", "training")
+    for page in pages:
+        role = role_of(page["doc"])
         name = page["names"][0]
         (training if role == "training" else kept).append((name, role, dhash((pages_dir / name).read_bytes())))
-    for name, _, bits in training:
-        for other, role, other_bits in kept:
-            if role in KEPT_OUT and distance(bits, other_bits) <= NEAR_COPY_BITS:
-                raise TrainSetError(f"{name} looks like {other} (a {role} page)")
+    return [{"training": name, "kept": other, "role": role, "distance": distance(bits, other_bits)}
+            for name, _, bits in training for other, role, other_bits in kept
+            if role in KEPT_OUT and distance(bits, other_bits) <= NEAR_COPY_BITS]
+
+
+def check_near_copies(catalogue, pages_dir, listed=None):
+    """No page of a training document looks like a page of a document kept out of training, unless the pair is on
+    the registered hold-out list; -> the training pages held out by the list."""
+    pairs = near_copy_pairs(catalogue.pages.values(),
+                            lambda doc: catalogue.record["split"].get(doc, {}).get("role", "training"), pages_dir)
+    allowed = {(p["training"], p["kept"]) for p in (listed or [])}
+    for p in pairs:
+        if (p["training"], p["kept"]) not in allowed:
+            raise TrainSetError(f"{p['training']} looks like {p['kept']} (a {p['role']} page)")
+    return {p["training"] for p in pairs}
 
 
 def check_language(rows):
@@ -121,14 +135,20 @@ def exclusion(line, tags):
     return None
 
 
-def make_row(line, weights, pages_dir, kind=PICTURE_KIND):
+def default_picture(pages_dir):
+    """line, cut, outline, kind, baseline -> the picture bytes, made here (the serial path)."""
+    return lambda line, cut, outline, kind, baseline: line_picture(
+        (pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+
+
+def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None):
     if line["text"] is not None:
         text, cut, weight_name = line["text"], line["current_cut"], "confirmed"
     else:
         text, cut, weight_name = line["starting_text"]["text"], line["starting_text"]["cut"], "unconfirmed"
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
     baseline = baseline_of(line, cut)
-    picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+    picture = (picture_of or default_picture(pages_dir))(line, cut, outline, kind, baseline)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut, "baseline": baseline,
            "page": line["page_names"][0], "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",

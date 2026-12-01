@@ -40,11 +40,14 @@ def machine_mask(doubt, text, masks_on):
     return [list(span) for span in doubt] if masks_on else []
 
 
-def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask):
+def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, picture_of=None):
     outline = next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"])
     baseline = baseline_of(line, line["current_cut"])
-    picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline,
-                           params.get("picture_kind", PICTURE_KIND), baseline)
+    kind = params.get("picture_kind", PICTURE_KIND)
+    if picture_of is None:
+        picture = line_picture((pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline)
+    else:
+        picture = picture_of(line, line["current_cut"], outline, kind, baseline)
     doubt = reading["doubt"] if reading["kind"] == "arbiter" else []
     mask = sorted(mask_of(reading["text"]) + mask_rule(doubt, reading["text"], params["arbiter_masks"]))
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": reading["text"],

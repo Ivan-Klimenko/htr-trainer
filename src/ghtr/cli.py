@@ -115,6 +115,14 @@ def cmd_import(args):
             importing_split.dry_run(cfg, args.name, datetime.now(timezone.utc))
             print((existing_run(cfg, "import-split", args.name) / "owner.txt").read_text(encoding="utf-8"), end="")
         return 0
+    if args.step == "awaiting-lines":
+        try:
+            n, rows = importing.write_awaiting_lines(cfg, args.name)
+        except importing.ImportStopped as e:
+            print(f"awaiting lines: {e}")
+            return 1
+        print(f"awaiting lines: {n} lines from {rows} confirm rows")
+        return 0
     if args.step == "machine-labels":
         from . import importing_labels
 
@@ -407,7 +415,8 @@ def build_catalogue(cfg, stamp_name, now, workers=1):
     print(f"catalogue build {run}: {r['pages']} pages, {r['lines']} lines, {r['conflicts']} conflicts, "
           f"{r['ledger_count']} saves ({r['added_since_previous']} new)")
     o = r["owner_texts"]
-    print(f"owner texts: current {o['current']}, on an owner fix {o['on an owner fix']}, needs a check "
+    print(f"owner texts: current {o['current']}, on an owner fix {o['on an owner fix']}, carried by the two-minute "
+          f"rule {o.get('carried by the two-minute rule', 0)}, needs a check "
           f"{o['needs a check']}, not placed {o['not placed']}, not checkable in this build {o['not checkable']}")
     not_applied = {}
     for kind, row in built.accounting.items():
@@ -456,19 +465,43 @@ def cmd_testset_check(args):
 
 
 def cmd_trainset_build(args):
+    """One catalogue build, then each named card's set from it (two seeds of a family rest on one catalogue)."""
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
-    card = cards.load(cfg, args.card)
-    reference = card.fields["reference"]
-    reference_set = cards.load(cfg, reference).trainset if (records_home(cfg, "cards") / f"{reference}.toml").is_file() \
-        else None
-    ts = trainset.build(cfg, build_catalogue(cfg, args.stamp, now), card.trainset, card.trainset_params(), now,
-                        reference_set)
-    trainset.write(cfg, ts)
-    r, s = ts.plan["rows"], ts.plan["rows"]["by_source"].get("owner", {"rows": 0, "samples": 0})
-    print(f"trainset {ts.name}: {r['real']} rows, {r['samples']} samples per pass (owner {s['rows']} rows / "
-          f"{s['samples']} samples), {sum(ts.plan['exclusions'].values())} left out, "
-          f"{ts.plan['synthetic']['rows']} synthetic, validation {ts.plan['validation']['rows']}")
+    built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
+    for card_id in args.card:
+        card = cards.load(cfg, card_id)
+        reference = card.fields["reference"]
+        reference_set = (cards.load(cfg, reference).trainset
+                         if (records_home(cfg, "cards") / f"{reference}.toml").is_file() else None)
+        ts = trainset.build(cfg, built, card.trainset, card.trainset_params(), now, reference_set, workers=args.workers)
+        trainset.write(cfg, ts)
+        r, s = ts.plan["rows"], ts.plan["rows"]["by_source"].get("owner", {"rows": 0, "samples": 0})
+        print(f"trainset {ts.name}: {r['real']} rows, {r['samples']} samples per pass (owner {s['rows']} rows / "
+              f"{s['samples']} samples), {sum(ts.plan['exclusions'].values())} left out, "
+              f"{ts.plan['synthetic']['rows']} synthetic, validation {ts.plan['validation']['rows']}")
+    return 0
+
+
+def cmd_trainset_near_copies(args):
+    """The near-copy screen's pairs written once as the hold-out list (near_copy_holdout/pairs.json)."""
+    from .pages_layout import page_store, read_pages
+    from .real_rows import near_copy_pairs
+    from .split import load as load_split
+
+    cfg = from_args(args.config)
+    home = records_home(cfg, "ledger")
+    count = len(ledger.read(home)) if home.is_dir() else 0
+    split = load_split(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), count)
+    pairs = near_copy_pairs(read_pages(cfg, split).values(), split.role, page_store(cfg))
+    folder = check_input(cfg, "near_copy_holdout", "read")
+    path = folder / "pairs.json"
+    if path.exists():
+        print(f"near copies: {path.name} exists; the hold-out list is written once")
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(pairs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"near copies: {len(pairs)} pairs written ({len({p['training'] for p in pairs})} training pages held out)")
     return 0
 
 
@@ -593,7 +626,7 @@ def parser():
     bk.set_defaults(run=cmd_backup)
     im = sub.add_parser("import", help="the one-time import of the old records: a dry run, then apply")
     im.add_argument("step", choices=["dry-run", "apply", "split-dry-run", "split-apply", "waiting-pages",
-                                         "machine-labels"])
+                                         "machine-labels", "awaiting-lines"])
     im.add_argument("name", help="the dry run's name under the output root's import folder")
     im.add_argument("--words", help="split-apply: the owner's words approving the imported lists")
     im.add_argument("--via", default="the owner, to this session", help="split-apply: who relayed the words")
@@ -697,10 +730,15 @@ def parser():
     tco.set_defaults(run=cmd_testset_complete)
     tr = sub.add_parser("trainset", help="training sets").add_subparsers(dest="trainset_command", required=True)
     trb = tr.add_parser("build", help="build the catalogue, then the training set a card names, with its values")
-    trb.add_argument("--card", required=True, help="the card whose [data] names the set and its values")
+    trb.add_argument("--card", required=True, action="append", help="a card whose [data] names the set and its values "
+                     "(repeat: every card's set from one catalogue build)")
+    trb.add_argument("--workers", type=int, default=1, help="processes for the catalogue's and the set's pictures")
     trb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
     trb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trb.set_defaults(run=cmd_trainset_build)
+    trn = tr.add_parser("near-copies", help="write the near-copy screen's pairs as the hold-out list (written once)")
+    trn.add_argument("--config")
+    trn.set_defaults(run=cmd_trainset_near_copies)
     trc = tr.add_parser("check", help="check a training set against its plan, its loader and the newest catalogue")
     trc.add_argument("name")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

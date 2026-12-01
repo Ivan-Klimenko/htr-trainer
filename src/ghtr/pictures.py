@@ -244,12 +244,13 @@ def make_straight(page_bytes, outline, baseline=None, image=None):
             "decoder": decoder_of(fmt)}
 
 
-def line_picture(page_bytes, outline, kind, baseline=None):
-    """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened)."""
+def line_picture(page_bytes, outline, kind, baseline=None, image=None):
+    """The picture bytes of one line in a named kind: T/1 (the bounding box), T/2 or V2/2 (straightened); `image` is
+    the page already decoded (a caller making many lines of one page)."""
     if kind == "T/1":
         return crop(page_bytes, outline)
     if kind in ("T/2", "V2/2"):
-        return make_straight(page_bytes, outline, baseline)["T" if kind == "T/2" else "V2"]["bytes"]
+        return make_straight(page_bytes, outline, baseline, image=image)["T" if kind == "T/2" else "V2"]["bytes"]
     raise PictureError(f"no picture kind {kind!r} (T/1, T/2, V2/2)")
 
 

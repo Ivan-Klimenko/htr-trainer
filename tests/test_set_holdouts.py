@@ -18,7 +18,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-holdouts = pytest.mark.xfail(strict=True, reason="tests-first: the set's hold-outs, workers, one pass (0.2.15)")
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -43,7 +42,6 @@ def _set(cfg, cat, **extra):
     return trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW, **extra)
 
 
-@holdouts
 def test_awaiting_lines_command_and_the_lines_leave_training(sample_setup, tmp_path, capsys):
     """training-set: The plan is what the trainer reads"""
     from ghtr.cli import main
@@ -64,7 +62,6 @@ def test_awaiting_lines_command_and_the_lines_leave_training(sample_setup, tmp_p
     assert ts.plan["exclusions"]["a person's text for this line awaits the owner's confirmation"] == 1
 
 
-@holdouts
 def test_near_copy_pairs_are_held_out_by_a_list_or_stop(sample_setup, tmp_path, monkeypatch, capsys):
     """training-set: Split by document; test lines never train"""
     from ghtr import real_rows, trainset
@@ -92,7 +89,6 @@ def _docT(sample_setup):
     return (sample_setup["data_root"] / "pages" / "docT" / "p1.png").read_bytes()
 
 
-@holdouts
 @pytest.mark.parametrize("straight", [False, True])
 def test_the_sets_pictures_in_workers_equal_the_serial_set(sample_setup, tmp_path, straight):
     """training-set: The plan is what the trainer reads"""
@@ -104,7 +100,6 @@ def test_the_sets_pictures_in_workers_equal_the_serial_set(sample_setup, tmp_pat
     assert parallel.pictures == serial.pictures
 
 
-@holdouts
 def test_trainset_build_takes_workers(sample_setup, tmp_path, capsys):
     """training-set: The plan is what the trainer reads"""
     from ghtr.cli import main
@@ -119,7 +114,6 @@ def test_trainset_build_takes_workers(sample_setup, tmp_path, capsys):
     assert "trainset C0001-train:" in capsys.readouterr().out
 
 
-@holdouts
 def test_one_pass_steps_are_checked_against_the_pool(tmp_path):
     """training: Start receipt"""
     from ghtr import train
@@ -132,7 +126,6 @@ def test_one_pass_steps_are_checked_against_the_pool(tmp_path):
     train.check_one_pass({"rows": {"samples": 10}, "recipe": {"steps": 3, "batch": 2}})   # no rule: not checked
 
 
-@holdouts
 def test_two_cards_sets_come_from_one_catalogue_build(sample_setup, tmp_path, capsys):
     """training-set: The plan is what the trainer reads
 
