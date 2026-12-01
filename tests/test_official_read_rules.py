@@ -35,16 +35,47 @@ def _ready(sample_setup, tmp_path, exports=ALL):
 
 @pf
 def test_approving_a_changed_legacy_card_is_refused(sample_setup, tmp_path):
-    """cards: A card before every run, approved by the owner"""
+    """cards: A card before every run, approved by the owner
+
+    Rule (agreed 2026-12-01): approving a listed legacy card whose sha256 is not the listed one is refused when an
+    approval under the listed hash is on record (the legacy cards are the ones approved before the rule)."""
     from ghtr import cards
 
     cfg, tests_home = _ready(sample_setup, tmp_path)
+    cards.approve(cfg, "C0001", words="made-up words", via="the test")     # approved under the listed hash
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
     path.write_text(path.read_text(encoding="utf-8") + "\n# made-up: an edit after the listing\n", encoding="utf-8")
     card = cards.load(cfg, "C0001")                                   # loads: listed by id
     cards.make_sheet(cfg, card, tests_home)
     with pytest.raises(cards.CardError, match=r"C0001: a changed legacy card: name picture_ends"):
         cards.approve(cfg, "C0001", words="made-up words", via="the test")
+
+
+@pf
+def test_a_listed_card_never_approved_may_be_edited_and_approved(sample_setup, tmp_path):
+    """cards: A card before every run, approved by the owner"""
+    from ghtr import cards
+
+    cfg, tests_home = _ready(sample_setup, tmp_path)
+    path = sample_setup["records_root"] / "cards" / "C0001.toml"
+    path.write_text(path.read_text(encoding="utf-8") + "\n# made-up: an edit, never approved before\n", encoding="utf-8")
+    card = cards.load(cfg, "C0001")                                   # loads only because its id is listed
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words", via="the test")
+    renamed = path.read_text(encoding="utf-8").replace('id = "C0001"', 'id = "C0098"')
+    (path.parent / "C0098.toml").write_text(renamed, encoding="utf-8")
+    with pytest.raises(cards.CardError, match=r"C0098: names no end rule"):
+        cards.load(cfg, "C0098")                                      # the same content under an unlisted id
+
+
+@pf
+def test_the_legacy_file_states_its_rule_in_its_header():
+    """cards: A card before every run, approved by the owner"""
+    from importlib.resources import files
+
+    text = files("ghtr").joinpath("sample", "records", "legacy_picture_rule.toml").read_text(encoding="utf-8")
+    assert text.startswith("# Cards listed here may omit picture_ends (they load by id); approving one whose sha256 is not "
+                           "the listed one is refused when an approval under the listed hash is on record.\n")
 
 
 @pf
