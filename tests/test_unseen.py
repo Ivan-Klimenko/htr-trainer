@@ -165,3 +165,22 @@ def test_label_method_sources(sample_setup, tmp_path, source, ok):
               "arbiter_masks": False, "card": "C0001", "card_sha256": "0" * 64}
     ts = trainset.build(cfg, cat, "lm-train", params, now)
     assert {"what": "label method base/1", "rests_on": "owner_words:w1"} in ts.plan["pending_sources"]
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the approve-unseen command (0.2.17)")
+def test_card_approve_unseen_command(sample_setup, prepared, capsys):  # noqa: F811
+    """cards: A card before every run, approved by the owner"""
+    from ghtr import cards
+    from ghtr.cli import main
+
+    digest = _words(sample_setup)
+    _ready(prepared, approve=False)
+    capsys.readouterr()
+    assert main(["card", "approve-unseen", "C0001", "--owner-words", "w1", "--via", "the sample (written by the test)",
+                 "--config", str(sample_setup["config"])]) == 0
+    out = capsys.readouterr().out
+    assert "card C0001: approved unseen, on the owner's words of w1, for review in the morning" in out
+    assert digest[:12] in out
+    assert cards.latest_approval(prepared["cfg"], "C0001")["kind"] == "unseen"
+    assert main(["card", "approve-unseen", "C0001", "--owner-words", "w9", "--via", "x",
+                 "--config", str(sample_setup["config"])]) == 1
