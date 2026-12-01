@@ -207,3 +207,36 @@ def test_the_comparison_records_its_measure_and_tolerance():
     assert got["max_abs"] == 10 and got["mean_abs"] == 10
     assert set(got["tolerance"]) == {"size_px", "mean_abs"}
     json.dumps(got)
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the shift check and the set threshold (2026-12-01)")
+def test_the_comparison_has_a_shift_check_and_the_set_threshold():
+    """test-sets: No line leaves a test silently
+
+    Threshold set by the research session from the 123 owner-fix lines of the old test (sizes identical, mean
+    0.81-4.10; the residual is the two resamplers and the old JPEG): sizes within 1 px, mean absolute difference <= 6,
+    and the difference must not fall when the new picture is shifted by 2 px in x or y (a shifted crop on a pale page
+    is caught)."""
+    import numpy as np
+    from PIL import Image
+
+    from ghtr import oldtest
+
+    assert (oldtest.SIZE_TOLERANCE_PX, oldtest.MEAN_TOLERANCE, oldtest.SHIFT_PX) == (1, 6.0, 2)
+    assert "123 owner-fix lines" in oldtest.THRESHOLD_REASON
+    rng = np.random.default_rng(0)
+    ink = (rng.random((40, 400)) < 0.08) * 120                       # pale writing: sparse dark-ish strokes
+    base = (230 - ink).astype(np.uint8)
+
+    def png(a):
+        out = io.BytesIO()
+        Image.fromarray(a).save(out, format="PNG")
+        return out.getvalue()
+
+    same = oldtest.compare(png(base), png(base))
+    assert same["within"] and same["shift_check"] == "passes"
+    shifted = np.roll(base, 2, axis=1)                                # the same writing cut 2 px further along
+    got = oldtest.compare(png(shifted), png(base))
+    assert got["mean_abs"] <= 6                                       # a pale page hides it from the mean
+    assert got["shift_check"] == "fails: the difference falls when shifted" and not got["within"]
+    assert oldtest.compare(png(base[:, :398]), png(base))["within"] is False   # 2 px narrower: outside 1 px
