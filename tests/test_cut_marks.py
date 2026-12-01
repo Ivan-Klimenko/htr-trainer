@@ -7,7 +7,9 @@ test line is scored by its text), and the build record (and a training set's pla
 "cut mark before the owner's later fix: history". A cut mark with no owner cut fix saved after it holds the line out
 for a cut fix, by name: a training or validation line is left out under "cut mark '<value>' with no owner fix since:
 waits for a cut fix"; a test line takes the state "needs a cut fix" with that reason. A value truly not in the
-vocabulary is still a conflict.
+vocabulary is still a conflict. With several marks on one line, each is judged against the line's latest owner cut
+fix: an older mark before it is history even while a newer mark after it holds the line. The empty mark is named
+"(empty mark)" in history entries and reasons, never as an empty string.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -19,13 +21,14 @@ NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 MARKS = ("clipped", "multi", "part", "")
 HISTORY = "cut mark before the owner's later fix: history"
+EMPTY = "(empty mark)"                  # the empty mark's name wherever a person reads it
 
 CUT_MARKS = pytest.mark.xfail(strict=True, reason="tests-first: cut marks before an owner fix are history (card A, "
                                                   "2026-12-02)")
 
 
 def waits(mark):
-    return f"cut mark {mark!r} with no owner fix since: waits for a cut fix"
+    return f"cut mark {EMPTY if mark == '' else repr(mark)} with no owner fix since: waits for a cut fix"
 
 
 def _catalogue(sample_setup, tmp_path, flags=(), fixes=()):
@@ -80,7 +83,7 @@ def test_a_cut_mark_before_the_owners_later_fix_is_history_and_the_line_trains(s
                           fixes=[("cutfix/docA/p1/l01", "2026-01-07T09:30:00Z", [22, 22, 620, 72]),
                                  ("cutfix/docB/p1/l01", "2026-01-07T09:30:00Z", [22, 22, 620, 72])])
     history = [{"line": "docA/p1/l01", "mark": "multi", "why": HISTORY},
-               {"line": "docB/p1/l01", "mark": "", "why": HISTORY}]
+               {"line": "docB/p1/l01", "mark": EMPTY, "why": HISTORY}]
     assert cat.record["cut_marks_history"] == history
     ts = _set(cfg, cat)
     assert {"docA/p1/l01", "docB/p1/l01"} <= {r["label"] for r in ts.rows}
@@ -123,3 +126,32 @@ def test_a_test_line_with_a_cut_mark_before_the_owners_later_fix_is_scored_by_it
     line = _line(cat, "docT/p1/l01")
     assert line["state"] == "in test" and line["text"] is not None
     assert cat.record["cut_marks_history"] == [{"line": "docT/p1/l01", "mark": "clipped", "why": HISTORY}]
+
+
+@CUT_MARKS
+def test_each_cut_mark_is_judged_against_the_lines_latest_owner_fix(sample_setup, tmp_path):
+    """training-set: The plan is what the trainer reads
+
+    docA/p1/l01: "multi" saved before the owner's fix, "clipped" after it. The line is held by the newer mark, named;
+    the older mark is history all the same."""
+    cfg, cat = _catalogue(sample_setup, tmp_path,
+                          flags=[("read/docA/p1/l01", "2026-01-07T09:00:00Z", "multi"),
+                                 ("read/docA/p1/l01", "2026-01-07T10:00:00Z", "clipped")],
+                          fixes=[("cutfix/docA/p1/l01", "2026-01-07T09:30:00Z", [22, 22, 620, 72])])
+    ts = _set(cfg, cat)
+    assert "docA/p1/l01" not in {r["label"] for r in ts.rows}
+    assert ts.plan["exclusions"].get(waits("clipped")) == 1 and waits("multi") not in ts.plan["exclusions"]
+    history = [{"line": "docA/p1/l01", "mark": "multi", "why": HISTORY}]
+    assert cat.record["cut_marks_history"] == history and ts.plan["cut_marks_history"] == history
+
+
+@CUT_MARKS
+def test_the_empty_mark_is_named_in_a_reason(sample_setup, tmp_path):
+    """training-set: The plan is what the trainer reads
+
+    docB/p1/l01 carries the empty mark with no owner fix since: it is left out under "cut mark (empty mark) with no
+    owner fix since: waits for a cut fix"."""
+    cfg, cat = _catalogue(sample_setup, tmp_path, flags=[("read/docB/p1/l01", "2026-01-07T09:00:00Z", "")])
+    ts = _set(cfg, cat)
+    assert "docB/p1/l01" not in {r["label"] for r in ts.rows}
+    assert ts.plan["exclusions"].get("cut mark (empty mark) with no owner fix since: waits for a cut fix") == 1
