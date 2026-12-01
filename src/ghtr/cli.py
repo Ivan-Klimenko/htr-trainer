@@ -490,28 +490,16 @@ def cmd_test_accept(args):
     and without the frozen lines; the report goes to <output root>/test-accept/latest.json; nothing is registered.
     Exits 0 only when the acceptance passes."""
     cfg = from_args(args.config)
-    home = records_home(cfg, "tests")
-    name = testset.current(home)
-    if name is None:
-        raise testset.TestSetError("no test version is registered")
-    entries, _ = oldtest.read_input(cfg)
-    if oldtest.INPUT not in cfg.inputs:
-        raise InputRefused(f"{oldtest.INPUT}: not registered in {cfg.path}")
-    rows, record = testset.read_version(home, name)
-    compared = record.get("old_test_comparison", {})
-    rows = [dict(r, compare=compared[r["label"]]) if r["label"] in compared else r for r in rows]
-    by_flag = {flag: {x["label"]: x["reason"] for x in record["left_out"] if x.get("flag") == flag}
-               for flag in ("exclude", "no text")}
-    report = {"test_version": name, **oldtest.acceptance(rows, entries, by_flag["exclude"], by_flag["no text"],
-                                                         record.get("no_owner_text", []))}
+    report = testset.accept_old_test(cfg)
     for x in report["lines"]:
         print(f"{x['label']}: {x['state']}")
     h = report["headline"]
     print(f"headline: old-test lines {h['lines']} (without the frozen lines: {h['without_frozen']}); the version's "
-          f"whole headline: {record['sets']['headline']}")
+          f"whole headline: {h['whole']}")
     folder = report_folder(cfg, "test-accept")
     (folder / "latest.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"acceptance of {name}: {'passed' if report['passed'] else 'failed'} ({folder / 'latest.json'})")
+    print(f"acceptance of {report['test_version']}: {'passed' if report['passed'] else 'failed'} "
+          f"({folder / 'latest.json'})")
     return 0 if report["passed"] else 1
 
 

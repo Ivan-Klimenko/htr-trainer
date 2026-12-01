@@ -385,5 +385,31 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
     return Version(record["name"], rows, record, pictures)
 
 
+# --- The old test's acceptance ---------------------------------------------------------------------------------------
+
+def accept_old_test(cfg):
+    """Every old-test line against the current test version (`oldtest.acceptance`), with the version's comparisons,
+    the owner's exclusions by their flag and its lines without an owner text; registers nothing. -> the report, with
+    the test version's name and its whole headline count."""
+    from .roots import InputRefused
+
+    home = records_home(cfg, "tests")
+    name = current(home)
+    if name is None:
+        raise TestSetError("no test version is registered")
+    if oldtest.INPUT not in cfg.inputs:
+        raise InputRefused(f"{oldtest.INPUT}: not registered in {cfg.path}")
+    entries, _ = oldtest.read_input(cfg)
+    rows, record = read_version(home, name)
+    compared = record.get("old_test_comparison", {})
+    rows = [dict(r, compare=compared[r["label"]]) if r["label"] in compared else r for r in rows]
+    by_flag = {flag: {x["label"]: x["reason"] for x in record["left_out"] if x.get("flag") == flag}
+               for flag in ("exclude", "no text")}
+    report = {"test_version": name, **oldtest.acceptance(rows, entries, by_flag["exclude"], by_flag["no text"],
+                                                         record.get("no_owner_text", []))}
+    report["headline"]["whole"] = record["sets"]["headline"]
+    return report
+
+
 # The sealed page test is reached from here too (spec test-sets).
 SEALED = (open_sealed, sealed_status)

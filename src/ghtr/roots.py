@@ -11,6 +11,7 @@ import tempfile
 from dataclasses import replace
 from datetime import timezone
 from pathlib import Path
+from types import MappingProxyType
 
 from .config import USES
 
@@ -88,9 +89,10 @@ def run_name(moment):
 RECORDS_TO_COPY = ("split.toml", "document_tags.toml", "never_train.toml", "teacher_draw.json", "decisions", "cards")
 
 
-def sandbox(cfg, folder):
+def sandbox(cfg, folder, data=None, inputs=None):
     """A configuration whose records and output roots are inside `folder` (the rehearsal's own), holding a copy of the
-    records the chain reads; the data root stays the same and read-only."""
+    records the chain reads; the data root stays the same and read-only, unless a link gives a data root of its own
+    (`data`, a folder inside `folder`, with its registry of `inputs`)."""
     from .release import mark_sandbox
 
     folder = Path(folder)
@@ -106,6 +108,8 @@ def sandbox(cfg, folder):
     from .config import write
 
     inner = replace(cfg, records_root=folder / "records", output_root=folder / "output", path=folder / "sandbox.toml")
+    if data is not None:
+        inner = replace(inner, data_root=Path(data), inputs=MappingProxyType(dict(inputs)))
     write(inner, inner.path)                 # the sandbox's own configuration file, the same one its jobs are given
     return inner
 

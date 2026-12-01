@@ -43,7 +43,6 @@ def parse(out):
     return HEADER.match(head), states, m["at"]
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the old-test link in the level-1 rehearsal (2026-12-01)")
 def test_rehearse_level1(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import release
@@ -69,7 +68,6 @@ def test_rehearse_report_is_the_printed_text(sample_setup, capsys):
     assert (sample_setup["output_root"] / "rehearse" / run / "report.txt").read_text(encoding="utf-8") == out
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the old-test link in the level-1 rehearsal (2026-12-01)")
 def test_known_bad_failing_link_stops_the_rehearsal(sample_setup, capsys, monkeypatch):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import rehearse

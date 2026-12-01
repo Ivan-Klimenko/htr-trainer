@@ -43,7 +43,9 @@ def test_installed_package_rehearses_with_one_command(installed):
     done = _rehearse(installed)
     lines = done.stdout.splitlines()
     assert done.returncode == 0, done.stdout + done.stderr
-    assert sum(1 for x in lines if re.match(r"^[a-z-]+: PASS$", x)) == 12
+    from ghtr import rehearse                 # corrected 2026-12-01: the count follows the link list (old-test added)
+
+    assert sum(1 for x in lines if re.match(r"^[a-z-]+: PASS$", x)) == len(rehearse.LINKS)
     assert "rehearse level 1: PASS" in lines
     assert any(x.startswith("report: ") for x in lines)
 

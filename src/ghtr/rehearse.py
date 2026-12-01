@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import cards, catalogue, ledger, queue, release, routing, scoring, soups, testset, trainset
+from . import cards, catalogue, ledger, oldtest, queue, release, routing, scoring, soups, testset, trainset
 from .config import Config, write
 from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
 from .split import SplitError
@@ -25,8 +25,8 @@ LEVEL_CARDS = {1: (SAMPLE_CARD, SECOND_CARD),      # level 1: the tiny model, an
                2: ("C0003", "C0004")}             # level 2: the real model on its registered base, on one GPU
 LEVEL2_BASE = "qwen3vl-8b-instruct"               # the base C0003 / C0004 name
 STAND_IN_WORDS = "the rehearsal approves the sample card in its own sandbox (a stand-in for the owner's words)"
-LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
-         "scoring", "soup", "desk")
+LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "old-test", "training-set", "card", "training",
+         "reading", "scoring", "soup", "desk")
 
 
 class LinkFailed(Exception):
@@ -121,6 +121,92 @@ def check_test_set(ctx):
         raise LinkFailed(str(e)) from None
     if version.record["sets"]["headline"] == 0:
         raise LinkFailed("the sample's headline is empty")
+
+
+# --- The old test carried (a world of its own inside the run's folder) ------------------------------------------------
+
+OLD_DOC, OLD_SOURCE_PAGE = "docU", "docT/p1.png"   # a made-up test document whose page (docT's bytes) has no layout
+OLD_INPUTS = ("old_test", "import", "page_map")    # written by the link itself in its own data root
+OLD_PAGE_ID = "rehearsal-page"
+OLD_LINES = {"l01": ("made-up line one", "owner fix 2026-01-08", "box|10,20,610,60"),
+             "l02": ("made-up line two", "test crop (pinned)", "10,80,510,118"),
+             "l03": (None, None, "box|10,140,510,180")}       # a line the old test left out
+OLD_FIX = [12, 20, 612, 60]                                     # the owner's fix of o1, in the made-up ledger
+
+
+def _old_stem(line):
+    return f"nplg__{OLD_DOC}__{OLD_DOC}__p01__{line}"
+
+
+def _old_test_world(ctx, folder):
+    """The link's own roots under `folder`: the registered inputs copied (the old test's own written fresh), the
+    sandbox's records with docU as a test document, the made-up old test's source files, and a ledger of the sample's
+    exports plus the owner's made-up saves on the old test's lines. -> (configuration, ledger home, source folder)."""
+    import shutil
+
+    from .pictures import line_picture
+
+    data = release.mark_sandbox(folder / "data", "the rehearsal's old-test link")
+    for name, path in input_folders(ctx.cfg).items():
+        if name not in OLD_INPUTS and path.is_dir():
+            shutil.copytree(path, data / name)
+    (data / "pages" / OLD_DOC).mkdir(parents=True)
+    page = (check_input(ctx.cfg, "pages", "read") / OLD_SOURCE_PAGE).read_bytes()
+    (data / "pages" / OLD_DOC / "p1.png").write_bytes(page)
+    for name in OLD_INPUTS:
+        (data / name).mkdir()
+    (data / "import" / "line_map.json").write_text(json.dumps(
+        {_old_stem(k): f"{OLD_PAGE_ID}|{v[2]}" for k, v in OLD_LINES.items()}), encoding="utf-8")
+    (data / "page_map" / "page_map.json").write_text(json.dumps({OLD_PAGE_ID: f"{OLD_DOC}/p1.png"}), encoding="utf-8")
+    inputs = dict(ctx.cfg.inputs) | {name: frozenset({"read", "list"}) for name in OLD_INPUTS}
+    cfg = sandbox(ctx.sandbox, folder, data=data, inputs=inputs)    # its configuration: <folder>/sandbox.toml
+    split = records_home(cfg, "split.toml")
+    split.write_text(split.read_text(encoding="utf-8") + f'\n[documents.{OLD_DOC}]\nrole = "test"\n'
+                     'source = "decision:D0001"\n', encoding="utf-8")
+    source = folder / "source"
+    (source / "crops").mkdir(parents=True)
+    corners = [[OLD_FIX[0], OLD_FIX[1]], [OLD_FIX[2], OLD_FIX[1]], [OLD_FIX[2], OLD_FIX[3]], [OLD_FIX[0], OLD_FIX[3]]]
+    (source / "crops" / "o1.png").write_bytes(line_picture(page, corners, "T/2", owner_fix=True))   # the owner-fix rule
+    (source / "crops" / "o2.png").write_bytes(line_picture(page, [10, 80, 510, 118], "T/1"))         # frozen: by hash
+    rows = [{"stem": _old_stem(k), "doc": OLD_DOC, "set": "main", "text": v[0], "image": f"crops/o{k[-1]}.png",
+             "cut": v[1]} for k, v in OLD_LINES.items() if v[0]]
+    left = [{"stem": _old_stem("l03"), "doc": OLD_DOC, "state": "never read", "reason": "made-up: never read"}]
+    (source / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (source / "left.jsonl").write_text("".join(json.dumps(r) + "\n" for r in left), encoding="utf-8")
+    saves = {"cuts": [{"key": f"cutfix/{OLD_DOC}/p1/o1", "at": "2026-01-08T10:00:00Z", "fields": {"box": OLD_FIX}}],
+             "answers": [{"key": f"testread/{OLD_DOC}/p1/o{k[-1]}", "at": f"2026-01-08T10:0{k[-1]}:00Z",
+                          "fields": {"text": v[0]}} for k, v in OLD_LINES.items() if v[0]]}
+    export = source / "old_test_saves.json"
+    export.write_text(json.dumps({"exported_at": "2026-01-08T10:05:00Z", "collections": saves}), encoding="utf-8")
+    home = records_home(cfg, "ledger")
+    for path in sorted(check_input(ctx.cfg, "desk_export", "read").glob("*.json")) + [export]:
+        ledger.sync(home, path)
+    return cfg, home, source
+
+
+def check_old_test(ctx):
+    """A made-up old test carried through the real path in roots of its own (the later links never see it): imported
+    (crops copied by hash), the catalogue and a test version built with it, and the acceptance passing: the owner-fix
+    line within the comparison's tolerance, the frozen line by hash, the left-out line not scored."""
+    folder = ctx.folder / "old-test"
+    try:
+        cfg, home, source = _old_test_world(ctx, folder)
+        oldtest.import_old_test(cfg, "rehearsal", source / "rows.jsonl", source / "left.jsonl", source)
+        stamp = folder / "stamp.json"
+        stamp.write_text(json.dumps(catalogue.stand_in_stamp(ledger.read(home), ctx.now)), encoding="utf-8")
+        built = catalogue.build(cfg, home, stamp, ctx.now)
+        tests = records_home(cfg, "tests")
+        testset.register(tests, testset.build(cfg, built, ctx.now, tests))
+        report = testset.accept_old_test(cfg)
+    except (oldtest.OldTestError, catalogue.BuildStopped, testset.TestSetError, SplitError, InputRefused,
+            ledger.ExportError, ledger.ChainBroken, OSError) as e:
+        raise LinkFailed(str(e)) from None
+    (folder / "accept.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if not report["passed"]:
+        bad = next(x for x in report["lines"] if x["state"] not in ("matches", "never read"))
+        raise LinkFailed(f"the acceptance fails: {bad['label']} {bad['state']}")
+    if report["headline"] != {"lines": 2, "without_frozen": 1, "whole": report["headline"]["whole"]}:
+        raise LinkFailed(f"the old test's headline is {report['headline']}, not 2 lines with 1 frozen")
 
 
 def check_training_set(ctx):
@@ -296,7 +382,7 @@ def check_desk(ctx):
 
 
 LINK_CHECKS = {"config": check_config, "ledger": check_ledger, "routing": check_routing, "catalogue": check_catalogue,
-               "test-set": check_test_set, "training-set": check_training_set, "card": check_card,
+               "test-set": check_test_set, "old-test": check_old_test, "training-set": check_training_set, "card": check_card,
                "training": check_training, "reading": check_reading, "scoring": check_scoring,
                "soup": check_soup, "desk": check_desk}
 
