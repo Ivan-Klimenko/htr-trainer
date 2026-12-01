@@ -34,7 +34,8 @@ def test_the_official_picture_is_the_cut_as_saved_whatever_the_model(sample_setu
     for label in ["docU/p1/o1"] + [r["label"] for r in version.lines if r["label"].startswith("docT/")][:1]:
         row = rows[label]                                            # an owner fix, and a cutter's cut
         got, rule = reading.official_picture(cfg, version.record, row)
-        want = pictures.line_picture((pages / row["page"]).read_bytes(), row["outline"], "T/2", row.get("baseline"),
+        kind = version.record["picture_kind"]                       # corrected: the version's own plain kind
+        want = pictures.line_picture((pages / row["page"]).read_bytes(), row["outline"], kind, row.get("baseline"),
                                      owner_fix=True)                 # the cut as saved: no ends, no extra height
         assert got == want and rule == "as labelled: the cut as saved"
     entry = next(e for e in oldtest.read_input(cfg)[0] if e["label"] == "docU/p1/o2")
