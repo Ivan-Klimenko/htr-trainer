@@ -65,3 +65,20 @@ def test_a_failing_page_in_a_worker_stops_the_build_named(sample_setup, tmp_path
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(BuildStopped, match=r"^docB/p1/l09: the picture of its cut cannot be made"):
         _build(sample_setup, tmp_path, 3, False)
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: the build's progress and slowest pages (0.2.14)")
+@pytest.mark.parametrize("workers", [1, 2])
+def test_the_build_says_its_progress_and_its_slowest_pages(sample_setup, tmp_path, capsys, monkeypatch, workers):
+    """catalogue: One record per physical line
+
+    While pictures are made the build writes to its log (stderr) the pages and lines done of their totals, at most
+    once per PROGRESS_SECONDS (60), and at the end the ten slowest pages with their megapixels and seconds."""
+    from ghtr import lines_registry
+
+    monkeypatch.setattr(lines_registry, "PROGRESS_SECONDS", 0)
+    _build(sample_setup, tmp_path, workers, False)
+    err = capsys.readouterr().err
+    assert "pictures: pages 4 / 4, lines" in err
+    slow = err[err.index("slowest pages:"):].splitlines()
+    assert len(slow) == 1 + 4 and all(" MP, " in x and x.endswith(" s") for x in slow[1:])

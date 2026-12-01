@@ -313,3 +313,56 @@ def test_the_model_side_knows_the_straight_views():
 
     assert adapter.BY_VIEW["T/2"] == adapter.BY_VIEW["T/1"]
     assert adapter.BY_VIEW["V2/2"] == adapter.BY_VIEW["V2/1"]
+
+
+# --- the faster path gives the same bytes (2026-12-01: decode once, no full-page copies) ------------------------------
+
+def _reference_warp(image, region):
+    """The 0.2.13 algorithm, kept here as the reference: the whole page edge-extended, then the affine warp."""
+    from PIL import Image
+
+    a, b, c, width, height = region
+    d = [b[0] + c[0] - a[0], b[1] + c[1] - a[1]]
+    w, h = image.size
+    past = max(max(-x, x - w, -y, y - h, 0) for x, y in (a, b, c, d))
+    margin = int(math.ceil(past)) + 2 if past > 0 else 0
+    source = Image.new(image.mode, (w + 2 * margin, h + 2 * margin))
+    source.paste(image, (margin, margin))
+    if margin:
+        source.paste(image.crop((0, 0, 1, h)).resize((margin, h)), (0, margin))
+        source.paste(image.crop((w - 1, 0, w, h)).resize((margin, h)), (w + margin, margin))
+        full = w + 2 * margin
+        source.paste(source.crop((0, margin, full, margin + 1)).resize((full, margin)), (0, 0))
+        source.paste(source.crop((0, h + margin - 1, full, h + margin)).resize((full, margin)), (0, h + margin))
+    out_w, out_h = max(1, round(width)), max(1, round(height))
+    coeffs = ((b[0] - a[0]) / out_w, (c[0] - a[0]) / out_h, a[0] + margin,
+              (b[1] - a[1]) / out_w, (c[1] - a[1]) / out_h, a[1] + margin)
+    return source.transform((out_w, out_h), Image.AFFINE, coeffs, resample=Image.BILINEAR)
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: decode once, crop before the warp (0.2.14)")
+@pytest.mark.parametrize("frame", [
+    FRAME,                                                          # slanted, inside
+    [[50, -12], [350, -12], [350, 40], [50, 40]],                   # past the top
+    [[-20, 200], [380, 205], [379, 260], [-21, 255]],               # past the left, slightly slanted
+    [[100, 260], [420, 262], [420, 310], [100, 308]],               # past the right and the bottom
+    [[20, 20], [380, 20], [380, 60], [20, 60]],                     # upright, inside
+])
+def test_the_fast_path_gives_the_reference_bytes(frame):
+    """cuts-and-views: One outline per line, two pictures"""
+    from PIL import Image, ImageFilter
+
+    from ghtr import pictures
+
+    image = _slanted_page().filter(ImageFilter.GaussianBlur(1))
+    page = _png(image)
+    made = pictures.make_straight(page, frame, baseline=None)
+    decoded = pictures.make_straight(page, frame, baseline=None, image=Image.open(io.BytesIO(page)).convert("RGB"))
+    t_ref = _reference_warp(image.convert("RGB"), pictures._sampled(pictures.writing_frame(frame), 0, 0))
+    assert made["T"]["bytes"] == _png(t_ref) == decoded["T"]["bytes"]
+    height = math.dist(frame[0], frame[3])
+    extra = pictures.V2_EXTRA * height * pictures.BODY_PER_HEIGHT
+    v_ref = _reference_warp(image.convert("RGB"), pictures._sampled(pictures.writing_frame(frame), extra, extra))
+    stored = max(pictures.STORED_HEIGHT, round(pictures.STORED_HEIGHT * v_ref.height / t_ref.height))
+    v_ref = v_ref.resize((max(1, round(v_ref.width * stored / v_ref.height)), stored), Image.LANCZOS)
+    assert made["V2"]["bytes"] == _png(v_ref) == decoded["V2"]["bytes"]
