@@ -130,3 +130,25 @@ def test_one_pass_steps_are_checked_against_the_pool(tmp_path):
     with pytest.raises(train.TrainingStopped, match=r"^steps 5524 is not one pass of the pool: round\(88396 / 16\) = 5525"):
         train.check_one_pass(got)
     train.check_one_pass({"rows": {"samples": 10}, "recipe": {"steps": 3, "batch": 2}})   # no rule: not checked
+
+
+@holdouts
+def test_two_cards_sets_come_from_one_catalogue_build(sample_setup, tmp_path, capsys):
+    """training-set: The plan is what the trainer reads
+
+    Two seeds of one family rest on one catalogue: `ghtr trainset build` with --card twice builds one catalogue and
+    each card's set from it; both plans name the same catalogue build."""
+    from ghtr import trainset
+    from ghtr.cli import main
+    from ghtr.config import load
+
+    cfg = str(sample_setup["config"])
+    for name in EXPORTS:
+        assert main(["ledger", "sync", name, "--config", cfg]) == 0
+    stamp = stamp_for(sample_setup["records_root"] / "ledger", sample_setup["data_root"] / "desk_stamp",
+                      datetime.now(timezone.utc))
+    assert main(["trainset", "build", "--card", "C0001", "--card", "C0002", "--stamp", stamp.name, "--config", cfg]) == 0
+    loaded = load(sample_setup["config"])
+    plans = [json.loads((trainset.trainset_folder_of(loaded, name) / "plan.json").read_text(encoding="utf-8"))
+             for name in ("C0001-train", "C0002-train")]
+    assert plans[0]["catalogue"] == plans[1]["catalogue"] and plans[0]["catalogue"]["built_at"]
