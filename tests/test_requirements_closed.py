@@ -16,7 +16,8 @@ import stray
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_acceptance_summary.py": "0.2.24 summary",
-            "test_ledger_sources.py": "0.2.26 source identity"}    # tests-first files of the step in progress
+            "test_ledger_sources.py": "0.2.26 source identity",
+            "test_written_set_check.py": "card A T2: the written-set check"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
