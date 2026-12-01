@@ -191,6 +191,54 @@ def validates(card, step):
             or step == card.value("steps"))
 
 
+MARGIN_GB = 4.0        # the worst batch must leave this much of the device free (a stated value)
+
+
+def fits(peak_gb, total_gb):
+    return peak_gb + MARGIN_GB <= total_gb
+
+
+def model_picture(model, image):
+    inputs = getattr(model, "inputs", None)
+    return inputs.picture(image) if inputs is not None else image
+
+
+def check_worst_batch(cfg, card, folder):
+    """One optimizer step on the set's largest pictures as the model receives them (the worst batch the sampler could
+    draw); its peak memory recorded against the device's total. -> the record."""
+    data = trainset_folder(cfg, card)
+    model = models.for_card(cfg, card, charset_of(cfg, card))
+    rows = read_manifest(data, "train") + read_manifest(data, "synthetic")
+    sized_rows = []
+    for row in rows:                                   # the size each picture reaches the model at
+        w, h = model_picture(model, open_picture(data, row)).size
+        sized_rows.append((w * h, row))
+    worst = [r for _, r in sorted(sized_rows, key=lambda x: (-x[0], x[1]["id"]))[:card.value("batch")]]
+    pictures = [open_picture(data, r) for r in worst]
+    areas = [model_picture(model, p).size for p in pictures]
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+    model.net.train()
+    loss = model.loss(pictures, [r["text"] for r in worst], [r["mask"] for r in worst])
+    loss.backward()
+    OPTIMIZERS[card.value("optimizer")](model.trainable(), lr=card.value("lr")).step()
+    if torch.cuda.is_available():
+        peak = torch.cuda.max_memory_allocated() / 2 ** 30
+        total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+        verdict = "fits" if fits(peak, total) else f"does not fit: peak {peak:.1f} GB + margin {MARGIN_GB} GB > {total:.1f} GB"
+    else:
+        peak, total, verdict = None, None, "fits (not measured on cpu)"
+    record = {"card": card.id, "card_sha256": card.sha256, "batch": card.value("batch"), "margin_gb": MARGIN_GB,
+              "rows": [{"id": r["id"], "label": r["label"], "pixels": w * h, "size": [w, h]}
+                       for r, (w, h) in zip(worst, areas)],
+              "loss": float(loss.detach()), "peak_gb": None if peak is None else round(peak, 2),
+              "total_gb": None if total is None else round(total, 2), "verdict": verdict, "package": release.stamp()}
+    write_json(Path(folder) / "check.json", record)
+    if not verdict.startswith("fits"):
+        raise TrainingStopped(f"worst batch: {verdict}")
+    return record
+
+
 def check_one_pass(got):
     """A card whose steps are one pass of the pool: the steps are round(samples per pass / batch)."""
     recipe = got["recipe"]

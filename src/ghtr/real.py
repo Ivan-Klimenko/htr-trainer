@@ -52,6 +52,9 @@ def sample_lines(n):
 
 
 
+ACTIVATION_CHECKPOINTING = "on (the old trainer's gradient_checkpointing_enable)"
+
+
 def sized(image, settings):
     """A picture at the size the model reads it: T views (and a row read in view "T") resized to the line height,
     V2 views at their stored size."""
@@ -131,6 +134,9 @@ class RealModel:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         base_model = AutoModelForImageTextToText.from_pretrained(path, local_files_only=True, dtype=dtype,
                                                                  attn_implementation=self.settings["attention"])
+        base_model.gradient_checkpointing_enable()           # as the old trainer always did: memory, not the result
+        base_model.enable_input_require_grads()
+        self.activation_checkpointing = ACTIVATION_CHECKPOINTING
         rank = state["unit_rank"] * state["parts"] if state else self.settings["lora_rank"]
         alpha = state["alpha"] if state else self.settings["lora_alpha"]
         targets = state["targets"] if state else self.settings["lora_targets"]

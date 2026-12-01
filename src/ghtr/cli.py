@@ -559,6 +559,16 @@ def cmd_card_preflight(args):
 
 def cmd_train(args):
     cfg = from_args(args.config)
+    if args.action == "check":                       # the worst-batch check before the seeds
+        try:
+            record = train.check_worst_batch(cfg, cards.load(cfg, args.card), run_folder(cfg, "train-checks", args.name))
+        except train.TrainingStopped as e:
+            print(f"{args.name}: {e}")
+            return 1
+        peak = "not measured" if record["peak_gb"] is None else f"peak {record['peak_gb']} GB of {record['total_gb']} GB"
+        print(f"{args.name}: {record['verdict']} ({peak}; {len(record['rows'])} rows, the largest "
+              f"{record['rows'][0]['size'] if record['rows'] else None})")
+        return 0
     result = train.run(cfg, args.card, run_folder(cfg, "train", args.name))
     print(f"train {args.name}: card {result['card']}, chosen step {result['chosen']} "
           f"(validation loss {result['validation_loss']}), model {result['model_sha256'][:16]}")
@@ -769,6 +779,8 @@ def parser():
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
     tr2 = sub.add_parser("train", help="train under an approved card (a queue job's step)")
+    tr2.add_argument("action", nargs="?", default="run", choices=["run", "check"],
+                     help="run (default) or check: one step on the set's largest pictures, its peak memory")
     tr2.add_argument("--card", required=True)
     tr2.add_argument("--name", required=True, help="the run's name under the output root's train folder")
     tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

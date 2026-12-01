@@ -545,7 +545,6 @@ def test_real_mean_of_checkpoints_is_the_exact_mean(tmp_path):
         assert float((got - want).abs().max()) <= 1e-5 * float(want.abs().max()) + 1e-8, target
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: activation checkpointing in training (0.2.18)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=10)
 def test_real_training_checkpoints_activations(tmp_path):
@@ -562,7 +561,6 @@ def test_real_training_checkpoints_activations(tmp_path):
     assert model.activation_checkpointing == "on (the old trainer's gradient_checkpointing_enable)"
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: one step at the recipe's batch fits (0.2.18)")
 @pytest.mark.real_model
 @pytest.mark.limits(peak_gb=75, minutes=15)
 def test_real_one_step_at_the_recipe_batch_fits():

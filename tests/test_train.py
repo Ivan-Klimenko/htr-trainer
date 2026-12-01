@@ -589,10 +589,8 @@ def test_every_checkpoint_has_its_validation_off_the_cadence(sample_setup, tmp_p
     assert {5, 7, 10, 15, 20} <= validated
 
 
-worst = pytest.mark.xfail(strict=True, reason="tests-first: the worst-batch check (0.2.18)")
 
 
-@worst
 def test_the_worst_batch_check_records_its_rows_and_verdict(ready, capsys):
     """training: Start receipt
 
@@ -611,7 +609,6 @@ def test_the_worst_batch_check_records_its_rows_and_verdict(ready, capsys):
     assert "check1: fits (not measured on cpu)" in capsys.readouterr().out
 
 
-@worst
 @pytest.mark.parametrize("peak, total, ok", [(70.0, 80.0, True), (76.5, 80.0, False)])
 def test_the_worst_batch_needs_a_margin(peak, total, ok):
     """training: Start receipt"""
