@@ -162,6 +162,7 @@ def receipt(cfg, card):
     band = band_of(card)
     return {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "plan_rows": plan["rows"],
             "config_sha256": hashlib.sha256(cfg.path.read_bytes()).hexdigest(),
+            "set_built_by": plan.get("package"),               # the release that built the set (the job's: "package")
             "plan_config_sha256": plan.get("config_sha256"),
             "plan_machine": plan.get("machine", {}),
             "files": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()

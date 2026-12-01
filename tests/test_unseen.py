@@ -167,7 +167,6 @@ def test_label_method_sources(sample_setup, tmp_path, source, ok):
     assert {"what": "label method base/1", "rests_on": "owner_words:w1"} in ts.plan["pending_sources"]
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the approve-unseen command (0.2.17)")
 def test_card_approve_unseen_command(sample_setup, prepared, capsys):  # noqa: F811
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards

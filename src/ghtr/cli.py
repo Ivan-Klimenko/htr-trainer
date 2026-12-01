@@ -533,6 +533,24 @@ def cmd_card_approve(args):
     return 0
 
 
+def cmd_card_approve_unseen(args):
+    """An approval made unseen on the owner's words (a file in records/owner_words), for the owner's later review."""
+    import hashlib
+
+    from .owner_sources import owner_words_file
+
+    cfg = from_args(args.config)
+    try:
+        cards.approve_unseen(cfg, args.card, args.owner_words, args.via)
+    except cards.CardError as e:
+        print(f"card {args.card}: {e}")
+        return 1
+    approval = cards.latest_approval(cfg, args.card)
+    digest = hashlib.sha256(owner_words_file(cfg, args.owner_words).read_bytes()).hexdigest()
+    print(f"card {args.card}: {approval['words']} (words file {args.owner_words}, sha256 {digest[:12]}…)")
+    return 0
+
+
 def cmd_card_preflight(args):
     card = cards.preflight(from_args(args.config), args.card)
     print(f"card {card.id}: approved, sheet as approved, trainset {card.trainset} from this card, differences listed")
@@ -786,12 +804,17 @@ def parser():
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     for name, helptext, func in (("sheet", "make the card's sample sheet from its training set", cmd_card_sheet),
                                  ("approve", "record the owner's approval of the card and its sheet", cmd_card_approve),
+                                 ("approve-unseen", "record an approval made unseen on the owner's words (a file)",
+                                  cmd_card_approve_unseen),
                                  ("preflight", "check that a job may run under the card", cmd_card_preflight)):
         c = cd.add_parser(name, help=helptext)
         c.add_argument("card")
         if name == "approve":
             c.add_argument("--words", required=True, help="the owner's own words, quoted")
             c.add_argument("--via", required=True, help="how the words came (desk, chat, relayed by ...)")
+        if name == "approve-unseen":
+            c.add_argument("--owner-words", required=True, help="the words file's name in records/owner_words")
+            c.add_argument("--via", required=True, help="who records it, under those words")
         c.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
         c.set_defaults(run=func)
     return p

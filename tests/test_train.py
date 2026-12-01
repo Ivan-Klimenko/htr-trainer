@@ -88,6 +88,8 @@ def test_receipt_stops_on_difference(ready):
     assert receipt["processor"] == {"height": 32, "grey": True, "keep_aspect": True, "pad": "to the batch"}
     assert receipt["starting_model"]["kind"] == "random init" and len(receipt["starting_model"]["sha256"]) == 64
     assert receipt["model_loaded"] is False                             # written before any model exists
+    from ghtr import release
+    assert receipt["set_built_by"] == receipt["package"] == release.stamp()   # here one release built and runs
 
 
 def test_known_bad_wrong_starting_model(ready, monkeypatch):
