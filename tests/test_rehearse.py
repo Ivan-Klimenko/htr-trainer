@@ -6,12 +6,14 @@ is asserted here once; a later link changes only the expected states below, neve
 """
 import re
 
+import pytest
 
 
 
 
-LINKS = ["config", "ledger", "routing", "catalogue", "test-set", "training-set", "card", "training", "reading",
-         "scoring", "soup", "desk"]
+
+LINKS = ["config", "ledger", "routing", "catalogue", "test-set", "old-test", "training-set", "card", "training",
+         "reading", "scoring", "soup", "desk"]          # old-test added 2026-12-01: the old test carried and accepted
 HEADER = re.compile(r"^rehearse level 1 run (?P<run>\d{8}T\d{6}Z) version (?P<version>\S+)$")
 LINE = re.compile(r"^(?P<link>[a-z-]+): (?P<state>PASS|FAIL)(?: (?P<why>\S.*))?$")
 VERDICT = re.compile(r"^rehearse level 1: (?:PASS|FAIL at (?P<at>[a-z-]+))$")
@@ -19,7 +21,8 @@ VERDICT = re.compile(r"^rehearse level 1: (?:PASS|FAIL at (?P<at>[a-z-]+))$")
 # What each link prints today. A new link's implementation commit moves it from "FAIL not built yet" to "PASS" and
 # moves the stopping point one link on.
 EXPECTED = {"config": ("PASS", None), "ledger": ("PASS", None), "routing": ("PASS", None),
-            "catalogue": ("PASS", None), "test-set": ("PASS", None), "training-set": ("PASS", None),
+            "catalogue": ("PASS", None), "test-set": ("PASS", None), "old-test": ("PASS", None),
+            "training-set": ("PASS", None),
             "card": ("PASS", None), "training": ("PASS", None), "reading": ("PASS", None),
             "scoring": ("PASS", None), "soup": ("PASS", None), "desk": ("PASS", None)}
 EXPECTED.update({link: ("FAIL", "not run") for link in LINKS if link not in EXPECTED})
@@ -40,6 +43,7 @@ def parse(out):
     return HEADER.match(head), states, m["at"]
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: the old-test link in the level-1 rehearsal (2026-12-01)")
 def test_rehearse_level1(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import release
@@ -65,6 +69,7 @@ def test_rehearse_report_is_the_printed_text(sample_setup, capsys):
     assert (sample_setup["output_root"] / "rehearse" / run / "report.txt").read_text(encoding="utf-8") == out
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: the old-test link in the level-1 rehearsal (2026-12-01)")
 def test_known_bad_failing_link_stops_the_rehearsal(sample_setup, capsys, monkeypatch):
     """rehearsal: One rehearsal command, two levels"""
     from ghtr import rehearse

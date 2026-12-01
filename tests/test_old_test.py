@@ -216,29 +216,30 @@ def test_the_comparison_has_a_shift_check_and_the_set_threshold():
     0.81-4.10; the residual is the two resamplers and the old JPEG): sizes within 1 px, mean absolute difference <= 6,
     and the difference must not fall when the new picture is shifted by 2 px in x or y (a shifted crop on a pale page
     is caught)."""
-    import numpy as np
-    from PIL import Image
+    import random
+
+    from PIL import Image, ImageChops
 
     from ghtr import oldtest
 
     assert (oldtest.SIZE_TOLERANCE_PX, oldtest.MEAN_TOLERANCE, oldtest.SHIFT_PX) == (1, 6.0, 2)
     assert "123 owner-fix lines" in oldtest.THRESHOLD_REASON
-    rng = np.random.default_rng(0)
-    ink = (rng.random((40, 400)) < 0.02) * 60                        # pale writing: sparse faint strokes
-    base = (230 - ink).astype(np.uint8)
+    rng = random.Random(0)                                            # corrected 2026-12-01: no numpy in the base set
+    base = Image.new("L", (400, 40), 230)
+    base.putdata([170 if rng.random() < 0.02 else 230 for _ in range(400 * 40)])   # pale writing: 2 % ink, depth 60
 
-    def png(a):
+    def png(im):
         out = io.BytesIO()
-        Image.fromarray(a).save(out, format="PNG")
+        im.save(out, format="PNG")
         return out.getvalue()
 
     same = oldtest.compare(png(base), png(base))
     assert same["within"] and same["shift_check"] == "passes"
-    shifted = np.roll(base, 2, axis=1)                                # the same writing cut 2 px further along
+    shifted = ImageChops.offset(base, 2, 0)                           # the same writing cut 2 px further along
     got = oldtest.compare(png(shifted), png(base))
     assert got["mean_abs"] <= 6                                       # a pale page hides it from the mean
     assert got["shift_check"] == "fails: the difference falls when shifted" and not got["within"]
-    assert oldtest.compare(png(base[:, :398]), png(base))["within"] is False   # 2 px narrower: outside 1 px
+    assert oldtest.compare(png(base.crop((0, 0, 398, 40))), png(base))["within"] is False   # 2 px narrower: outside 1 px
 
 
 def test_an_owner_fix_v2_height_follows_the_old_fix_scripts_rounding():
