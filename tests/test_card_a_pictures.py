@@ -14,8 +14,7 @@ import pytest
 from conftest import stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
-EXPORTS = ("export_1.json", "export_2.json", "export_3.json")
-t1 = pytest.mark.xfail(strict=True, reason="tests-first: card A's pictures (T1, 2026-12-01)")
+EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")   # corrected: docV's validation texts
 
 
 def _png(w=800, h=400):
@@ -50,7 +49,6 @@ def test_the_default_end_padding_is_the_old_builders():
                                                                                   ends_rule="5 % of the width")
 
 
-@t1
 def test_an_owner_fixed_line_in_the_training_set_uses_the_owner_fix_rule(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads
 
@@ -76,8 +74,10 @@ def test_an_owner_fixed_line_in_the_training_set_uses_the_owner_fix_rule(sample_
     want = pictures.line_picture(page, cut["outline"], "V2/2", owner_fix=True)
     assert by_label["docA/p1/l02"]["picture_sha256"] == hashlib.sha256(want).hexdigest()
     assert by_label["docA/p1/l02"]["picture_ends"] == "owner fix: none"           # per row: the rule and its value
-    cutter = [r for r in ts.rows if r["label"] != "docA/p1/l02" and r.get("label_source") == "owner"]
+    owner_fixed = {x["label"] for x in cat.lines.values() if pictures.owner_fix_of(x, x["current_cut"])}   # corrected:
+    cutter = [r for r in ts.rows if r["label"] not in owner_fixed and r.get("label_source") == "owner"]   # l05 too
     assert cutter and all(r["picture_ends"] == "1 body" for r in cutter)
+    assert all(by_label[x]["picture_ends"] == "owner fix: none" for x in owner_fixed if x in by_label)
     assert ts.plan["picture_rule"] == {"ends": "1 body", "ends_value": "the frame height / 2.3 at each end",
                                        "owner_fix_ends": "none", "kind": "V2/2"}
     assert ts.validation and all(r["picture_ends"] in ("1 body", "owner fix: none") for r in ts.validation)
@@ -123,3 +123,71 @@ def test_the_sample_sheet_states_the_end_rule(sample_setup, tmp_path):
     cards.make_sheet(cfg, card, tests_home)
     sheet = next((sample_setup["records_root"] / "sheets").rglob("sheet.json"))
     assert json.loads(sheet.read_text(encoding="utf-8"))["picture_rule"]["ends"] == "1 body"
+
+
+
+t1c = pytest.mark.xfail(strict=True, reason="tests-first: FC1b's rule kept by default; new cards name theirs (2026-12-01)")
+LEGACY_WORDS = "as FC1b: ends on every cut, owner fixes included - a known difference from the old chain"
+
+
+@t1c
+def test_a_set_whose_card_names_no_end_rule_rebuilds_exactly_as_fc1b(sample_setup, tmp_path):
+    """training-set: The plan is what the trainer reads
+
+    No rule named: every cut padded 5 % of the width, owner fixes included, the unrounded body (FC1b's pictures), and
+    the plan says so in words."""
+    import hashlib
+
+    from ghtr import cards, catalogue, pictures, trainset
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    card = cards.load(cfg, "C0001")
+    ts = trainset.build(cfg, cat, card.trainset, {**card.trainset_params(), "picture_kind": "V2/2"}, NOW)
+    assert ts.plan["picture_rule"]["ends"] == LEGACY_WORDS
+    line = next(x for x in cat.lines.values() if x["label"] == "docA/p1/l02")
+    cut = next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
+    page = (sample_setup["data_root"] / "pages" / line["page_names"][0]).read_bytes()
+    fc1b = pictures.line_picture(page, cut["outline"], "V2/2")          # FC1b's call: no owner-fix rule
+    row = next(r for r in ts.rows if r["label"] == "docA/p1/l02")
+    assert row["picture_sha256"] == hashlib.sha256(fc1b).hexdigest() and row["picture_ends"] == "5 % of the width"
+
+
+@t1c
+def test_a_card_not_listed_as_legacy_must_name_its_end_rule(sample_setup):
+    """training: Start receipt
+
+    Only the cards listed in records/legacy_picture_rule.toml (by id and sha256: the sample's, FC1b's) may omit
+    picture_ends; any other card is refused at load."""
+    from ghtr import cards
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    folder = sample_setup["records_root"] / "cards"
+    text = (folder / "C0001.toml").read_text(encoding="utf-8").replace('id = "C0001"', 'id = "C0099"')
+    (folder / "C0099.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(cards.CardError, match="C0099: names no end rule \\(picture_ends\\); only a listed legacy card may omit it"):
+        cards.load(cfg, "C0099")
+    assert cards.load(cfg, "C0001").id == "C0001"                     # listed, by its hash
+
+
+@t1c
+def test_a_legacy_sheet_carries_no_picture_rule_field(sample_setup, tmp_path):
+    """training: Start receipt"""
+    import json
+
+    from ghtr import cards, catalogue, testset, trainset
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+    cards.make_sheet(cfg, card, tests_home)
+    sheet = next((sample_setup["records_root"] / "sheets").rglob("sheet.json"))
+    assert "picture_rule" not in json.loads(sheet.read_text(encoding="utf-8"))
