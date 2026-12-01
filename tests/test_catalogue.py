@@ -121,7 +121,9 @@ def test_text_keyed_by_cut(sample_setup, home):
     first, fixed = cut_id(layout_box("l05")), cut_id(L05_FIX)
     assert [c["cut"] for c in l05["cuts"]] == [first, fixed] and l05["current_cut"] == fixed
     assert l05["text"] == "მეორე ჭრაზე"
-    assert {(t["cut"], t["text"]) for t in l05["texts"]} == {(first, "პირველ ჭრაზე"), (fixed, "მეორე ჭრაზე")}
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the first text on the first cut only
+    assert {(t["cut"], t["text"]) for t in l05["texts"]} == {(first, "პირველ ჭრაზე"), (fixed, "პირველ ჭრაზე"),
+                                                            (fixed, "მეორე ჭრაზე")}
 
 
 def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup, tmp_path):
@@ -131,9 +133,10 @@ def test_known_bad_old_text_on_a_recut_line_is_only_a_starting_text(sample_setup
     _add_save(sample_setup, home, "cuts", "cutfix/docA/p1/l04", "2026-01-07T09:30:00Z", box=[20, 200, 620, 252])
     l04 = _line(_build(sample_setup, home), "docA", "p1", "l04")
     assert l04["current_cut"] == cut_id([20, 200, 620, 252])
-    assert l04["text"] is None
-    assert l04["starting_text"] == {"text": "ერთი, ორი, სამი, ოთხი", "cut": cut_id(layout_box("l04")),
-                                    "note": "typed on an earlier picture"}
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: no current text
+    assert l04["text"] == "ერთი, ორი, სამი, ოთხი"
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the text a starting text on the layout cut
+    assert l04["starting_text"] is None
 
 
 # --- The owner's own cut fix counts as a look (Q4: within 2 minutes) -----------------------------------------------
@@ -154,7 +157,8 @@ def test_cut_fix_after_the_window_is_not_a_look(sample_setup, tmp_path):
     _add_save(sample_setup, home, "answers", "read/docB/p1/l01", "2026-01-07T09:00:00Z", text="ახალი", cut=cut_id(layout_box("l01")))
     _add_save(sample_setup, home, "cuts", "cutfix/docB/p1/l01", "2026-01-07T09:02:01Z", box=[20, 22, 620, 72])
     l01 = _line(_build(sample_setup, home), "docB", "p1", "l01")
-    assert l01["current_cut"] == cut_id([20, 22, 620, 72]) and l01["text"] is None   # 121 s: outside the window
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: no current text (121 s: outside the window)
+    assert l01["current_cut"] == cut_id([20, 22, 620, 72]) and l01["text"] == "ახალი"
 
 
 def test_recheck_on_the_new_cut_wins(sample_setup, home):
@@ -235,9 +239,12 @@ def test_test_line_needs_a_check(sample_setup, home):
     _add_save(sample_setup, home, "cuts", "cutfix/docT/p1/l01", "2026-01-07T09:20:00Z", box=[20, 24, 620, 74])
     cat = _build(sample_setup, home)
     t = _line(cat, "docT", "p1", "l01")
-    assert t["state"] == "needs a check" and t["text"] is None
-    assert t["starting_text"]["text"] == "საცდელი სტრიქონი"
-    assert cat.record["test_states"] == {"needs a check": 1}
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: "needs a check", no current text
+    assert t["state"] == "in test" and t["text"] == "საცდელი სტრიქონი"
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the text a starting text
+    assert t["starting_text"] is None
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: {"needs a check": 1}
+    assert cat.record["test_states"] == {}
 
 
 def test_known_bad_line_without_a_state_stops_the_build(sample_setup, home, monkeypatch):

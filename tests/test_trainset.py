@@ -312,13 +312,16 @@ def test_hand_labelled_weights(sample_setup, ledger_home):
     _plant(sample_setup, ledger_home, "cuts", "cutfix/docA/p1/l04", {"box": [20, 200, 620, 252]}, "recut")
     ts = _built(sample_setup, ledger_home)
     l04 = [r for r in ts.rows if r["label"] == "docA/p1/l04"][0]
-    assert (l04["weight"], l04["cut"]) == (2, cut_id(layout_box("l04")))          # the cut the text was typed on
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: (2, the layout's cut, the text unconfirmed)
+    assert (l04["weight"], l04["cut"]) == (6, cut_id([20, 200, 620, 252]))
     page = (sample_setup["data_root"] / "pages" / "docA" / "p1.png").read_bytes()
-    assert (_folder(sample_setup) / l04["picture"]).read_bytes() == crop(page, layout_box("l04"))
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the crop of the layout's cut
+    assert (_folder(sample_setup) / l04["picture"]).read_bytes() == crop(page, [20, 200, 620, 252])
     assert {r["label_source"] for r in ts.rows} == {"owner"}
-    assert ts.plan["rows"]["by_weight"] == {"confirmed": {"weight": 6, "rows": 4, "samples": 24},
-                                            "unconfirmed": {"weight": 2, "rows": 1, "samples": 2}}
-    assert ts.plan["rows"]["repeats"] == {"6": 4, "2": 1}
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: confirmed 4 rows / 24 samples and unconfirmed 1 row / 2 samples
+    assert ts.plan["rows"]["by_weight"] == {"confirmed": {"weight": 6, "rows": 5, "samples": 30}}
+    # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: {"6": 4, "2": 1}
+    assert ts.plan["rows"]["repeats"] == {"6": 5}
 
 
 def test_owner_text_beats_filters(sample_setup, ledger_home):

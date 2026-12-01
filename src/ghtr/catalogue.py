@@ -6,7 +6,7 @@ pages and layouts (pages_layout), the lines and their identities (lines_registry
 import functools
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timezone
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from .lines_registry import (cutter_changes, load_cutters, load_registry, new_li
                              settle_cut, settle_pictures, stop_if_owner_lines_vanished)
 from .pages_layout import layout_names, page_reader, read_layout, read_pages
 from .roots import records_home
-from .split import check_change, from_record, load
+from .split import ALIASES, check_change, from_record, load, load_aliases
 from .stops import BuildStopped, CatalogueError
 from .script import SHARE, script_of
 from .split import TEST_ROLES
@@ -121,33 +121,40 @@ def card_level_saves(records):
     return [{"key": k, "saves": n} for k, n in sorted(out.items())]
 
 
-def check_documents_named(cfg, split, pages, records):
-    """With real pages (a pages manifest), every document with a page, a layout or a machine label is named in the
-    split, or the build stops listing those that are not (the packaged sample keeps "a document not listed is
+def check_documents_named(cfg, split, pages, records, aliases=None):
+    """With real pages (a pages manifest), a document with a page, a layout or a machine label that the split does not
+    name is refused, never trained by default, and never hidden: it is returned to be listed with its line count (the
+    owner 2026-12-01: "yes, but it should't be hidden"; the packaged sample keeps "a document not listed is
     training"). A document named only by ledger saves cannot give a line: it is listed, its saves and owner texts
-    counted, and the build goes on. -> that list."""
+    counted, and the build goes on. -> (that list, the unlisted documents)."""
     from .pages_layout import manifest_rows
     from .roots import check_input
 
     if manifest_rows(cfg) is None:
-        return []
-    docs = {n.split("/")[0] for page in pages.values() for n in page["names"]}
+        return [], []
+    from .split import document_of
+
+    aliases = aliases or {}
+    docs = {page["doc"] for page in pages.values()}
     layout = check_input(cfg, "layout", "read")
-    docs |= {p.relative_to(layout).parts[0] for p in layout.rglob("*.json")} if layout.is_dir() else set()
-    docs |= {row["line"].split("/")[0] for row in labels.read_labels(cfg, labels.load_methods(cfg, len(records)))}
+    docs |= ({document_of(p.relative_to(layout).as_posix(), aliases) for p in layout.rglob("*.json")}
+             if layout.is_dir() else set())
+    docs |= {document_of(row["line"], aliases)
+             for row in labels.read_labels(cfg, labels.load_methods(cfg, len(records)))}
     missing = sorted(d for d in docs if d and d not in split.rows)
-    if missing:
-        n = len(missing)
-        raise BuildStopped(f"{n} document{'s are' if n != 1 else ' is'} in the data and not in the split: "
-                           f"{', '.join(missing)}")
     only = {}
     for r in records:
-        doc = doc_of_record(r)
-        if doc and doc not in split.rows:
+        doc = aliases.get(doc_of_record(r), doc_of_record(r))
+        if doc and doc not in split.rows and doc not in missing:
             row = only.setdefault(doc, {"doc": doc, "why": LEDGER_ONLY, "saves": 0, "owner_texts": 0})
             row["saves"] += 1
             row["owner_texts"] += r["kind"] == "answer" and bool(str(r["fields"].get("text", "")).strip())
-    return [only[d] for d in sorted(only)]
+    return [only[d] for d in sorted(only)], missing
+
+
+def unlisted_counts(unlisted, lines):
+    """Each real document the split does not name, by name, with its line count."""
+    return [{"doc": doc, "lines": sum(1 for x in lines.values() if x["doc"] == doc)} for doc in unlisted]
 
 
 def load_page_map(cfg):
@@ -219,10 +226,12 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     check_stamp(stamp, all_records, now)
     split = load(records_home(cfg, "split.toml"), records_home(cfg, "decisions"), len(all_records))
     check_change(from_record(previous["split"]) if previous else None, split)
-    pages = read_pages(cfg, split)
-    not_placed_documents = check_documents_named(cfg, split, pages, records)
+    aliases = load_aliases(records_home(cfg, ALIASES), records_home(cfg, "decisions"), len(records))
+    pages = read_pages(cfg, split, aliases)
+    not_placed_documents, unlisted = check_documents_named(cfg, split, pages, records, aliases)
+    split = replace(split, unlisted=frozenset(unlisted))
     held_back = {d["doc"] for d in not_placed_documents}
-    records_in = [r for r in records if doc_of_record(r) not in held_back]
+    records_in = [r for r in records if aliases.get(doc_of_record(r), doc_of_record(r)) not in held_back]
     layouts, without_layout = read_layout(cfg, pages)
     cutters = load_cutters(cfg, len(all_records))
     lines, by_key, changes, vanished = new_lines(pages, layouts, split, load_registry(cfg), cutters, keep_unmatched)
@@ -240,7 +249,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
         old_test["frozen_but_recut"] = recut
     for doc in not_placed_documents:
         for r in records:
-            if doc_of_record(r) == doc["doc"]:
+            if aliases.get(doc_of_record(r), doc_of_record(r)) == doc["doc"]:
                 accounting[r["kind"]]["not_applied"].append(
                     {"line": r["key"], "key": r["key"], "why": LEDGER_ONLY})
     page_bytes = page_reader(cfg)
@@ -282,6 +291,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     record["texts_on_a_later_fix"] = texts_on_a_later_fix(lines)
     if old_test is not None:
         record["old_test"] = old_test
+    if unlisted:                                 # only on real data, and only when the split misses a document
+        record["unlisted_documents"] = unlisted_counts(unlisted, lines)
     return Catalogue(pages, lines, conflicts, accounting, record)
 
 

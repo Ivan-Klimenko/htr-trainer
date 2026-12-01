@@ -21,12 +21,18 @@ class SplitError(Exception):
     pass
 
 
+NOT_IN_SPLIT = "not in the split"     # the role of a real document's lines when the split does not name it (never trains)
+
+
 @dataclass(frozen=True)
 class Split:
     rows: dict            # document -> {"role", "source"}
+    unlisted: frozenset = frozenset()    # real documents the split does not name: refused, listed (owner 2026-12-01)
 
     def role(self, doc):
-        return self.rows[doc]["role"] if doc in self.rows else "training"
+        if doc in self.rows:
+            return self.rows[doc]["role"]
+        return NOT_IN_SPLIT if doc in self.unlisted else "training"
 
 
 def check_source(doc, source, decisions_dir, ledger_count):
@@ -130,3 +136,33 @@ def load_tags(path, decisions_dir, ledger_count):
                              "decision")
         tags[doc] = {"script": row["script"], "kind": row.get("kind"), "source": row["source"]}
     return tags
+
+
+ALIASES = "document_aliases.toml"     # records: a document folder named by a title -> the document's number
+
+
+def load_aliases(path, decisions_dir, ledger_count):
+    """Document aliases (records file, owner's decisions; 2026-12-01: a title-named document is named by its number,
+    carried as an alias, files not renamed): folder name -> document name; no file, no aliases."""
+    if not Path(path).is_file():
+        return {}
+    with Path(path).open("rb") as f:
+        documents = tomllib.load(f).get("documents", {})
+    aliases = {}
+    for folder, row in documents.items():
+        check_source(folder, row.get("source"), decisions_dir, ledger_count)
+        author = not_the_owners(row["source"], decisions_dir)
+        if author:
+            raise SplitError(f"{folder}: alias source {row['source']} was written by {author}; an alias needs the "
+                             "owner's decision")
+        number = str(row.get("number") or "").strip()
+        if not number or "/" in number:
+            raise SplitError(f"{folder}: an alias names no document number")
+        aliases[folder] = number
+    return aliases
+
+
+def document_of(name, aliases):
+    """The document a page or layout name belongs to: its folder, or the folder's alias."""
+    folder = name.split("/")[0]
+    return aliases.get(folder, folder)
