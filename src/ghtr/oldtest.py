@@ -463,36 +463,42 @@ def current_picture(line, pages, crops):
     return crop((pages / line["page_names"][0]).read_bytes(), outline)
 
 
-def _shifted(a, dx, dy):
-    """The picture moved by (dx, dy), the edge repeated."""
-    import numpy as np
+def _shifted(image, dx, dy):
+    """The picture moved by (dx, dy), its edge rows and columns repeated into the space it leaves."""
+    from PIL import ImageChops
 
-    out = np.roll(a, (dy, dx), axis=(0, 1))
-    if dy > 0:
-        out[:dy] = out[dy:dy + 1]
-    elif dy < 0:
-        out[dy:] = out[dy - 1:dy]
+    w, h = image.size
+    out = ImageChops.offset(image, dx, dy)
     if dx > 0:
-        out[:, :dx] = out[:, dx:dx + 1]
+        out.paste(out.crop((dx, 0, dx + 1, h)).resize((dx, h)), (0, 0))
     elif dx < 0:
-        out[:, dx:] = out[:, dx - 1:dx]
+        out.paste(out.crop((w + dx - 1, 0, w + dx, h)).resize((-dx, h)), (w + dx, 0))
+    if dy > 0:
+        out.paste(out.crop((0, dy, w, dy + 1)).resize((w, dy)), (0, 0))
+    elif dy < 0:
+        out.paste(out.crop((0, h + dy - 1, w, h + dy)).resize((w, -dy)), (0, h + dy))
     return out
+
+
+def _mean_max(a, b):
+    from PIL import ImageChops, ImageStat
+
+    diff = ImageChops.difference(a, b)
+    return ImageStat.Stat(diff).mean[0], diff.getextrema()[1]
 
 
 def compare(new_png, old_png):
     """Two pictures of one line: the sizes, the max and mean absolute grey difference (the new picture resized to the
     old one's size), the shift check (the difference must not fall when the new picture is shifted by SHIFT_PX in x or
-    y), the threshold as numbers with its reason, and whether they are the same crop within it."""
-    import numpy as np
+    y), the threshold as numbers with its reason, and whether they are the same crop within it. Pillow only."""
     from PIL import Image
 
     new, old = Image.open(io.BytesIO(new_png)).convert("L"), Image.open(io.BytesIO(old_png)).convert("L")
     size_ok = abs(new.width - old.width) <= SIZE_TOLERANCE_PX and abs(new.height - old.height) <= SIZE_TOLERANCE_PX
-    a = np.asarray(new.resize(old.size, Image.BILINEAR), dtype=np.float64)
-    b = np.asarray(old, dtype=np.float64)
-    diff = np.abs(a - b)
-    mean_abs, max_abs = round(float(diff.mean()), 3), round(float(diff.max()), 3)
-    shifts = {f"{dx},{dy}": round(float(np.abs(_shifted(a, dx, dy) - b).mean()), 3)
+    a = new.resize(old.size, Image.BILINEAR)
+    mean, top = _mean_max(a, old)
+    mean_abs, max_abs = round(mean, 3), round(float(top), 3)
+    shifts = {f"{dx},{dy}": round(_mean_max(_shifted(a, dx, dy), old)[0], 3)
               for dx, dy in ((SHIFT_PX, 0), (-SHIFT_PX, 0), (0, SHIFT_PX), (0, -SHIFT_PX))}
     shift_check = "passes" if min(shifts.values()) >= mean_abs else "fails: the difference falls when shifted"
     return {"new_size": list(new.size), "old_size": list(old.size), "max_abs": max_abs, "mean_abs": mean_abs,

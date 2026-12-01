@@ -48,7 +48,6 @@ def undeclared(src):
     return out
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the comparison without numpy (0.2.21)")
 def test_every_third_party_import_is_declared_for_its_module():
     """release: Every requirement has a passing test"""
     assert undeclared(ROOT / "src" / "ghtr") == []
