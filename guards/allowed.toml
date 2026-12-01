@@ -605,3 +605,11 @@ why = "made-up planted text in the carried-synthetic tests"
 [[georgian]]
 sha256 = "abeca8513b4149bd5fc08838b25db78741b34bd3edba683114aec81f2d679904"
 why = "made-up planted text in the carried-synthetic tests"
+
+[[georgian]]
+sha256 = "85869bd18efb914c70384492e2fd2cf2b8fb08b8fda0479add765feb025b4344"
+why = "made-up planted text in the set-fix tests"
+
+[[georgian]]
+sha256 = "58c64a8d7ab0d586f1d9cf9c184ea73033b19a9d9dd89d53d4b8f185d21cf370"
+why = "made-up planted text in the set-fix tests"
