@@ -87,3 +87,32 @@ def test_the_official_read_is_as_labelled_and_the_own_rule_read_is_named_and_ref
     scoring.readout(cfg, {"m": [reads / "official"]}, "s1")             # the official door accepts it
     with pytest.raises(scoring.ScoreError, match="not official: the official score reads the test as labelled"):
         scoring.readout(cfg, {"m": [reads / "own"]}, "s2")
+
+
+
+@rr
+def test_the_official_read_refuses_a_scored_line_without_a_labelled_cut(sample_setup, tmp_path):
+    """reading: Read the way the model trained
+
+    The refusal test's own planted version: the shared sample as it is (exports 1-4, no export_5), whose headline
+    line docT/p1/l01 sits on the layout's cut. "As labelled" exists only for an owner's cut or a frozen crop; the
+    official read refuses the line by name (research, 2026-12-01); the line can be scored only under a separate,
+    named score."""
+    from conftest import sync_exports
+
+    from ghtr import cards, reading, testset, train, trainset
+
+    cfg, home = _setup(sample_setup, tmp_path)
+    sync_exports(sample_setup["data_root"], home, ("export_4.json",))
+    cat = _catalogue(cfg, home, tmp_path)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words", via="the test")
+    run = sample_setup["output_root"] / "train" / "m1"
+    train.run(cfg, "C0001", run)
+    with pytest.raises(reading.ReadError, match=r"docT/p1/l01: no labelled cut: not part of the as-labelled score"):
+        reading.read(cfg, run, "current", sample_setup["output_root"] / "reads" / "official")
+    assert not (sample_setup["output_root"] / "reads" / "official" / "reads.jsonl").exists()
