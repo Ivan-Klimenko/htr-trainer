@@ -95,7 +95,7 @@ def test_a_card_names_its_end_rule_and_the_default_is_the_old_builders(sample_se
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
     text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\n', 1)
     text = text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\n', 1)
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text + _scoring_section(), encoding="utf-8")   # corrected 2026-12-01: a card naming its rule scores
     assert cards.load(cfg, "C0001").trainset_params()["picture_ends"] == "1 body"
 
 
@@ -111,7 +111,8 @@ def test_the_sample_sheet_states_the_end_rule(sample_setup, tmp_path):
 
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
     text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\n', 1)
-    path.write_text(text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\n', 1),
+    path.write_text(text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\n', 1)
+                    + _scoring_section(),                         # corrected 2026-12-01: a card naming its rule scores
                     encoding="utf-8")
     cfg = load(sample_setup["config"])
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
@@ -125,6 +126,14 @@ def test_the_sample_sheet_states_the_end_rule(sample_setup, tmp_path):
     assert json.loads(sheet.read_text(encoding="utf-8"))["picture_rule"]["ends"] == "1 body"
 
 
+
+def _scoring_section():
+    """A minimal [scoring] section (the rule sentence as pinned in test_card_scoring)."""
+    from test_card_scoring import SCORING
+
+    rule = ("the official score reads each scored test line from the owner's cut exactly as saved, nothing added (no end "
+            "padding, no extra height); a frozen line from its frozen crop; it alone decides best")
+    return SCORING.format(rule=rule, scored=1, judged="official")
 
 t1c = pytest.mark.xfail(strict=True, reason="tests-first: FC1b's rule kept by default; new cards name theirs (2026-12-01)")
 LEGACY_WORDS = "as FC1b: ends on every cut, owner fixes included - a known difference from the old chain"

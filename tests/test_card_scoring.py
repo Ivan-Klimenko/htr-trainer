@@ -162,7 +162,8 @@ def test_the_version_record_carries_its_left_out_table_and_preflight_compares_th
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
     _, record = testset.read_version(tests_home, "test_v1")
-    table = record["left_out"]                                          # the version's own table, made at build
+    table = record["left_out_groups"]       # the version's own table, made at build (corrected: "left_out" holds the
+                                            # per-line list other code reads; the group table is a key of its own)
     assert isinstance(table, list) and all(set(g) == {"group", "count", "reason"} and isinstance(g["count"], int)
                                            for g in table)
 
