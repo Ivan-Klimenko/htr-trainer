@@ -26,7 +26,7 @@ def _png(w, h, value=255):
     return out.getvalue()
 
 
-def _setup(sample_setup, tmp_path, o2_text=True, o1_crop=None):
+def _setup(sample_setup, tmp_path, o2_text=True, o1_crop=None, o1_text_at="2026-01-08T10:01:00Z"):
     """docU: a test document whose page has no layout; the old-test input with two lines; the owner's saves on o1."""
     from ghtr import oldtest
     from ghtr.config import load
@@ -55,7 +55,7 @@ def _setup(sample_setup, tmp_path, o2_text=True, o1_crop=None):
     if o2_text:                      # corrected 2026-12-01: a frozen line is scored only with the owner's text
         add_saves(data, home, "answers", [("testread/docU/p1/o2", "2026-01-08T10:01:30Z", {"text": "made-up line two"})],
                   "u_text2")
-    add_saves(data, home, "answers", [("testread/docU/p1/o1", "2026-01-08T10:01:00Z", {"text": "made-up line one"})],
+    add_saves(data, home, "answers", [("testread/docU/p1/o1", o1_text_at, {"text": "made-up line one"})],
               "u_text")
     return load(sample_setup["config"]), home
 

@@ -36,3 +36,22 @@ def test_a_text_that_cannot_be_placed_never_crashes_the_build():
     line = {"label": "docU/p1/o9", "cuts": [], "current_cut": None,
             "saves": [{"kind": "answer", "n": 7, "utc": "2026-01-08T09:00:00Z", "fields": {"text": "made-up"}}]}
     assert texts.text_entries(line, fix_cuts={}) == []           # not placed: a conflict elsewhere, never a KeyError
+
+
+
+@tb
+def test_a_single_text_saved_before_the_lines_only_fix_is_its_current_text(sample_setup, tmp_path):
+    """catalogue: Every piece of owner work is accounted for
+
+    The owner's decision 5 in its plain form ("if I fix a boxes, I control consistency with the labels by myself"):
+    the line's one text, saved before its one cut fix, with no later text, is the line's current text on the owner's
+    cut; not a starting text; no conflict. The build record counts and names such lines."""
+    cfg, home = _setup(sample_setup, tmp_path, o1_text_at="2026-01-08T09:50:00Z")      # the fix is at 10:00
+    cat = _catalogue(cfg, home, tmp_path)
+    o1 = next(x for x in cat.lines.values() if x["label"] == "docU/p1/o1")
+    assert o1["text"] == "made-up line one" and o1["starting_text"] is None
+    fix_cut = o1["current_cut"]
+    assert fix_cut and fix_cut != "frozen"
+    assert [t["cut"] for t in o1["texts"]] == [fix_cut]
+    assert not [c for c in cat.conflicts if c.get("line") == "docU/p1/o1"]
+    assert cat.record["texts_on_a_later_fix"] == {"count": 1, "lines": ["docU/p1/o1"]}
