@@ -186,7 +186,6 @@ def test_a_row_made_on_an_owner_fix_takes_the_fix_saved_before_the_set_was_made(
         (x["stem"], x["why"]) for x in listed}
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: teacher rows as owner rows (0.2.14)")
 def test_teacher_page_rows_are_owner_rows(sample_setup, tmp_path, capsys):
     """labels: Order of truth for a training label
 

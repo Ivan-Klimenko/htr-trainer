@@ -17,12 +17,10 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-teacher = pytest.mark.xfail(strict=True, reason="tests-first: teacher keys, the carry's cut, unknown flags (0.2.14)")
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
 
-@teacher
 @pytest.mark.parametrize("about, want", [
     ("docA/teacher/teacher__docA__p1__l01", ("docA/p1/l01", None)),
     ("docA/teacher/teacher__docB__p1__l01", ("docA/teacher/teacher__docB__p1__l01",
@@ -54,7 +52,6 @@ def _build(sample_setup, tmp_path):
     return cfg, catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
 
 
-@teacher
 def test_a_teacher_key_reaches_its_line(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for"""
     _add(sample_setup, "answers", [{"key": "read/docB/teacher/teacher__docB__p1__l01", "at": "2026-01-08T10:00:00Z",
@@ -65,7 +62,6 @@ def test_a_teacher_key_reaches_its_line(sample_setup, tmp_path):
     assert not [c for c in cat.conflicts if c["kind"] == "owner work attached to no line"]
 
 
-@teacher
 def test_an_imported_answer_is_carried_to_an_old_desk_fix_within_two_minutes(sample_setup, tmp_path):
     """catalogue: A text belongs to the cut it was checked on"""
     from ghtr import texts
@@ -83,7 +79,6 @@ def test_an_imported_answer_is_carried_to_an_old_desk_fix_within_two_minutes(sam
     assert inspect.getsource(texts).count("cut_id(") == 1          # one function turns a fix into a cut id
 
 
-@teacher
 def test_an_unknown_owner_flag_takes_the_line_out_of_training(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads"""
     from ghtr import cards, trainset
@@ -96,7 +91,6 @@ def test_an_unknown_owner_flag_takes_the_line_out_of_training(sample_setup, tmp_
     assert not any(r["label"] == "docA/p1/l01" for r in ts.rows)
 
 
-@teacher
 def test_card_level_saves_are_not_documents(sample_setup, tmp_path):
     """catalogue: The split is a records file changed only by decisions"""
     import shutil

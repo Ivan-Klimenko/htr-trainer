@@ -155,8 +155,36 @@ def _edge_extended(image, margin):
     return out
 
 
+def _window(image, margin, box):
+    """The part `box` (x0, y0, x1, y1, in the coordinates of the page edge-extended by `margin`) of that extended page,
+    made without the whole copy: the page's pixels where they are, its edge pixels repeated where the box leaves it."""
+    from PIL import Image
+
+    w, h = image.size
+    x0, y0, x1, y1 = box
+    inner = (max(0, x0 - margin), max(0, y0 - margin), min(w, x1 - margin), min(h, y1 - margin))
+    core = image.crop(inner)
+    left, top = inner[0] + margin - x0, inner[1] + margin - y0
+    right, bottom = x1 - (inner[2] + margin), y1 - (inner[3] + margin)
+    out = Image.new(image.mode, (x1 - x0, y1 - y0))
+    out.paste(core, (left, top))
+    cw, ch = core.size
+    if left:
+        out.paste(core.crop((0, 0, 1, ch)).resize((left, ch)), (0, top))
+    if right:
+        out.paste(core.crop((cw - 1, 0, cw, ch)).resize((right, ch)), (left + cw, top))
+    full = x1 - x0
+    if top:
+        out.paste(out.crop((0, top, full, top + 1)).resize((full, top)), (0, 0))
+    if bottom:
+        out.paste(out.crop((0, top + ch - 1, full, top + ch)).resize((full, bottom)), (0, top + ch))
+    return out
+
+
 def _warp(image, region):
-    """The region (tl, tr, bl, width, height) warped upright, the edge repeated; -> (picture, how far it reaches past)."""
+    """The region (tl, tr, bl, width, height) warped upright, the edge repeated; -> (picture, how far it reaches past).
+    Only the window the region samples (and 2 px around it, kept to the extended page) is made, never a full copy; the
+    bytes equal those of warping the whole edge-extended page (tests: the 0.2.13 reference)."""
     from PIL import Image
 
     a, b, c, width, height = region
@@ -164,10 +192,15 @@ def _warp(image, region):
     w, h = image.size
     past = max(max(-x, x - w, -y, y - h, 0) for x, y in (a, b, c, d))
     margin = int(math.ceil(past)) + 2 if past > 0 else 0
-    source = _edge_extended(image, margin)
+    xs, ys = [p[0] + margin for p in (a, b, c, d)], [p[1] + margin for p in (a, b, c, d)]
+    box = (max(0, math.floor(min(xs)) - 2), max(0, math.floor(min(ys)) - 2),
+           min(w + 2 * margin, math.ceil(max(xs)) + 2), min(h + 2 * margin, math.ceil(max(ys)) + 2))
+    full = (box[0] == 0 and box[1] == 0 and box[2] == w + 2 * margin and box[3] == h + 2 * margin)
+    source = _edge_extended(image, margin) if full else _window(image, margin, box)
+    ox, oy = (0, 0) if full else (box[0], box[1])
     out_w, out_h = max(1, round(width)), max(1, round(height))
-    coeffs = ((b[0] - a[0]) / out_w, (c[0] - a[0]) / out_h, a[0] + margin,
-              (b[1] - a[1]) / out_w, (c[1] - a[1]) / out_h, a[1] + margin)
+    coeffs = ((b[0] - a[0]) / out_w, (c[0] - a[0]) / out_h, a[0] + margin - ox,
+              (b[1] - a[1]) / out_w, (c[1] - a[1]) / out_h, a[1] + margin - oy)
     return source.transform((out_w, out_h), Image.AFFINE, coeffs, resample=Image.BILINEAR), past
 
 
@@ -177,14 +210,18 @@ def _png_bytes(image):
     return out.getvalue()
 
 
-def make_straight(page_bytes, outline, baseline=None):
+def make_straight(page_bytes, outline, baseline=None, image=None):
     """{"T", "V2", "edge", "decoder"}: the line straightened from its frame (T/2) and the taller picture (V2/2) stored
     at the old builder's height rule; the edge record says how far the frame reaches past the page."""
     from PIL import Image
 
-    with Image.open(io.BytesIO(page_bytes)) as opened:
-        fmt = opened.format
-        image = opened.convert("RGB")
+    if image is None:                                      # a caller making many lines decodes the page once
+        with Image.open(io.BytesIO(page_bytes)) as opened:
+            fmt = opened.format
+            image = opened.convert("RGB")
+    else:
+        with Image.open(io.BytesIO(page_bytes)) as opened:   # the header only, for the decoder record
+            fmt = opened.format
     frame = writing_frame(outline, baseline)
     if math.dist(frame[0], frame[1]) < 1 or math.dist(frame[0], frame[3]) < 1:
         raise PictureError(f"an empty outline {outline}")

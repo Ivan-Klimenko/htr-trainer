@@ -160,25 +160,37 @@ def stop_if_owner_lines_vanished(vanished, routed):
 def current_entry(line):
     return next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
 
-def line_pictures(page_bytes, outline, band, straight, baseline):
+def line_pictures(page_bytes, outline, band, straight, baseline, image=None):
     """(the pictures' summary, whether the picture looks empty) of one line's current cut; PictureError when none."""
     if straight:
-        made = make_straight(page_bytes, outline, baseline)
+        made = make_straight(page_bytes, outline, baseline, image=image)
         return summary_straight(made), is_empty(made["T"]["bytes"])
     made = make(page_bytes, outline, band)
     return summary(made), is_empty(made["T"]["bytes"])
 
 
 def pictures_of_page(page_bytes, items):
-    """A worker's part: every listed line of one page -> (id, summary, empty) or (id, None, the error)."""
+    """A worker's part: every listed line of one page, the page decoded once -> ([(id, summary, empty) or (id, None,
+    the error)], megapixels, seconds)."""
+    import io
+    import time
+
+    from PIL import Image
+
+    began = time.monotonic()
+    image, megapixels = None, 0.0
+    if any(item[3] for item in items):
+        with Image.open(io.BytesIO(page_bytes)) as opened:
+            image = opened.convert("RGB")
+        megapixels = image.size[0] * image.size[1] / 1e6
     out = []
     for line_id, outline, band, straight, baseline in items:
         try:
-            pictures, empty = line_pictures(page_bytes, outline, band, straight, baseline)
+            pictures, empty = line_pictures(page_bytes, outline, band, straight, baseline, image if straight else None)
             out.append((line_id, pictures, empty))
         except PictureError as e:
             out.append((line_id, None, str(e)))
-    return out
+    return out, megapixels, time.monotonic() - began
 
 
 def picture_job(line, straight):
@@ -196,20 +208,60 @@ def settle_pictures(lines, page_bytes, workers):
     by_page = {}
     for line in lines.values():
         by_page.setdefault(line["page"], []).append(line)
-    results = {}
+    results, progress = {}, Progress(len(by_page), len(lines))
+
+    def take(group, part):
+        made, megapixels, seconds = part
+        for line_id, pictures, extra in made:
+            results[line_id] = (pictures, extra)
+        progress.page(group[0]["page_names"][0], len(group), megapixels, seconds)
+
     if workers <= 1:                           # serial: the same parts, in this process
         for group in by_page.values():
-            for line_id, pictures, extra in pictures_of_page(page_bytes(group[0]),
-                                                             [picture_job(x, x["_straight"]) for x in group]):
-                results[line_id] = (pictures, extra)
-        return _apply_pictures(lines, results)
-    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
-        futures = [pool.submit(pictures_of_page, page_bytes(group[0]), [picture_job(x, x["_straight"]) for x in group])
-                   for group in by_page.values()]
-        for future in futures:
-            for line_id, pictures, extra in future.result():
-                results[line_id] = (pictures, extra)
+            take(group, pictures_of_page(page_bytes(group[0]), [picture_job(x, x["_straight"]) for x in group]))
+    else:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+            futures = [(group, pool.submit(pictures_of_page, page_bytes(group[0]),
+                                           [picture_job(x, x["_straight"]) for x in group]))
+                       for group in by_page.values()]
+            for group, future in futures:
+                take(group, future.result())
+    progress.end()
     _apply_pictures(lines, results)
+
+
+PROGRESS_SECONDS = 60
+
+
+class Progress:
+    """The pictures' progress in the build's log (stderr): pages and lines done of their totals at most once per
+    PROGRESS_SECONDS, and at the end the ten slowest pages."""
+
+    def __init__(self, pages, lines):
+        import time
+
+        self.pages, self.lines, self.done_pages, self.done_lines, self.slow = pages, lines, 0, 0, []
+        self.said, self.clock = None, time.monotonic
+
+    def page(self, name, lines, megapixels, seconds):
+        import sys
+
+        self.done_pages += 1
+        self.done_lines += lines
+        self.slow = sorted(self.slow + [(seconds, megapixels, name)], reverse=True)[:10]
+        now = self.clock()
+        if self.said is None or now - self.said >= PROGRESS_SECONDS or self.done_pages == self.pages:
+            print(f"pictures: pages {self.done_pages} / {self.pages}, lines {self.done_lines} / {self.lines}",
+                  file=sys.stderr, flush=True)
+            self.said = now
+
+    def end(self):
+        import sys
+
+        print("slowest pages:", file=sys.stderr)
+        for seconds, megapixels, name in self.slow:
+            print(f"  {name} {megapixels:.1f} MP, {seconds:.2f} s", file=sys.stderr)
+        sys.stderr.flush()
 
 
 def _apply_pictures(lines, results):

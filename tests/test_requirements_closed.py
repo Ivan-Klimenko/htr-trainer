@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {"test_straight.py": "the fast picture path", "test_parallel_pictures.py": "progress and slowest pages", "test_teacher_keys.py": "teacher keys, carry cut, unknown flags", "test_machine_import.py": "teacher rows as owner rows"}    # tests-first files of the step in progress
+BUILDING = {}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 

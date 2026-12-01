@@ -3,6 +3,7 @@ registry, the split and the owner ledger, starting from a fresh desk stamp. The 
 pages and layouts (pages_layout), the lines and their identities (lines_registry), the saves, cuts, texts and states
 (texts), the record. A build that cannot be explained stops with BuildStopped.
 """
+import functools
 import json
 import math
 from dataclasses import dataclass
@@ -90,10 +91,34 @@ def settle_state(line):
 LEDGER_ONLY = "not placed: no role, no page"
 
 
+@functools.lru_cache(maxsize=1)
+def _rules():
+    return routing.load_rules()
+
+
 def doc_of_record(r):
-    """The document a ledger save names, or None (a message names no document)."""
-    key = r.get("key", "")
-    return key.split("/")[1] if key.count("/") >= 1 and key.split("/")[0] != "msg" else None
+    """The document a ledger save names: from a line or document key only (a card-level save, a message, names no
+    document), or None."""
+    where = routing.route(r.get("key", ""), _rules())
+    if where["target"] in ("line", "test line", "document") or names_a_document(where):
+        return str(where.get("about", "")).split("/")[0] or None
+    return None
+
+
+def names_a_document(where):
+    """A card question whose route's first part is a document (the script card) names that document."""
+    return where["target"] == "card question" and _rules()[where["card"]]["parts"][0] == "doc"
+
+
+def card_level_saves(records):
+    """Saves on question cards and other card-level keys, by card and set: never documents."""
+    out = {}
+    for r in records:
+        where = routing.route(r.get("key", ""), _rules())
+        if where["target"] == "card question" and not names_a_document(where):
+            key = "/".join(r["key"].split("/")[:2])
+            out[key] = out.get(key, 0) + 1
+    return [{"key": k, "saves": n} for k, n in sorted(out.items())]
 
 
 def check_documents_named(cfg, split, pages, records):
@@ -230,7 +255,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
               "lines_without_match": sorted(x["id"] for x in lines.values() if x["unmatched"]),
               "machine_labels": machine, "tag_proposals": propose_tags(lines),
               "empty_picture_candidates": sorted(x["label"] for x in lines.values() if x.get("empty_candidate")),
-              "not_checkable": not_checkable, **straight_counts(lines, geometry), "not_placed_documents": not_placed_documents,
+              "not_checkable": not_checkable, **straight_counts(lines, geometry),
+              "card_level_saves": card_level_saves(records), "not_placed_documents": not_placed_documents,
               "owner_texts": owner_text_counts(lines, conflicts, sum(
                   1 for x in accounting["answer"]["not_applied"] if x["why"] == NOT_CHECKABLE))}
     return Catalogue(pages, lines, conflicts, accounting, record)

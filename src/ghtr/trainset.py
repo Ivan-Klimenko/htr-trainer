@@ -16,6 +16,8 @@ from .machine_rows import (without_writer, cap_writers, check_accounting, doubt_
                            machine_outcome, machine_plan, make_machine_row, readings)
 
 from .cuts import PICTURE_KIND
+from .texts import FLAGS
+from .texts import flags as flags_of
 from .real_rows import (KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .pages_layout import page_store
@@ -61,6 +63,10 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             raise TrainSetError(f"{line['label']}: the approved run had the owner's text here, and the ledger has none")
         if waiting and set(line["page_names"]) & waiting:   # B2: no machine label beside an owner text not placed
             reasons[line["id"]] = WAITING_OWNER
+            continue
+        unknown = sorted(v for v in flags_of(line) - set(FLAGS) if v)
+        if unknown:                                         # an owner's flag the package does not know: never silent
+            reasons[line["id"]] = f"an owner's flag this package does not know ({unknown[0]!r}): for a look"
             continue
         if line.get("turned"):                             # the cutter's direction, or a turned cut: a look first
             reasons[line["id"]] = NOT_UPRIGHT

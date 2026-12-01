@@ -67,7 +67,6 @@ def test_a_failing_page_in_a_worker_stops_the_build_named(sample_setup, tmp_path
         _build(sample_setup, tmp_path, 3, False)
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: the build's progress and slowest pages (0.2.14)")
 @pytest.mark.parametrize("workers", [1, 2])
 def test_the_build_says_its_progress_and_its_slowest_pages(sample_setup, tmp_path, capsys, monkeypatch, workers):
     """catalogue: One record per physical line

@@ -129,7 +129,8 @@ def test_answers_without_a_cut_take_the_cut_the_old_catalogue_held(sample_setup,
                             previous=None)
     assert _states(built) == want
     counts = built.record["owner_texts"]
-    assert set(counts) == {"current", "on an owner fix", "needs a check", "not placed", "not checkable"}
+    assert set(counts) == {"current", "on an owner fix", "carried by the two-minute rule", "needs a check",
+                           "not placed", "not checkable"}
     assert counts["not placed"] == 0
 
 

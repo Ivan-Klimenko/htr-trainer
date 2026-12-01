@@ -340,7 +340,6 @@ def _reference_warp(image, region):
     return source.transform((out_w, out_h), Image.AFFINE, coeffs, resample=Image.BILINEAR)
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: decode once, crop before the warp (0.2.14)")
 @pytest.mark.parametrize("frame", [
     FRAME,                                                          # slanted, inside
     [[50, -12], [350, -12], [350, 40], [50, 40]],                   # past the top

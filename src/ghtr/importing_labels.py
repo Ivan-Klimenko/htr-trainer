@@ -107,7 +107,9 @@ def import_labels(cfg, name, catalogue_run, made_before, owner_words):
         reading = {"line": key, "cut": cut, "method": METHOD, "text": row["text"], "agreement": None,
                    "doubt": row.get("mask_spans") or [], "writer": rule.get("writer"), "guard": "kept",
                    "rule": rule["rule"], "repeats": entry["repeats"], "stem": base}
-        if rule["rule"] == "owner":
+        if base.startswith("teacher__"):                 # the old builder weighted teacher-page rows as owner rows
+            reading["rule"] = "a teacher-page row (an owner row of the old builder)"
+        if rule["rule"] == "owner" or base.startswith("teacher__"):
             reading["owner_row"] = True
         rows.append(reading)
     data = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")

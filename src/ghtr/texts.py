@@ -92,8 +92,10 @@ def assign_imported_cuts(line, fix_cuts, conflicts):
             continue
         save["fields"] = {**save["fields"], "cut": cut, "cut_assigned": IMPORTED_RULE}
 
-def text_entries(line):
-    """Every owner text with the cut it belongs to: typed on it, or carried to a cut the owner made within the window."""
+def text_entries(line, fix_cuts=None):
+    """Every owner text with the cut it belongs to: typed on it, or carried to a cut the owner made within the window
+    (the fix's cut from the one map apply_cut_fixes made)."""
+    fix_cuts = fix_cuts if fix_cuts is not None else apply_cut_fixes(dict(line, cuts=list(line.get("cuts", []))))
     fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
     entries = []
     for save in (s for s in line["saves"] if s["kind"] == "answer"):
@@ -104,16 +106,16 @@ def text_entries(line):
             continue                   # a recording time is not the moment the owner acted: no own-cut-fix carry
         for fix in fixes:
             seconds = (utc_moment(fix["utc"]) - utc_moment(save["utc"])).total_seconds()
-            fixed_cut = cut_id(fix["fields"].get("corners") or fix["fields"]["box"])
+            fixed_cut = fix_cuts[fix["n"]]
             if 0 <= seconds <= OWN_CUT_FIX_SECONDS and fixed_cut != typed["cut"]:
                 entries.append({**typed, "cut": fixed_cut, "ledger": fix["n"], "utc": fix["utc"],
                                 "checked_by": "own cut fix"})
     return sorted(entries, key=lambda e: (e["utc"], e["ledger"]))
 
-def resolve_texts(line, conflicts):
+def resolve_texts(line, conflicts, fix_cuts=None):
     known = {c["cut"] for c in line["cuts"]}
     line["texts"] = []
-    for entry in text_entries(line):
+    for entry in text_entries(line, fix_cuts):
         if entry["cut"] not in known:
             conflicts.append({"kind": "answer on a cut the line does not have", "line": line["label"],
                               "ledger": entry["ledger"]})
@@ -157,12 +159,22 @@ def test_state(line):
     return "unanswered", "The owner has not typed this line yet."
 
 OLD_PAGE_ID = re.compile(r"^[0-9a-f]{16}$")
+TEACHER_STEM = re.compile(r"^teacher__(?P<doc>.+)__(?P<page>[^_]+(?:_[^_]+)*)__(?P<line>l\d+)$")
 NOT_CHECKABLE = "not checkable in this build (no layout yet)"
 
 
 def placed_key(about, page_map):
     """A line key with an old page id (md5[:16] of the page) -> the key by the page's name; (key, why not placed)."""
     parts = about.split("/")
+    if len(parts) == 3 and parts[1] == "teacher":               # the old desk's teacher cards: the whole stem
+        m = TEACHER_STEM.match(parts[2])
+        if m is None:
+            return about, "saved, not applied: a teacher stem that does not parse"
+        if m["doc"] != parts[0]:
+            return about, f"saved, not applied: the teacher stem names another document ({m['doc']})"
+        return f"{parts[0]}/{m['page']}/{m['line']}", None
+    if len(parts) == 3 and parts[1] == "old":
+        return about, "saved, not applied: an old-form key (old), not placed in this build"
     if len(parts) == 3 and OLD_PAGE_ID.match(parts[1]):
         name = (page_map or {}).get(parts[1])
         if name is None:
@@ -205,12 +217,16 @@ def attach(routed, lines, by_key, accounting, conflicts, page_map=None, no_layou
 def owner_text_counts(lines, conflicts, not_checkable_answers):
     """Owner texts by what became of them: the current text on the current cut, on an owner fix, a starting text that
     needs a check, not placed, not checkable in this build."""
-    out = {"current": 0, "on an owner fix": 0, "needs a check": 0, "not placed": 0,
-           "not checkable": not_checkable_answers}
+    out = {"current": 0, "on an owner fix": 0, "carried by the two-minute rule": 0, "needs a check": 0,
+           "not placed": 0, "not checkable": not_checkable_answers}
     for line in lines.values():
         if not any(s["kind"] == "answer" for s in line["saves"]):
             continue
         if line.get("text") is not None:
+            last = [e for e in line.get("texts", []) if e["cut"] == line["current_cut"]]
+            if last and last[-1]["checked_by"] == "own cut fix":
+                out["carried by the two-minute rule"] += 1
+                continue
             cut = next((c for c in line["cuts"] if c["cut"] == line["current_cut"]), {})
             out["on an owner fix" if str(cut.get("by", "")).startswith("ledger") else "current"] += 1
         elif line.get("starting_text"):
@@ -248,7 +264,7 @@ def settle_texts(line, conflicts, page_size=None):
     line["saves"].sort(key=lambda s: (s["utc"], s["n"]))
     fix_cuts = apply_cut_fixes(line, page_size)
     assign_imported_cuts(line, fix_cuts, conflicts)
-    resolve_texts(line, conflicts)
+    resolve_texts(line, conflicts, fix_cuts)
     for value in sorted(flags(line) - set(FLAGS)):
         conflicts.append({"kind": f"unknown flag value {value!r}", "line": line["label"], "ledger": None})
 
