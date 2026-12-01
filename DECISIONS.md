@@ -39,3 +39,6 @@ GOAL.md holds the definition of "done"; this list holds the decisions taken whil
 | 2026-12-01 | Fonts with no stated licence are recorded as "no licence" (not "research use"). | "I think that absence of the licence could be 'no licence'" |
 | 2026-12-01 | Old and new line pictures look the same to the owner (the side-by-side sheet). | "same" |
 | 2026-12-01 | The teacher's geography page stays held for now (not teacher test, not teacher training). | "held for now" |
+| 2026-12-01 | Decides the open row above on straightening: the pictures requirement says a line is straightened from its outline, as the old project made it. | "2 straighten, as the old project did" |
+| 2026-12-01 | Decides the open row above on exclusions: the owner's exclusion of a line belongs to the line and stays in force whatever happens to its cut, until the owner lifts it. Tests first. | "6 yes" |
+| 2026-12-01 | Decides the open row above on the title-named document: it is training, like the rest of its set, and is named by its number like the other documents (carried as an alias in the records, not by renaming files); the owner asks what metadata exists per document besides the number. | "8 yes, let's name it as our other documents. Do we have some meta with the info, besides the number?" |
