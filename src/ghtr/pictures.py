@@ -230,7 +230,10 @@ def make_straight(page_bytes, outline, baseline=None, image=None, owner_fix=Fals
     ends = 0.0 if owner_fix else ENDS
     t_image, past = _warp(image, _sampled(frame, 0, 0, ends))
     height = math.dist(frame[0], frame[3])
-    extra = V2_EXTRA * height * BODY_PER_HEIGHT
+    if owner_fix:                                          # the old fix script (509): body from the plain crop's rounded height
+        extra = V2_EXTRA * t_image.height * BODY_PER_HEIGHT
+    else:
+        extra = V2_EXTRA * height * BODY_PER_HEIGHT
     v_image, past_v = _warp(image, _sampled(frame, extra, extra, ends))
     stored = max(STORED_HEIGHT, round(STORED_HEIGHT * v_image.height / t_image.height))
     v_image = v_image.resize((max(1, round(v_image.width * stored / v_image.height)), stored), Image.LANCZOS)

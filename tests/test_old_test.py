@@ -241,7 +241,6 @@ def test_the_comparison_has_a_shift_check_and_the_set_threshold():
     assert oldtest.compare(png(base[:, :398]), png(base))["within"] is False   # 2 px narrower: outside 1 px
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: an owner fix's taller picture by the old fix script's rounding (2026-12-01)")
 def test_an_owner_fix_v2_height_follows_the_old_fix_scripts_rounding():
     """cuts-and-views: One outline per line, two pictures
 
