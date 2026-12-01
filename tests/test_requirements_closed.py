@@ -15,7 +15,7 @@ import stray
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
-BUILDING = {}    # tests-first files of the step in progress
+BUILDING = {"test_set_holdouts.py": "the set's hold-outs, workers, one pass"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
