@@ -555,3 +555,32 @@ def test_the_receipt_carries_the_configurations_hash(ready):
     cfg.path.write_text(cfg.path.read_text(encoding="utf-8") + "# a hand change\n", encoding="utf-8")
     with pytest.raises(train.TrainingStopped, match=r"^configuration: .* changed since the training set was built"):
         train.check_receipt(cfg, card, train.receipt(cfg, card))
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: validation at every checkpoint (0.2.16)")
+def test_every_checkpoint_has_its_validation_off_the_cadence(sample_setup, tmp_path):
+    """training: Saved model and evaluation
+
+    The old run saved at the end and 1,000 and 2,000 steps before it, whatever its cadence; the trainer validates at
+    every checkpoint step (and at the last step) as well as at the cadence, so a checkpoint off the cadence has its
+    validation by construction."""
+    __import__("torch")
+    from ghtr import cards, catalogue, testset, train, trainset
+
+    path = sample_setup["records_root"] / "cards" / "C0001.toml"
+    text = path.read_text(encoding="utf-8")
+    assert "checkpoints = [10, 20]" in text
+    path.write_text(text.replace("checkpoints = [10, 20]", "checkpoints = [7, 20]"), encoding="utf-8")
+    cfg = _cfg(sample_setup)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words: run the sample card", via="the test")
+    train.run(cfg, "C0001", tmp_path / "run")
+    curve = [json.loads(x) for x in (tmp_path / "run" / "curve.jsonl").read_text(encoding="utf-8").splitlines()]
+    validated = {p["step"] for p in curve if "validation_loss" in p}
+    assert {5, 7, 10, 15, 20} <= validated
