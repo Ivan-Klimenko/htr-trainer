@@ -26,7 +26,7 @@ def _png(w, h, value=255):
     return out.getvalue()
 
 
-def _setup(sample_setup, tmp_path):
+def _setup(sample_setup, tmp_path, o2_text=True, o1_crop=None):
     """docU: a test document whose page has no layout; the old-test input with two lines; the owner's saves on o1."""
     from ghtr import oldtest
     from ghtr.config import load
@@ -39,7 +39,7 @@ def _setup(sample_setup, tmp_path):
                      encoding="utf-8")
     folder = data / "old_test"
     (folder / "crops").mkdir(parents=True)
-    (folder / "crops" / "o1.png").write_bytes(_png(600, 40))
+    (folder / "crops" / "o1.png").write_bytes(o1_crop(data) if o1_crop else _png(600, 40))
     (folder / "crops" / "o2.png").write_bytes(_png(500, 38, 240))
     rows = [{"stem": "nplg__docU__docU__p01__l01", "doc": "docU", "set": "main", "text": "made-up line one",
              "image": "o1.png", "cut": "owner fix 2026-01-08"},
@@ -52,6 +52,9 @@ def _setup(sample_setup, tmp_path):
     sample_setup["config"].write_text(text.replace("[inputs]\n", '[inputs]\n"old_test" = ["read", "list"]\n'), encoding="utf-8")
     home = sync_exports(data, tmp_path / "ledger", EXPORTS)
     add_saves(data, home, "cuts", [("cutfix/docU/p1/o1", "2026-01-08T10:00:00Z", {"box": [12, 20, 612, 60]})], "u_cut")
+    if o2_text:                      # corrected 2026-12-01: a frozen line is scored only with the owner's text
+        add_saves(data, home, "answers", [("testread/docU/p1/o2", "2026-01-08T10:01:30Z", {"text": "made-up line two"})],
+                  "u_text2")
     add_saves(data, home, "answers", [("testread/docU/p1/o1", "2026-01-08T10:01:00Z", {"text": "made-up line one"})],
               "u_text")
     return load(sample_setup["config"]), home
@@ -92,6 +95,7 @@ def test_the_test_version_carries_both_lines_and_marks_the_frozen_one(sample_set
     assert set(version.record["old_test_comparison"]) == {"docU/p1/o1"}
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: the headline line names both counts (2026-12-01)")
 def test_the_acceptance_command_reports_every_line_and_the_headline_with_and_without_frozen(sample_setup, tmp_path,
                                                                                          capsys):
     """test-sets: Frozen versions; the newest is current"""
@@ -105,7 +109,7 @@ def test_the_acceptance_command_reports_every_line_and_the_headline_with_and_wit
     code = main(["test", "accept", "--config", str(sample_setup["config"])])
     out = capsys.readouterr().out
     assert "docU/p1/o1" in out and "docU/p1/o2" in out
-    assert "headline: 2 lines; without the frozen lines: 1" in out
+    assert "headline: old-test lines 2 (without the frozen lines: 1); the version's whole headline: " in out   # corrected 2026-12-01: both counts
     report = json.loads((sample_setup["output_root"] / "test-accept" / "latest.json").read_text(encoding="utf-8"))
     assert [x["label"] for x in report["lines"]][-2:] == ["docU/p1/o1", "docU/p1/o2"]
     assert code == (0 if report["passed"] else 1)
@@ -178,3 +182,97 @@ def test_an_owner_excluded_old_test_line_stays_excluded_after_a_later_cut_fix(sa
     entries = json.loads((sample_setup["data_root"] / "old_test" / "entries.json").read_text(encoding="utf-8"))["entries"]
     report = oldtest.acceptance(version.rows, entries, excluded={"docU/p1/o3": o3["reason"]})
     assert report["summary"].get("excluded by the owner") == 1
+
+
+
+fix = pytest.mark.xfail(strict=True, reason="tests-first: frozen-line rules, the split counts, a passing acceptance (2026-12-01)")
+
+
+@fix
+def test_a_frozen_line_without_an_owner_text_is_listed_and_not_scored(sample_setup, tmp_path):
+    """test-sets: Owner changes enter only through the ledger
+
+    A line's text is the owner's ledger text or a text with a named source; a frozen line with none is created, listed
+    "no owner text in the ledger", reported in the acceptance and not scored."""
+    from ghtr import oldtest, testset
+
+    cfg, home = _setup(sample_setup, tmp_path, o2_text=False)
+    cat = _catalogue(cfg, home, tmp_path)
+    o2 = next(x for x in cat.lines.values() if x["label"] == "docU/p1/o2")
+    assert o2["text"] is None and o2["state"] == "no owner text in the ledger"
+    version = testset.build(cfg, cat, NOW, sample_setup["records_root"] / "tests")
+    assert "docU/p1/o2" not in {r["label"] for r in version.rows}
+    entries = json.loads((sample_setup["data_root"] / "old_test" / "entries.json").read_text(encoding="utf-8"))["entries"]
+    report = oldtest.acceptance(version.rows, entries, no_owner_text=["docU/p1/o2"])
+    line = next(x for x in report["lines"] if x["label"] == "docU/p1/o2")
+    assert line["state"] == "no owner text in the ledger" and not report["passed"]
+
+
+@fix
+def test_a_cut_fix_on_a_frozen_line_stops_the_build_by_name(sample_setup, tmp_path):
+    """test-sets: No line leaves a test silently"""
+    from ghtr import catalogue
+
+    cfg, home = _setup(sample_setup, tmp_path)
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docU/p1/o2", "2026-01-08T12:00:00Z",
+                                                          {"box": [10, 80, 510, 118]})], "u_frozen_fix")
+    with pytest.raises(catalogue.CatalogueError,
+                       match=r"docU/p1/o2: cut fix on a frozen line: the old test read a fixed picture"):
+        _catalogue(cfg, home, tmp_path)
+
+
+@fix
+def test_exclude_and_no_text_are_counted_apart_and_never_scored(sample_setup, tmp_path):
+    """test-sets: No line leaves a test silently"""
+    from ghtr import oldtest, testset
+
+    rows = [{"stem": "nplg__docU__docU__p01__l03", "doc": "docU", "set": "main", "text": "made-up line three",
+             "image": "o3.png", "cut": "owner fix 2026-01-08"},
+            {"stem": "nplg__docU__docU__p01__l04", "doc": "docU", "set": "main", "text": "made-up line four",
+             "image": "o4.png", "cut": "owner fix 2026-01-08"}]
+    saves = [("flags", "testread/docU/p1/o3", "2026-01-08T10:02:00Z", {"flag": "exclude"}),
+             ("cuts", "cutfix/docU/p1/o3", "2026-01-08T09:00:00Z", {"box": [10, 140, 500, 178]}),
+             ("flags", "testread/docU/p1/o4", "2026-01-08T10:03:00Z", {"flag": "no text"}),
+             ("cuts", "cutfix/docU/p1/o4", "2026-01-08T09:00:00Z", {"box": [10, 200, 500, 238]})]
+    cfg, home = _with_extra(sample_setup, tmp_path, rows,
+                            {"nplg__docU__docU__p01__l03": "docU-page|10,140,510,180",
+                             "nplg__docU__docU__p01__l04": "docU-page|10,200,510,240"}, {"docU-page": "docU/p1.png"}, saves)
+    cat = _catalogue(cfg, home, tmp_path)
+    version = testset.build(cfg, cat, NOW, sample_setup["records_root"] / "tests")
+    scored = {r["label"] for r in version.rows}
+    assert "docU/p1/o3" not in scored and "docU/p1/o4" not in scored
+    entries = json.loads((sample_setup["data_root"] / "old_test" / "entries.json").read_text(encoding="utf-8"))["entries"]
+    report = oldtest.acceptance(version.rows, entries, excluded={"docU/p1/o3": "exclude"}, no_text={"docU/p1/o4": "no text"})
+    assert report["summary"]["excluded by the owner"] == 1 and report["summary"]["no text (owner)"] == 1
+
+
+@pytest.mark.parametrize("crop_kind, want", [("made from the page by the owner-fix rule", 0), ("all white", 1)])
+def test_the_acceptance_exits_0_only_when_every_line_matches(sample_setup, tmp_path, capsys, crop_kind, want):
+    """test-sets: Frozen versions; the newest is current
+
+    The planted old crop of o1 made from the real page by the owner-fix rule (so the comparison is within): the
+    acceptance passes and the command exits 0; the all-white planted crop exits 1."""
+    from ghtr import pictures, testset
+    from ghtr.cli import main
+
+    def real_crop(data):
+        page = (data / "pages" / "docU" / "p1.png").read_bytes()
+        return pictures.line_picture(page, [[12, 20], [612, 20], [612, 60], [12, 60]], "T/2", owner_fix=True)
+
+    cfg, home = _setup(sample_setup, tmp_path, o1_crop=real_crop if want == 0 else None)
+    cat = _catalogue(cfg, home, tmp_path)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    assert main(["test", "accept", "--config", str(sample_setup["config"])]) == want
+    capsys.readouterr()
+
+
+@fix
+def test_pages_registered_under_two_names_are_noted_in_the_record(sample_setup, tmp_path):
+    """test-sets: Built from the catalogue, never from the desk
+
+    "A page without a layout" is decided by the page's name; where one page's bytes are registered under two names the
+    build record says so, so a name-based decision is visible."""
+    cfg, home = _setup(sample_setup, tmp_path)
+    cat = _catalogue(cfg, home, tmp_path)
+    assert ["docT/p1.png", "docU/p1.png"] in cat.record["pages_same_bytes"]
