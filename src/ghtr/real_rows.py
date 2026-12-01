@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import script
 from .cuts import PICTURE_KIND
-from .pictures import ENDS_RULES, baseline_of, line_picture, owner_fix_of, row_ends
+from .pictures import baseline_of, line_picture, row_ends
 from .pages import NEAR_COPY_BITS, dhash, distance
 from . import split as split_roles
 from .split import check_source
@@ -139,13 +139,13 @@ def exclusion(line, tags):
 
 def default_picture(pages_dir, ends_rule=None):
     """line, cut, outline, kind, baseline -> the picture bytes, made here (the serial path): a cutter cut's ends by
-    the set's rule, an owner's fix as saved."""
+    the set's named rule, an owner's fix as saved; a legacy set (None) as FC1b's."""
     return lambda line, cut, outline, kind, baseline: line_picture(
-        (pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline, owner_fix=owner_fix_of(line, cut),
-        ends_rule=ends_rule)
+        (pages_dir / line["page_names"][0]).read_bytes(), outline, kind, baseline,
+        owner_fix=row_ends(line, cut, ends_rule)[0], ends_rule=ends_rule)
 
 
-def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None, ends_rule=ENDS_RULES[0]):
+def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None, ends_rule=None):
     if line["text"] is not None:
         text, cut, weight_name = line["text"], line["current_cut"], "confirmed"
     else:
@@ -158,5 +158,7 @@ def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None, ends_
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": "owner",
            "weight": weights[weight_name], "weight_name": weight_name, "mask": mask_of(text),
-           "script": script.script_of(text), "picture_ends": row_ends(line, cut, ends_rule)[1]}
+           "script": script.script_of(text)}
+    if ends_rule is not None:                       # a legacy set's rows stay as FC1b's
+        row["picture_ends"] = row_ends(line, cut, ends_rule)[1]
     return row, picture

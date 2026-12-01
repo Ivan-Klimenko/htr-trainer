@@ -618,7 +618,7 @@ def cmd_read(args):
     if bool(args.train) == bool(args.soup):
         raise SystemExit("read: give one of --train RUN or --soup SOUP")
     run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
-    record = reading.read(cfg, run, args.test, run_folder(cfg, "reads", args.name))
+    record = reading.read(cfg, run, args.test, run_folder(cfg, "reads", args.name), read=args.read)
     by = f"model {args.train}" if args.train else f"soup {args.soup}"
     print(f"read {args.name}: {record['lines']} lines of {record['test_version']} by {by} "
           f"(view {record['view']}, height {record['read_height']})")
@@ -839,6 +839,8 @@ def parser():
     rd.add_argument("--soup", help="a soup run's name (read in its own view)")
     rd.add_argument("--test", required=True, help="a test version's name, or current")
     rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
+    rd.add_argument("--read", choices=list(reading.READS), default=reading.AS_LABELLED,
+                    help="as labelled (the official read) or own rule (the model's own picture rule; never official)")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rd.set_defaults(run=cmd_read)
     sc = sub.add_parser("score", help="the one scorer: a read-out of reads on one test version")

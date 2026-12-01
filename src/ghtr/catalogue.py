@@ -234,7 +234,9 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
     not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout)
-    oldtest.check_frozen_fixes(lines)
+    recut = oldtest.hold_frozen_recuts(lines, accounting)
+    if old_test is not None:
+        old_test["frozen_but_recut"] = recut
     for doc in not_placed_documents:
         for r in records:
             if doc_of_record(r) == doc["doc"]:

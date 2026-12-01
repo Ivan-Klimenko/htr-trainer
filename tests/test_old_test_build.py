@@ -203,7 +203,6 @@ def test_a_frozen_line_without_an_owner_text_is_listed_and_not_scored(sample_set
     assert line["state"] == "no owner text in the ledger" and not report["passed"]
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: a re-cut frozen line is listed, not stopped (2026-12-01)")
 def test_a_cut_fix_on_a_frozen_line_keeps_the_old_picture_and_is_listed_for_the_owner(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently
 

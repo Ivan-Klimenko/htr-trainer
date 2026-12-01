@@ -337,6 +337,14 @@ def latest(home):
     return {"rows": rows, "record": record}
 
 
+def left_out_groups(left_out):
+    """The version's lines left out, by group (their state) and reason, each with its count."""
+    counts = {}
+    for x in left_out:
+        counts[(x["state"], x["reason"])] = counts.get((x["state"], x["reason"]), 0) + 1
+    return [{"group": group, "count": n, "reason": reason} for (group, reason), n in sorted(counts.items())]
+
+
 def frozen_counts(rows):
     """Frozen rows by set (only the sets that have one)."""
     out = {}
@@ -376,8 +384,11 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
               "package": release.stamp(), "previous": previous["record"]["name"] if previous else None,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count", "built_at")},
               "sets": {s: sum(1 for r in rows if r["set"] == s) for s in SETS}, "left_out": left_out,
+              "left_out_groups": left_out_groups(left_out),
               "frozen_lines": frozen_counts(rows), "old_test_comparison": comparison,
               "no_owner_text": sorted(x["label"] for x in left_out if x["state"] == oldtest.NO_OWNER_TEXT),
+              "for_the_owner": [{"label": x["label"], "question": oldtest.RECUT_QUESTION} for x in test_lines
+                                if x.get("frozen_but_recut")],
               "teacher_draw": draw, "picture_kind": picture_kind,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}

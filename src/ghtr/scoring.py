@@ -26,6 +26,10 @@ CARRY = 0.8           # "a few lines carry most of a difference": this share of 
 NUMBER_SIGN = re.compile(r"(?:№|\bNo\.?|\bN\.?)\s*(?=\d)")
 
 
+AS_LABELLED_RULE = ("the official score reads each scored test line from the owner's cut exactly as saved, nothing "
+                    "added (no end padding, no extra height); a frozen line from its frozen crop; it alone decides best")
+
+
 class ScoreError(Exception):
     pass
 
@@ -306,6 +310,9 @@ def readout(cfg, reads, name, test_version=None):
     """Score reads ({model: [read folders, one per seed]}) on one test version; -> {"text", "record"}."""
     release.require("an official read-out", cfg=cfg)
     records = {m: [reading.check_read_file(f) for f in folders] for m, folders in reads.items()}
+    for recs in records.values():
+        if any(record.get("official", True) is False for record in recs):     # older reads have no field: official
+            raise ScoreError("not official: the official score reads the test as labelled")
     version = test_version or next(iter(records.values()))[0]["test_version"]
     lines = [f"read-out {name} on {version} package {release.stamp()}",
              f"check: {check_known()} known numbers reproduced"]

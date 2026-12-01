@@ -1,0 +1,9 @@
+# Cards listed here may omit picture_ends (they load by id); approving one whose sha256 is not the listed one is refused when its entry is marked approved.
+# An entry is the card's sha256 alone, or { sha256 = "...", approved = true } for a card approved before the rule.
+# Their sets are made as FC1b's (5 % ends on every cut, owner fixes included). The sample's cards carry no mark.
+
+[cards]
+C0001 = "423e370a9b67b85efa0cd36bc1169b3692404765a9f8b5fbcf8c339b4e8c2065"
+C0002 = "d14a48e278ed956ba0993506df2c2e4d1bca7a99736f8b09fa11f12b03462c65"
+C0003 = "38fb354f85a784ff3aa9661398ab8388edd520667634657a2696bcc3d5ad6a2e"
+C0004 = "a9de17ddeb1e1c06484632c1411b05c668ab05073bf2e76d221a4e9f991c9e28"

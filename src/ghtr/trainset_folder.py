@@ -15,6 +15,9 @@ from .trainset_base import TrainSetError
 from .trainset_plan import manifest_bytes
 
 
+PICTURE_NOTE = "picture_note.json"
+
+
 def write_into(folder, ts):
     """Write a training set into a new, empty folder; files and folders read-only."""
     folder = Path(folder)
@@ -26,6 +29,9 @@ def write_into(folder, ts):
                            ("machine_out.jsonl", ts.machine_out)):
         (folder / manifest).write_bytes(manifest_bytes(rows))
     (folder / "plan.json").write_text(json.dumps(ts.plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if ts.picture_note:                              # beside the plan, outside its hash: a legacy set's words
+        (folder / PICTURE_NOTE).write_text(json.dumps(ts.picture_note, ensure_ascii=False, indent=1) + "\n",
+                                           encoding="utf-8")
     for path in folder.rglob("*"):
         path.chmod(0o444 if path.is_file() else 0o555)
 

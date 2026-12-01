@@ -64,7 +64,9 @@ def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, p
            "method": reading["method"], "writer": reading["writer"], "doubt": doubt,
            "reading_doubt": list(reading.get("doubt") or []),
            "weight": params["weights"]["machine"], "weight_name": "machine", "mask": mask,
-           "script": script.script_of(reading["text"]), "picture_ends": ends}
+           "script": script.script_of(reading["text"])}
+    if ends is not None:                            # a legacy set's rows stay as FC1b's
+        row["picture_ends"] = ends
     return row, picture
 
 

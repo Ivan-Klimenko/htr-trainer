@@ -55,6 +55,10 @@ def sample_lines(n):
 ACTIVATION_CHECKPOINTING = "on (the old trainer's gradient_checkpointing_enable)"
 
 
+PLAIN_VIEW_RULE = ("the old reader's plain view: height = the model's line height, width = round(W x height / H) clamped "
+                   "to the card's width limits, BICUBIC, RGB")
+
+
 def sized(image, settings):
     """A picture at the size the model reads it: T views (and a row read in view "T") resized to the line height; V2
     views as the old loader read them (h = max(line height, stored height), the width scaled with it and clamped to the

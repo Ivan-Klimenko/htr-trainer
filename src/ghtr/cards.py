@@ -97,7 +97,116 @@ def load(cfg, card_id):
             if name not in fields["sources"]:
                 raise CardError(f"{card_id}: {name} has no source")
     check_method_changes(cfg, card_id, fields)
-    return Card(card_id, fields, hashlib.sha256(data).hexdigest())
+    sha = hashlib.sha256(data).hexdigest()
+    if names_no_end_rule(fields):
+        check_legacy(cfg, card_id)
+    else:
+        if card_view(fields) is None and card_id not in legacy_cards(cfg):
+            raise CardError(f"{card_id}: names no picture kind (view); only a listed legacy card may omit it")
+        check_scoring(card_id, fields)
+    return Card(card_id, fields, sha)
+
+
+LEGACY_FILE = "legacy_picture_rule.toml"
+
+
+T_VIEWS = ("T", "T/1", "T/2")           # plain pictures: what the official read gives the model
+
+
+def check_scoring(card_id, fields):
+    """A card naming its end rule states how it is scored ([scoring]): officially as labelled, in the package's words,
+    judged on the official score; every separate score with its picture rule; whether the model trains on other
+    pictures than the plain ones it is officially read from, in words that match its view."""
+    from .scoring import AS_LABELLED_RULE
+
+    section = fields.get("scoring")
+    if section is None:
+        raise CardError(f"{card_id}: no [scoring] section; every card states how it is scored")
+    if section.get("official") != "as labelled":
+        raise CardError(f"{card_id}: the official score is the test as labelled; the card says "
+                        f"'{section.get('official')}'")
+    if section.get("rule") != AS_LABELLED_RULE:
+        raise CardError(f"{card_id}: the scoring rule is not the package's statement of the official score")
+    judged = (section.get("judged_against") or {}).get("score")
+    if judged != "official":
+        raise CardError(f"{card_id}: a card is judged on the official score; the card says '{judged}'")
+    for score in section.get("separate", []):
+        if not score.get("picture_rule"):
+            raise CardError(f"{card_id}: the separate score '{score.get('name')}' names no picture_rule")
+    check_view_mismatch(card_id, fields, str(section.get("view_mismatch", "")))
+
+
+def card_view(fields):
+    """The picture kind a card names (`view`), or None."""
+    return fields["recipe"].get("view", fields["data"].get("view"))
+
+
+def check_view_mismatch(card_id, fields, words):
+    """The card's words on its view against the plain official pictures: a T view must say none; any other must name
+    the view and plain."""
+    view = card_view(fields)
+    if view is None or view in T_VIEWS:             # a listed legacy card naming no view trains on plain pictures
+        if not words.startswith("none"):
+            raise CardError(f"{card_id}: the model trains on the plain pictures it is officially read from; "
+                            "view_mismatch must say none")
+    elif view not in words or "plain" not in words:
+        raise CardError(f"{card_id}: the model trains on {view} pictures and is officially read from plain ones; "
+                        f"view_mismatch must name {view} and plain")
+
+
+def check_scoring_counts(card, current, tests_home):
+    """A card with [scoring]: its scored count equals the registered version's scored (headline) lines."""
+    section = card.fields.get("scoring")
+    if section is None:
+        return
+    name = current if section.get("test", "current") == "current" else section["test"]
+    rows, record = testset.read_version(tests_home, name)
+    in_version = sum(1 for r in rows if r["set"] == "headline")
+    on_card = (section.get("counts") or {}).get("scored")
+    if on_card != in_version:
+        raise CardError(f"{card.id}: the card's scoring counts differ from {name}: scored {on_card} on the card, "
+                        f"{in_version} in the version")
+    card_groups, version_groups = groups_of(section.get("left_out", [])), groups_of(record.get("left_out_groups", []))
+    if card_groups != version_groups:
+        only_card = [g for g in card_groups if g not in version_groups]
+        only_version = [g for g in version_groups if g not in card_groups]
+        raise CardError(f"{card.id}: the card's left-out groups differ from {name}: on the card only "
+                        f"{only_card or 'none'}; in the version only {only_version or 'none'}")
+
+
+def groups_of(table):
+    """Left-out groups as (group, count, reason), sorted; a group of no lines states nothing and is left aside."""
+    return sorted((g["group"], g["count"], g["reason"]) for g in table if g["count"])
+
+
+def names_no_end_rule(fields):
+    return "picture_ends" not in fields["recipe"] and "picture_ends" not in fields["data"]
+
+
+def legacy_cards(cfg):
+    """The legacy records file: card id -> {"sha256", "approved"}; an entry is the sha256 alone (not marked) or
+    { sha256 = "...", approved = true }."""
+    path = records_home(cfg, LEGACY_FILE)
+    listed = tomllib.loads(path.read_text(encoding="utf-8")).get("cards", {}) if path.is_file() else {}
+    return {card_id: entry if isinstance(entry, dict) else {"sha256": entry, "approved": False}
+            for card_id, entry in listed.items()}
+
+
+def check_legacy_approval(cfg, card):
+    """Approving a listed legacy card whose sha256 is not the listed one is refused when its entry is marked approved:
+    a legacy card approved before the rule, then changed, must name its end rule."""
+    if not names_no_end_rule(card.fields):
+        return
+    entry = legacy_cards(cfg).get(card.id)
+    if entry and entry.get("approved") and entry.get("sha256") != card.sha256:
+        raise CardError(f"{card.id}: a changed legacy card: name picture_ends")
+
+
+def check_legacy(cfg, card_id):
+    """A card naming no end rule (picture_ends) loads only when the legacy records file lists its id: its set is made
+    as FC1b's."""
+    if card_id not in legacy_cards(cfg):
+        raise CardError(f"{card_id}: names no end rule (picture_ends); only a listed legacy card may omit it")
 
 
 def check_method_changes(cfg, card_id, fields):
@@ -190,6 +299,8 @@ def draw_sheet(tiles):
         if row.get("label_source") == "synthetic":           # which font and group drew it
             pen.text((20 + pen.textlength(row["text"], font=font), y), f"  synthetic: {row['font_id']}, {row['group']}",
                      font=font, fill=GREY)
+        if row.get("caption"):                                # which form of a test line this tile is
+            pen.text((20 + pen.textlength(row["text"], font=font), y), f"  {row['caption']}", font=font, fill=GREY)
         y += 36
     out = io.BytesIO()
     sheet.save(out, format="PNG", optimize=False, compress_level=6)
@@ -216,12 +327,16 @@ def make_sheet(cfg, card, tests_home):
     make_input = models.input_maker(cfg, card)
     plan = json.loads((ts_folder / "plan.json").read_text(encoding="utf-8"))
     sheet = {"card": card.id, "card_sha256": card.sha256, "trainset": card.trainset, "test_version": current,
-             "picture_rule": plan.get("picture_rule"),
              "training": [entry(ts_folder, r, make_input) for r in training],
              "extra_weight": [entry(ts_folder, r, make_input) for r in extra],
              "test": [entry(Path(tests_home) / current, r, make_input) for r in test_rows],
              "synthetic": synthetic_entries(ts_folder, card, make_input),
              "machine": machine_entries(ts_folder, card, make_input)}
+    if plan.get("picture_rule"):                     # a named rule only: a legacy sheet stays as it was
+        sheet["picture_rule"] = plan["picture_rule"]
+        version_record = testset.read_version(tests_home, current)[1] if current else {}
+        both = both_forms(cfg, version_record, test_rows, plan["picture_rule"]["ends"])
+        sheet["test_both_forms"] = [b for b, _ in both]
     check_sheet_shows(card, sheet)
     synthetic = {r["id"]: r for r in read_manifest(ts_folder, "synthetic")}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
@@ -229,7 +344,11 @@ def make_sheet(cfg, card, tests_home):
     shown, train_rows = {r["id"] for r in training + extra}, {r["id"]: r for r in rows}
     tiles += [(open_picture(ts_folder, train_rows[m["id"]]), train_rows[m["id"]]) for m in sheet["machine"]
               if m["id"] not in shown]
-    tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
+    if "test_both_forms" in sheet:                   # two captioned tiles per shown test line
+        tiles += [tile for _, pair in both for tile in pair]
+        sheet["layout"] = layout(tiles, len(tiles) - 2 * len(both), training, extra, sheet)
+    else:
+        tiles += [(open_picture(Path(tests_home) / current, r), r) for r in test_rows]
     folder = sheet_folder(cfg, card.id, card.sha256)
     files = {"sheet.json": (json.dumps(sheet, ensure_ascii=False, indent=1) + "\n").encode("utf-8"),
              "sheet.png": draw_sheet(tiles)}
@@ -241,6 +360,34 @@ def make_sheet(cfg, card, tests_home):
     for name in files:
         (folder / name).chmod(0o444)
     return sheet
+
+
+AS_LABELLED_CAPTION = "as labelled (official)"
+
+
+def both_forms(cfg, version_record, test_rows, rule):
+    """Each shown test line in its two forms: as labelled (the official read's picture) and with the card's end rule
+    (the separate score's). -> [(the sheet's record, (tile, tile))]."""
+    from . import reading
+
+    out = []
+    for row in test_rows:
+        official, _ = reading.official_picture(cfg, version_record, row)
+        own, _ = reading.own_rule_picture(cfg, version_record, row, rule)
+        record = {"label": row["label"], "as_labelled_sha256": hashlib.sha256(official).hexdigest(), "card_rule": rule,
+                  "card_rule_sha256": hashlib.sha256(own).hexdigest()}
+        tiles = ((Image.open(io.BytesIO(official)), {**row, "caption": AS_LABELLED_CAPTION}),
+                 (Image.open(io.BytesIO(own)), {**row, "caption": f"with the card's rule: {rule}"}))
+        out.append((record, tiles))
+    return out
+
+
+def layout(tiles, before_test, training, extra, sheet):
+    """Every tile of the sheet in order: its part, its line and its caption."""
+    parts = (["training"] * len(training) + ["extra weight"] * len(extra) + ["synthetic"] * len(sheet["synthetic"]))
+    parts += ["machine"] * (before_test - len(parts)) + ["test"] * (len(tiles) - before_test)
+    return [{"part": part, "label": row.get("label", row.get("id")), "caption": row.get("caption", part)}
+            for part, (_, row) in zip(parts, tiles)]
 
 
 def sheet_hashes(folder):
@@ -257,6 +404,7 @@ def approve(cfg, card_id, words, via):
     """Record the owner's approval of this version of the card and of the sheet they were shown."""
     release.require("a card approval", cfg=cfg)
     card = load(cfg, card_id)
+    check_legacy_approval(cfg, card)
     folder = sheet_folder(cfg, card_id, card.sha256)
     if not (folder / "sheet.png").is_file():
         raise CardError(f"{card_id}: no sample sheet; make it and show it before the approval")
@@ -278,6 +426,7 @@ def approve_unseen(cfg, card_id, owner_words, via):
 
     release.require("a card approval", cfg=cfg)
     card = load(cfg, card_id)
+    check_legacy_approval(cfg, card)
     folder = sheet_folder(cfg, card_id, card.sha256)
     if not (folder / "sheet.png").is_file():
         raise CardError(f"{card_id}: no sample sheet; make it before the approval")
@@ -340,6 +489,21 @@ def differences(cfg, card):
     return out
 
 
+VALIDATION_CHOICE = "lowest validation loss on real validation rows"     # the choose rule that picks by validation
+
+
+def check_validation_rows(card, plan):
+    """A training validates at each validation point (and the lowest-validation-loss rule chooses by it): a set without
+    validation rows is refused here, never left to crash in the trainer."""
+    if plan.get("validation", {}).get("rows", 0) > 0:
+        return
+    why = f"{card.id}: trainset {card.trainset} has no validation rows; the trainer validates on them at each " \
+          "validation point"
+    if card.value("choose") == VALIDATION_CHOICE:
+        why += ", and this card chooses its checkpoint by them"
+    raise CardError(why)
+
+
 def preflight(cfg, card_id):
     """A job may run under this card only if every check holds; -> the card."""
     card = load(cfg, card_id)
@@ -360,8 +524,10 @@ def preflight(cfg, card_id):
     if plan.get("card") != card_id or plan.get("card_sha256") != card.sha256:
         raise CardError(f"trainset {card.trainset} was built from card {card_id} at another version")
     check_pending(card_id, plan, approval)
+    check_validation_rows(card, plan)
     evaluation = card.fields["evaluation"]
     current = testset.current(records_home(cfg, "tests"))
+    check_scoring_counts(card, current, records_home(cfg, "tests"))
     if evaluation["test"] not in ("current", current) and not evaluation.get("why"):
         raise CardError(f"{card_id} evaluates on {evaluation['test']}, but {current} is current, and the card does not "
                         "say why")

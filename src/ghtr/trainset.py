@@ -22,7 +22,7 @@ from .texts import flags as flags_of
 from .real_rows import (NEAR_COPY_HELD, KEPT_OUT, NO_TEXT, check_labels, check_language, check_near_copies, exclusion,
                         flag_exclusion, load_never_train, make_row, owner_typed)
 from .pages_layout import page_store
-from .pictures import ends_named, set_rule
+from .pictures import LEGACY_WORDS, ends_named, set_rule
 from .roots import existing_run, records_home
 from .split import HELD_REASON, check_source, load_tags
 from .trainset_base import TrainingSet, TrainSetError, check_params
@@ -84,7 +84,7 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
     from concurrent.futures import ProcessPoolExecutor
     from multiprocessing import get_context
 
-    from .pictures import baseline_of, ends_named, owner_fix_of
+    from .pictures import baseline_of, ends_named, row_ends
 
     kind, ends_rule = params.get("picture_kind", PICTURE_KIND), ends_named(params)
     by_page = {}
@@ -95,8 +95,8 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
         for cut in sorted(cuts):
             outline = next(c["outline"] for c in line["cuts"] if c["cut"] == cut)
             by_page.setdefault(line["page_names"][0], []).append(((line["id"], cut), outline, kind,
-                                                                   baseline_of(line, cut), owner_fix_of(line, cut),
-                                                                   ends_rule))
+                                                                   baseline_of(line, cut),
+                                                                   row_ends(line, cut, ends_rule)[0], ends_rule))
     made = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
         futures = [pool.submit(set_pictures_of_page, (pages_dir / name).read_bytes(), items)
@@ -276,8 +276,12 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}
     plan["returned"] = returned_group(rows, returned)
-    plan["picture_rule"] = set_rule(params, plan["picture_kind"])
-    plan["validation_picture_rule"] = set_rule(params, plan["picture_kind"])   # validation pictures by the same rule
+    note = None
+    if ends_named(params) is None:                 # legacy: the plan stays as FC1b's; the words go beside it
+        note = {"ends": LEGACY_WORDS}
+    else:
+        plan["picture_rule"] = set_rule(params, plan["picture_kind"])
+        plan["validation_picture_rule"] = set_rule(params, plan["picture_kind"])   # validation by the same rule
     plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
     plan["config_sha256"] = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
-    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out)
+    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out, note)

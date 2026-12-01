@@ -86,7 +86,8 @@ def run_name(moment):
     return moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-RECORDS_TO_COPY = ("split.toml", "document_tags.toml", "never_train.toml", "teacher_draw.json", "decisions", "cards")
+RECORDS_TO_COPY = ("split.toml", "document_tags.toml", "never_train.toml", "teacher_draw.json", "decisions", "cards",
+                   "legacy_picture_rule.toml")
 
 
 def sandbox(cfg, folder, data=None, inputs=None):

@@ -21,7 +21,6 @@ from conftest import stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 ALL = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
-sc = pytest.mark.xfail(strict=True, reason="tests-first: the scoring section on every card (2026-12-01)")
 
 SCORING = '''
 [scoring]
@@ -64,7 +63,6 @@ def _cfg(sample_setup):
     return load(sample_setup["config"])
 
 
-@sc
 def test_the_package_states_the_as_labelled_rule_in_the_owners_terms():
     """cards: A card before every run, approved by the owner"""
     from ghtr import scoring
@@ -74,7 +72,6 @@ def test_the_package_states_the_as_labelled_rule_in_the_owners_terms():
                                         "its frozen crop; it alone decides best")
 
 
-@sc
 def test_a_card_naming_its_end_rule_without_a_scoring_section_is_refused(sample_setup):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -84,7 +81,6 @@ def test_a_card_naming_its_end_rule_without_a_scoring_section_is_refused(sample_
         cards.load(_cfg(sample_setup), card_id)
 
 
-@sc
 @pytest.mark.parametrize("change, message", [
     ({"official": "with margin"}, r"C0097: the official score is the test as labelled; the card says 'with margin'"),
     ({"judged": "own rule"}, r"C0097: a card is judged on the official score; the card says 'own rule'"),
@@ -112,7 +108,6 @@ def _built(sample_setup, tmp_path, card_id):
     return cfg, sheet
 
 
-@sc
 def test_preflight_refuses_counts_that_differ_from_the_registered_version(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -125,7 +120,6 @@ def test_preflight_refuses_counts_that_differ_from_the_registered_version(sample
         cards.preflight(cfg, card_id)
 
 
-@sc
 def test_the_sheet_shows_test_lines_in_both_forms(sample_setup, tmp_path):
     """cards: Sheets show the model's actual input"""
     import hashlib
@@ -154,7 +148,6 @@ def test_a_legacy_card_needs_no_scoring_section(sample_setup):
 
 # --- research 2026-12-01: the three named gaps closed -----------------------------------------------------------------
 
-@sc
 def test_the_version_record_carries_its_left_out_table_and_preflight_compares_the_cards(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards, catalogue, testset, trainset
@@ -193,7 +186,6 @@ def test_the_version_record_carries_its_left_out_table_and_preflight_compares_th
                 cards.preflight(cfg, card_id)
 
 
-@sc
 def test_the_sheet_layout_has_two_captioned_tiles_per_shown_test_line(sample_setup, tmp_path):
     """cards: Sheets show the model's actual input"""
     card_id = _card(sample_setup)
@@ -204,7 +196,6 @@ def test_the_sheet_layout_has_two_captioned_tiles_per_shown_test_line(sample_set
     assert [t["caption"] for t in tiles] == ["as labelled (official)", "with the card's rule: 1 body"] * len(labels)
 
 
-@sc
 @pytest.mark.parametrize("view, words, message", [
     ("V2/2", "none: the same pictures", r"C0097: the model trains on V2/2 pictures and is officially read from plain "
                                          r"ones; view_mismatch must name V2/2 and plain"),
@@ -227,7 +218,6 @@ def test_view_mismatch_is_derived_where_it_can_be(sample_setup, view, words, mes
 
 
 
-@sc
 def test_a_new_card_must_name_the_picture_kind_its_model_trains_on(sample_setup):
     """cards: A card before every run, approved by the owner
 

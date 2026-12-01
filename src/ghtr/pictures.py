@@ -295,20 +295,30 @@ def owner_fix_of(line, cut):
 OWNER_FIX_ENDS = "owner fix: none"         # a row's end rule when its cut is the owner's fix
 
 
+LEGACY_WORDS = "as FC1b: ends on every cut, owner fixes included - a known difference from the old chain"
+
+
 def ends_named(params):
-    """The end rule a set's params name (the old builder's 5 % of the width when none)."""
-    return params.get("picture_ends") or ENDS_RULES[0]
+    """The end rule a set's card names, or None: a legacy set, made as FC1b's (5 % ends on every cut, owner fixes
+    included, the unrounded body)."""
+    return params.get("picture_ends")
 
 
 def row_ends(line, cut, ends_rule):
-    """(owner_fix, the row's "picture_ends") of a line's cut: an owner's fix has no ends whatever the rule."""
+    """(owner_fix, the row's "picture_ends") of a line's cut under a set's rule: an owner's fix has no ends whatever
+    the named rule; a legacy set (None) pads every cut and its rows record no rule."""
+    if ends_rule is None:
+        return False, None
     owner_fix = owner_fix_of(line, cut)
     return owner_fix, OWNER_FIX_ENDS if owner_fix else ends_rule
 
 
 def set_rule(params, kind):
-    """The picture rule a set's plan records: its end rule in plain words, the owner fix's none, the kind."""
+    """The picture rule a set's plan records when its card names one: its end rule in plain words, the owner fix's
+    none, the kind; None for a legacy set (its plan stays as FC1b's)."""
     rule = ends_named(params)
+    if rule is None:
+        return None
     return {"ends": rule, "ends_value": ENDS_VALUES[rule], "owner_fix_ends": "none", "kind": kind}
 
 

@@ -135,11 +135,9 @@ def _scoring_section():
             "padding, no extra height); a frozen line from its frozen crop; it alone decides best")
     return SCORING.format(rule=rule, scored=1, judged="official")
 
-t1c = pytest.mark.xfail(strict=True, reason="tests-first: FC1b's rule kept by default; new cards name theirs (2026-12-01)")
 LEGACY_WORDS = "as FC1b: ends on every cut, owner fixes included - a known difference from the old chain"
 
 
-@t1c
 def test_a_set_whose_card_names_no_end_rule_rebuilds_exactly_as_fc1b(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads
 
@@ -165,7 +163,6 @@ def test_a_set_whose_card_names_no_end_rule_rebuilds_exactly_as_fc1b(sample_setu
     assert row["picture_sha256"] == hashlib.sha256(fc1b).hexdigest() and "picture_ends" not in row   # rows as FC1b's
 
 
-@t1c
 def test_a_card_not_listed_as_legacy_must_name_its_end_rule(sample_setup):
     """training: Start receipt
 
@@ -183,7 +180,6 @@ def test_a_card_not_listed_as_legacy_must_name_its_end_rule(sample_setup):
     assert cards.load(cfg, "C0001").id == "C0001"                     # listed, by its hash
 
 
-@t1c
 def test_a_legacy_sheet_carries_no_picture_rule_field(sample_setup, tmp_path):
     """training: Start receipt"""
     import json

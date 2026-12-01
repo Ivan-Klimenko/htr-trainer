@@ -44,7 +44,7 @@ def _cut_source(cut):
     return "owner fix" if str(cut or "").startswith("owner fix") else "frozen"
 
 
-TEACHER_STEM = re.compile(r"^teacher__(?P<doc>.+)__(?P<page>p\d+)__(?P<line>l\d+)$")
+TEACHER_STEM = re.compile(r"^teacher__(?P<doc>.+)__(?P<page>p\d+)__(?P<line>l\d+[a-z]?)$")   # l49b: a split line
 BOX = re.compile(r"^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){3}$")
 PREFIXES = {"teacher": "teacher", "old": "old", "dev": "dev", "modern": "document"}
 FORMS = ("layout line", "box", "teacher", "old", "dev", "document")
@@ -418,15 +418,28 @@ def add_lines(entries, pages, layout_names, lines, by_key, split):
     return record
 
 
-def check_frozen_fixes(lines):
-    """An owner's cut fix on a frozen line is a conflict that stops the build by name: the old test read a picture
-    that was fixed, and no cut on the page reproduces it."""
-    from .stops import CatalogueError
+RECUT_QUESTION = ("the old test read a fixed picture; you later fixed this line's cut - which picture should the test "
+                  "read?")
+RECUT_HELD = "held: a cut fix on a frozen line; the old test read a fixed picture, the owner is asked which to read"
 
+
+def hold_frozen_recuts(lines, accounting):
+    """An owner's cut fix on a frozen line does not stop the build: the line stays frozen (as the old test read it),
+    the fix is held (counted not applied, with why) and the line is marked for the owner's question.
+    -> the labels of those lines."""
+    out = []
     for line in sorted(lines.values(), key=lambda x: x["label"]):
-        if line.get("from_old_test") and line["old_test"]["cut_source"] == "frozen" and \
-                any(s["kind"] == "cut fix" for s in line["saves"]):
-            raise CatalogueError(f"{line['label']}: cut fix on a frozen line: the old test read a fixed picture")
+        if not (line.get("from_old_test") and line["old_test"]["cut_source"] == "frozen"):
+            continue
+        fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
+        if not fixes:
+            continue
+        line["saves"] = [s for s in line["saves"] if s["kind"] != "cut fix"]
+        line["frozen_but_recut"] = [s["n"] for s in fixes]
+        for s in fixes:
+            accounting[s["kind"]]["not_applied"].append({"line": line["label"], "key": s["key"], "why": RECUT_HELD})
+        out.append(line["label"])
+    return out
 
 
 def settle_line(line):

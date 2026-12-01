@@ -15,7 +15,6 @@ from conftest import stamp_for, sync_exports
 
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 ALL = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
-pf = pytest.mark.xfail(strict=True, reason="tests-first: legacy approval, no-validation preflight, plain sizing (2026-12-01)")
 
 
 def _ready(sample_setup, tmp_path, exports=ALL):
@@ -33,7 +32,6 @@ def _ready(sample_setup, tmp_path, exports=ALL):
     return cfg, tests_home
 
 
-@pf
 def test_approving_a_changed_legacy_card_is_refused(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner
 
@@ -58,7 +56,6 @@ def test_approving_a_changed_legacy_card_is_refused(sample_setup, tmp_path):
         cards.approve(cfg, "C0001", words="made-up words", via="the test")
 
 
-@pf
 def test_a_listed_card_never_approved_may_be_edited_and_approved(sample_setup, tmp_path):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -75,7 +72,6 @@ def test_a_listed_card_never_approved_may_be_edited_and_approved(sample_setup, t
         cards.load(cfg, "C0098")                                      # the same content under an unlisted id
 
 
-@pf
 def test_the_legacy_file_states_its_rule_in_its_header():
     """cards: A card before every run, approved by the owner"""
     from importlib.resources import files
@@ -85,7 +81,6 @@ def test_the_legacy_file_states_its_rule_in_its_header():
                            "the listed one is refused when its entry is marked approved.\n")   # corrected 2026-12-01
 
 
-@pf
 def test_a_training_without_validation_rows_is_refused_at_preflight(sample_setup, tmp_path):
     """training: Start receipt"""
     from ghtr import cards
@@ -118,7 +113,6 @@ def test_a_plain_picture_is_sized_by_the_plain_view_rule_whatever_the_model_trai
     assert got.tobytes() == image.resize((width, 160), Image.BICUBIC).tobytes()
 
 
-@pf
 def test_the_official_read_names_the_plain_sizing_and_marks_every_picture_plain():
     """reading: Read the way the model trained"""
     from ghtr import real, reading

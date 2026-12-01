@@ -45,7 +45,8 @@ def prepared(sample_setup, tmp_path):
     from ghtr import catalogue, testset
 
     cfg = _cfg(sample_setup)
-    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger",
+                        EXPORTS + ("export_4.json",))   # corrected 2026-12-01: a set without validation rows is refused at preflight
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))

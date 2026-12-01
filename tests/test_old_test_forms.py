@@ -130,7 +130,6 @@ def test_a_failure_mid_copy_leaves_nothing_under_the_inputs_name(sample_setup, t
 
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: a teacher line id with a letter suffix (2026-12-01)")
 def test_a_teacher_line_id_may_carry_a_letter_suffix(crops):
     """test-sets: The fixed teacher draw is a records file
 

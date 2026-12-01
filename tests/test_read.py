@@ -28,7 +28,8 @@ def trained(sample_setup, tmp_path):
     from ghtr.config import load
 
     cfg = load(sample_setup["config"])
-    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger",
+                        EXPORTS + ("export_5.json",))   # corrected 2026-12-01: the test line is an owner cut, as in the real test
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
@@ -93,7 +94,6 @@ def test_known_bad_version_of_another_picture_kind(trained):
 
 # --- No 160 px reads; no default kind -------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_no_fixed_160_mode(capsys):
     """reading: No 160 px bridge reads"""
     from ghtr import reading
@@ -173,7 +173,6 @@ def test_cli_read(trained, capsys):
     assert capsys.readouterr().out.strip() == "read r1: 1 lines of test_v1 by model sample (view T/1, height 32)"
 
 
-@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import loader, models, reading, testset
@@ -212,7 +211,6 @@ def test_reader_and_trainer_give_the_model_the_same_input(trained, monkeypatch):
     reading.check_model_inputs(trained["cfg"], trained["tmp"] / "reads")
 
 
-@pytest.mark.xfail(strict=True, reason="corrected for the official read as labelled (owner, 2026-12-01); needs T1b code")
 def test_known_bad_reader_that_resizes_first(trained, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import reading

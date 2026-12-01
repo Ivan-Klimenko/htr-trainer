@@ -34,7 +34,8 @@ def ready(sample_setup, tmp_path):
     from ghtr import cards, catalogue, testset, trainset
 
     cfg = _cfg(sample_setup)
-    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", EXPORTS)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger",
+                        EXPORTS + ("export_5.json",))   # corrected 2026-12-01: the test line is an owner cut, as in the real test
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))

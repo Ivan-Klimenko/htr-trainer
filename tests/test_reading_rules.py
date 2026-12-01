@@ -10,7 +10,6 @@ import pytest
 
 from test_old_test_build import NOW, _catalogue, _setup
 
-rr = pytest.mark.xfail(strict=True, reason="tests-first: the official read as labelled (T1b, 2026-12-01)")
 
 
 def _version(sample_setup, tmp_path):
@@ -22,7 +21,6 @@ def _version(sample_setup, tmp_path):
     return cfg, cat, version
 
 
-@rr
 @pytest.mark.parametrize("set_rule", [None, "1 body"])
 def test_the_official_picture_is_the_cut_as_saved_whatever_the_model(sample_setup, tmp_path, set_rule):
     """reading: Read the way the model trained"""
@@ -55,6 +53,7 @@ def trained_on_docu(sample_setup, tmp_path):
 
     cfg, home = _setup(sample_setup, tmp_path)
     sync_exports(sample_setup["data_root"], home, ("export_4.json",))      # corrected: validation rows for the trainer
+    sync_exports(sample_setup["data_root"], home, ("export_5.json",))      # corrected 2026-12-01: the test line is an owner cut, as in the real test
     cat = _catalogue(cfg, home, tmp_path)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
@@ -67,7 +66,6 @@ def trained_on_docu(sample_setup, tmp_path):
     return {"cfg": cfg, "run": run, "reads": sample_setup["output_root"] / "reads"}
 
 
-@rr
 def test_the_official_read_is_as_labelled_and_the_own_rule_read_is_named_and_refused_officially(trained_on_docu):
     """reading: Read the way the model trained"""
     import json
@@ -90,7 +88,6 @@ def test_the_official_read_is_as_labelled_and_the_own_rule_read_is_named_and_ref
 
 
 
-@rr
 def test_the_official_read_refuses_a_scored_line_without_a_labelled_cut(sample_setup, tmp_path):
     """reading: Read the way the model trained
 

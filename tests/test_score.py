@@ -231,7 +231,8 @@ def two_reads(sample_setup, tmp_path):
     now = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
     cfg = load(sample_setup["config"])
     home = sync_exports(sample_setup["data_root"], tmp_path / "ledger",
-                        ("export_1.json", "export_2.json", "export_3.json", "export_4.json"))
+                        ("export_1.json", "export_2.json", "export_3.json", "export_4.json",
+                         "export_5.json"))   # corrected 2026-12-01: the test line is an owner cut, as in the real test
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, now - timedelta(minutes=30)), now)
     tests_home = sample_setup["records_root"] / "tests"
     testset.register(tests_home, testset.build(cfg, cat, now, tests_home))
