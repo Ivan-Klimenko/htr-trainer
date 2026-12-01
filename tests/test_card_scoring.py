@@ -147,3 +147,79 @@ def test_a_legacy_card_needs_no_scoring_section(sample_setup):
     from ghtr import cards
 
     assert "scoring" not in cards.load(_cfg(sample_setup), "C0001").fields
+
+
+# --- research 2026-12-01: the three named gaps closed -----------------------------------------------------------------
+
+@sc
+def test_the_version_record_carries_its_left_out_table_and_preflight_compares_the_cards(sample_setup, tmp_path):
+    """cards: A card before every run, approved by the owner"""
+    from ghtr import cards, catalogue, testset, trainset
+
+    cfg = _cfg(sample_setup)
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ALL)
+    cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    _, record = testset.read_version(tests_home, "test_v1")
+    table = record["left_out"]                                          # the version's own table, made at build
+    assert isinstance(table, list) and all(set(g) == {"group", "count", "reason"} and isinstance(g["count"], int)
+                                           for g in table)
+
+    def left_out_toml(groups):
+        return "[" + ", ".join(f'{{ group = "{g["group"]}", count = {g["count"]}, reason = "{g["reason"]}" }}'
+                               for g in groups) + "]"
+
+    for card_id, groups, ok in (("C0097", table, True),
+                                ("C0096", table + [{"group": "made-up", "count": 3, "reason": "made-up"}], False)):
+        _card(sample_setup, card_id=card_id)
+        path = sample_setup["records_root"] / "cards" / f"{card_id}.toml"
+        text = path.read_text(encoding="utf-8")
+        start = text.index("left_out = ")
+        text = text[:start] + "left_out = " + left_out_toml(groups) + text[text.index("\n", start):]
+        path.write_text(text, encoding="utf-8")
+        card = cards.load(cfg, card_id)
+        trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+        cards.make_sheet(cfg, card, tests_home)
+        cards.approve(cfg, card_id, words="made-up words", via="the test")
+        if ok:
+            cards.preflight(cfg, card_id)
+        else:
+            with pytest.raises(cards.CardError, match=rf"{card_id}: the card's left-out groups differ from test_v1"):
+                cards.preflight(cfg, card_id)
+
+
+@sc
+def test_the_sheet_layout_has_two_captioned_tiles_per_shown_test_line(sample_setup, tmp_path):
+    """cards: Sheets show the model's actual input"""
+    card_id = _card(sample_setup)
+    _, sheet = _built(sample_setup, tmp_path, card_id)
+    tiles = [t for t in sheet["layout"] if t["part"] == "test"]
+    labels = [b["label"] for b in sheet["test_both_forms"]]
+    assert labels and [t["label"] for t in tiles] == [x for x in labels for _ in (0, 1)]
+    assert [t["caption"] for t in tiles] == ["as labelled (official)", "with the card's rule: 1 body"] * len(labels)
+
+
+@sc
+@pytest.mark.parametrize("view, words, message", [
+    ("V2/2", "none: the same pictures", r"C0097: the model trains on V2/2 pictures and is officially read from plain "
+                                         r"ones; view_mismatch must name V2/2 and plain"),
+    (None, "the model trains on taller pictures", r"C0097: the model trains on the plain pictures it is officially "
+                                                   r"read from; view_mismatch must say none")])
+def test_view_mismatch_is_derived_where_it_can_be(sample_setup, view, words, message):
+    """cards: A card before every run, approved by the owner"""
+    from ghtr import cards
+
+    card_id = _card(sample_setup)
+    path = sample_setup["records_root"] / "cards" / f"{card_id}.toml"
+    text = path.read_text(encoding="utf-8").replace(
+        'view_mismatch = "none: the model trains on plain pictures, as it is officially read"', f'view_mismatch = "{words}"')
+    if view:
+        text = text.replace('model = "tiny-sample"', f'model = "tiny-sample"\nview = "{view}"', 1)
+        text = text.replace("[sources]\n", '[sources]\nview = "made-up: the taller view"\n', 1)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(cards.CardError, match=message):
+        cards.load(_cfg(sample_setup), card_id)
+    fixed = ("trains on V2/2 pictures, officially read from plain ones" if view else "none: plain, as read")
+    path.write_text(text.replace(f'view_mismatch = "{words}"', f'view_mismatch = "{fixed}"'), encoding="utf-8")
+    cards.load(_cfg(sample_setup), card_id)
