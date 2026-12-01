@@ -185,6 +185,7 @@ def test_pages_holding_unplaced_owner_text_are_held_out_of_training(sample_setup
 
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: owner fixes reaching past the page (0.2.13)")
 def test_the_import_states_the_old_desks_unit_and_refuses_corners_outside_it(sample_setup, tmp_path):
     """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
 
@@ -197,5 +198,64 @@ def test_the_import_states_the_old_desks_unit_and_refuses_corners_outside_it(sam
     fields = importing.cut_fix_fields(rows[0])
     assert fields["unit"] == "corners in page-relative units of the old desk"
     bad = {**rows[0], "payload": {"corners": [[10, 20], [90, 20], [90, 30], [10, 30]]}}
-    with pytest.raises(importing.ImportStopped, match=r"^seq 1: a cut fix of the old desk with a corner outside 0-1"):
+    with pytest.raises(importing.ImportStopped, match=r"^seq 1: a cut fix of the old desk with a corner more than 0\.25 "
+                                                      r"of the page outside it"):
         importing.cut_fix_fields(bad)
+
+
+
+edge_fix = pytest.mark.xfail(strict=True, reason="tests-first: owner fixes reaching past the page (0.2.13)")
+
+
+@edge_fix
+def test_an_owner_fix_a_little_past_the_page_is_kept(sample_setup, tmp_path):
+    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
+
+    The old desk let the owner drag a handle past the page (10 of 257 imported fixes, at most 0.028 of the page): such
+    a fix is kept like a layout frame past the page (the picture repeats the edge, how far is recorded); only a corner
+    more than 0.25 of the page outside stops, named. 0.25 is a named value nobody decided; the evidence: the 257 imported
+    fixes reach at most 0.028 of the page past it (10 saves; 2 past 0.01), far from 0.25."""
+    from ghtr import importing, texts
+    from ghtr.stops import BuildStopped
+
+    a_little = [[0.1, -0.02], [0.9, -0.02], [0.9, 0.1], [0.1, 0.1]]
+    assert importing.cut_fix_fields({"seq": 1, "payload": {"corners": a_little}})["unit"].startswith("corners in")
+    line = {"label": "docA/p1/l01"}
+    save = {"n": 7, "fields": {"corners": a_little, "unit": "corners in page-relative units of the old desk"}}
+    outline, note = texts.fix_outline(save, line, lambda _: (600, 400))
+    assert outline[0] == [60.0, -8.0] and note == "corners scaled from the old desk's page-relative units"
+    broken = {"n": 8, "fields": {**save["fields"], "corners": [[0.1, -0.3], [0.9, -0.3], [0.9, 0.1], [0.1, 0.1]]}}
+    with pytest.raises(BuildStopped, match=r"^docA/p1/l01: ledger 8: a cut fix in the old desk's units with a corner "
+                                           r"more than 0\.25 of the page outside it"):
+        texts.fix_outline(broken, line, lambda _: (600, 400))
+
+
+
+@edge_fix
+def test_the_build_checks_every_input_before_any_picture(sample_setup, tmp_path, monkeypatch):
+    """catalogue: Every piece of owner work is accounted for
+
+    A refused input is found in a first pass over every line, before any picture is made, and the stop lists every
+    refusal, not the first one (catalogue-2 found its one bad fix after 70 minutes of pictures)."""
+    from ghtr import catalogue, lines_registry
+    from ghtr.config import load
+    from ghtr.stops import BuildStopped
+
+    made = []
+    real = lines_registry.line_pictures
+    monkeypatch.setattr(lines_registry, "line_pictures", lambda *a: made.append(1) or real(*a))
+    path = sample_setup["data_root"] / "desk_export" / "export_4.json"
+    export = json.loads(path.read_text(encoding="utf-8"))
+    broken = [[0.1, -0.3], [0.9, -0.3], [0.9, 0.1], [0.1, 0.1]]
+    for key in ("cutfix/docA/p1/l03", "cutfix/docV/p1/l02"):                # docV/p1/l02: the last line of the last page
+        export["collections"].setdefault("cuts", []).append(
+            {"key": key, "at": "2026-01-08T10:00:00Z",
+             "fields": {"corners": broken, "unit": "corners in page-relative units of the old desk"}})
+    path.write_text(json.dumps(export, ensure_ascii=False, indent=1), encoding="utf-8")
+    cfg = load(sample_setup["config"])
+    home = sync_exports(sample_setup["data_root"], tmp_path / "ledger", ("export_1.json", "export_2.json",
+                                                                          "export_3.json", "export_4.json"))
+    with pytest.raises(BuildStopped, match=r"^2 inputs refused before any picture: ") as stopped:
+        catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
+    assert "docA/p1/l03" in str(stopped.value) and "docV/p1/l02" in str(stopped.value)
+    assert made == []
