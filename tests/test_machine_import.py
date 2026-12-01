@@ -184,3 +184,18 @@ def test_a_row_made_on_an_owner_fix_takes_the_fix_saved_before_the_set_was_made(
               .splitlines()]
     assert ("rp__docA__p1__l02", "no owner fix of the line saved before the set was made") in {
         (x["stem"], x["why"]) for x in listed}
+
+
+@pytest.mark.xfail(strict=True, reason="tests-first: teacher rows as owner rows (0.2.14)")
+def test_teacher_page_rows_are_owner_rows(sample_setup, tmp_path, capsys):
+    """labels: Order of truth for a training label
+
+    The old builder weighted teacher-page rows x6 as owner rows: imported, each is an owner row (never a label), so a
+    line whose owner's text is missing from the ledger stops the training set."""
+    mix = MIX + [{"stem": "teacher__docB__p1__l03", "text": "მესამე", "mask_spans": []}]
+    s = _setup(sample_setup, tmp_path, mix=mix)
+    assert _import(s, capsys)[0] == 0
+    rows = [json.loads(x) for x in (s["data_root"] / "machine_labels" / "p2f_1.jsonl").read_text(encoding="utf-8")
+            .splitlines()]
+    row = next(r for r in rows if r["stem"] == "teacher__docB__p1__l03")
+    assert row["owner_row"] is True and row["rule"] == "a teacher-page row (an owner row of the old builder)"
