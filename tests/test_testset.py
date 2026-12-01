@@ -129,7 +129,6 @@ def test_known_bad_old_style_line_with_text_on_an_earlier_cut(sample_setup, ledg
            at="2026-01-07T09:25:00Z")
     v = _version(sample_setup, ledger_home, tests_home)
     [row] = _rows(v, "old-style")
-    typed_on = layout_box("l01")                                       # the text's cut, not the current one
     # corrected 2026-12-02: the owner: 'if I fix a boxes, I control consistency with the labels by myself. If it don't need to be updated - I'll keep them untouched'; before: the cut the text was typed on (the layout's)
     assert (row["text"], row["cut"]) == ("საცდელი სტრიქონი", cut_id([20, 24, 620, 74]))
     assert row["note"] == "text and picture of the cut the owner checked"

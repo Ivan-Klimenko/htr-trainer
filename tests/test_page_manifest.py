@@ -166,7 +166,6 @@ def test_with_real_pages_every_document_must_be_in_the_split(sample_setup, tmp_p
     from conftest import stamp_for, sync_exports
     from ghtr import catalogue, pages_layout
     from ghtr.config import load
-    from ghtr.stops import BuildStopped
 
     cfg = load(sample_setup["config"])
     pages = sample_setup["data_root"] / "pages"
@@ -207,7 +206,6 @@ def test_a_document_named_only_by_ledger_saves_is_listed_until_it_has_a_page(sam
     from conftest import stamp_for, sync_exports
     from ghtr import catalogue, pages_layout
     from ghtr.config import load
-    from ghtr.stops import BuildStopped
 
     cfg = load(sample_setup["config"])
     pages = sample_setup["data_root"] / "pages"
