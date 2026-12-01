@@ -95,6 +95,7 @@ def stem_of(key):
 
 
 OLD_DESK_UNIT = "corners in page-relative units of the old desk"
+PAST_THE_PAGE = 0.25      # a named value nobody decided: real fixes reach at most 0.028 of the page past it
 
 
 def cut_fix_fields(row):
@@ -102,8 +103,9 @@ def cut_fix_fields(row):
     corners = row["payload"].get("corners")
     if not corners:
         return {}
-    if any(not 0 <= value <= 1 for point in corners for value in point):
-        raise ImportStopped(f"seq {row['seq']}: a cut fix of the old desk with a corner outside 0-1")
+    if any(not -PAST_THE_PAGE <= value <= 1 + PAST_THE_PAGE for point in corners for value in point):
+        raise ImportStopped(f"seq {row['seq']}: a cut fix of the old desk with a corner more than {PAST_THE_PAGE} of "
+                            "the page outside it")
     return {"unit": OLD_DESK_UNIT}
 
 

@@ -197,12 +197,22 @@ def settle_pictures(lines, page_bytes, workers):
     for line in lines.values():
         by_page.setdefault(line["page"], []).append(line)
     results = {}
+    if workers <= 1:                           # serial: the same parts, in this process
+        for group in by_page.values():
+            for line_id, pictures, extra in pictures_of_page(page_bytes(group[0]),
+                                                             [picture_job(x, x["_straight"]) for x in group]):
+                results[line_id] = (pictures, extra)
+        return _apply_pictures(lines, results)
     with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
         futures = [pool.submit(pictures_of_page, page_bytes(group[0]), [picture_job(x, x["_straight"]) for x in group])
                    for group in by_page.values()]
         for future in futures:
             for line_id, pictures, extra in future.result():
                 results[line_id] = (pictures, extra)
+    _apply_pictures(lines, results)
+
+
+def _apply_pictures(lines, results):
     for line in lines.values():
         pictures, extra = results[line["id"]]
         if pictures is None:

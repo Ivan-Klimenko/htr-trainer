@@ -206,11 +206,17 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     page_bytes = page_reader(cfg)
     page_size = page_sizer(page_bytes)
     geometry = load_geometry(cfg, lines)
+    refused = []                               # the first pass: every input checked before any picture is made
     for line in lines.values():
-        settle_texts(line, conflicts, page_size)
-        settle_cut(line, cutters, page_bytes, straight=geometry is not None, pictures=workers <= 1)
-    if workers > 1:
-        settle_pictures(lines, page_bytes, workers)
+        try:
+            settle_texts(line, conflicts, page_size)
+            settle_cut(line, cutters, page_bytes, straight=geometry is not None, pictures=False)
+        except BuildStopped as e:
+            refused.append(str(e))
+    if refused:
+        raise BuildStopped(f"{len(refused)} input{'s' if len(refused) != 1 else ''} refused before any picture: "
+                           + "; ".join(refused))
+    settle_pictures(lines, page_bytes, workers)
     for line in lines.values():
         settle_state(line)
     count_applied(lines, accounting)

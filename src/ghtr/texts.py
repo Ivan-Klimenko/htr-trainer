@@ -23,6 +23,7 @@ def utc_moment(text):
 
 OLD_DESK_UNIT = "corners in page-relative units of the old desk"
 SCALED = "corners scaled from the old desk's page-relative units"
+PAST_THE_PAGE = 0.25      # a named value nobody decided: real fixes reach at most 0.028 of the page past it
 IMPORTED_RULE = "cut assigned from the old catalogue's rule (an imported answer named no cut)"
 
 
@@ -38,16 +39,14 @@ def fix_outline(save, line, page_size):
     fields = save["fields"]
     if not old_desk_units(fields):
         return fields.get("corners") or fields["box"], None
-    if any(not 0 <= v <= 1 for point in fields["corners"] for v in point):
+    if any(not -PAST_THE_PAGE <= v <= 1 + PAST_THE_PAGE for point in fields["corners"] for v in point):
         raise BuildStopped(f"{line['label']}: ledger {save['n']}: a cut fix in the old desk's units with a corner "
-                           "outside 0-1")
+                           f"more than {PAST_THE_PAGE} of the page outside it")
     if page_size is None:
         raise BuildStopped(f"{line['label']}: ledger {save['n']}: the page's size is needed to scale the fix")
     w, h = page_size(line)
     outline = [[x * w, y * h] for x, y in fields["corners"]]
-    if any(not (0 <= x <= w and 0 <= y <= h) for x, y in outline):
-        raise BuildStopped(f"{line['label']}: ledger {save['n']}: the scaled fix leaves the page")
-    return outline, SCALED
+    return outline, SCALED                    # past the page a little: the picture repeats the edge, as for layouts
 
 
 def apply_cut_fixes(line, page_size=None):

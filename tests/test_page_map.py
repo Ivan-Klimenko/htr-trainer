@@ -185,7 +185,6 @@ def test_pages_holding_unplaced_owner_text_are_held_out_of_training(sample_setup
 
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: owner fixes reaching past the page (0.2.13)")
 def test_the_import_states_the_old_desks_unit_and_refuses_corners_outside_it(sample_setup, tmp_path):
     """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
 
@@ -204,10 +203,8 @@ def test_the_import_states_the_old_desks_unit_and_refuses_corners_outside_it(sam
 
 
 
-edge_fix = pytest.mark.xfail(strict=True, reason="tests-first: owner fixes reaching past the page (0.2.13)")
 
 
-@edge_fix
 def test_an_owner_fix_a_little_past_the_page_is_kept(sample_setup, tmp_path):
     """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
 
@@ -231,7 +228,6 @@ def test_an_owner_fix_a_little_past_the_page_is_kept(sample_setup, tmp_path):
 
 
 
-@edge_fix
 def test_the_build_checks_every_input_before_any_picture(sample_setup, tmp_path, monkeypatch):
     """catalogue: Every piece of owner work is accounted for
 
