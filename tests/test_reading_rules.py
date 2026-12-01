@@ -61,3 +61,43 @@ def test_a_read_by_another_rule_is_asked_for_marked_and_never_official(model_rul
     assert got["read_picture_ends"] == (requested or model_rule or "5 % of the width")
     if not official:
         assert got["why_not_official"] == "read with an end rule other than the model's training set's"
+
+
+
+@pytest.fixture
+def trained_on_docu(sample_setup, tmp_path):
+    """The sample card trained on the tiny model; the current version holds an owner-fix line (docU o1), a frozen line
+    (o2) and the sample's cutter lines."""
+    from ghtr import cards, testset, train, trainset
+
+    cfg, home = _setup(sample_setup, tmp_path)
+    cat = _catalogue(cfg, home, tmp_path)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    card = cards.load(cfg, "C0001")
+    trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
+    cards.make_sheet(cfg, card, tests_home)
+    cards.approve(cfg, "C0001", words="made-up words", via="the test")
+    run = sample_setup["output_root"] / "train" / "m1"
+    train.run(cfg, "C0001", run)
+    return {"cfg": cfg, "run": run, "reads": sample_setup["output_root"] / "reads"}
+
+
+@rr
+def test_a_read_writes_the_rule_per_line_and_another_rule_is_refused_by_the_official_door(trained_on_docu):
+    """reading: Read the way the model trained"""
+    import json
+
+    from ghtr import reading, scoring
+
+    cfg, run, reads = trained_on_docu["cfg"], trained_on_docu["run"], trained_on_docu["reads"]
+    record = reading.read(cfg, run, "current", reads / "own")
+    lines = {r["label"]: r for r in map(json.loads, (reads / "own" / "reads.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert lines["docU/p1/o1"]["picture_rule"] == "owner fix: none"
+    assert lines["docU/p1/o2"]["picture_rule"] == "frozen"
+    assert {r["picture_rule"] for k, r in lines.items() if k.startswith("docT/")} == {"5 % of the width"}
+    assert record["official"] is True
+    other = reading.read(cfg, run, "current", reads / "other", picture_ends="1 body")
+    assert other["official"] is False and other["read_picture_ends"] == "1 body"
+    with pytest.raises(scoring.ScoreError, match="not official: read with an end rule other than the model's training set's"):
+        scoring.readout(cfg, {"m": [reads / "other"]}, "s1")

@@ -146,13 +146,14 @@ def test_a_set_whose_card_names_no_end_rule_rebuilds_exactly_as_fc1b(sample_setu
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     card = cards.load(cfg, "C0001")
     ts = trainset.build(cfg, cat, card.trainset, {**card.trainset_params(), "picture_kind": "V2/2"}, NOW)
-    assert ts.plan["picture_rule"]["ends"] == LEGACY_WORDS
+    assert "picture_rule" not in ts.plan and "validation_picture_rule" not in ts.plan   # the plan (and its hash) as FC1b's
+    assert ts.picture_note == {"ends": LEGACY_WORDS}           # the words live beside the plan, outside its hash
     line = next(x for x in cat.lines.values() if x["label"] == "docA/p1/l02")
     cut = next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
     page = (sample_setup["data_root"] / "pages" / line["page_names"][0]).read_bytes()
     fc1b = pictures.line_picture(page, cut["outline"], "V2/2")          # FC1b's call: no owner-fix rule
     row = next(r for r in ts.rows if r["label"] == "docA/p1/l02")
-    assert row["picture_sha256"] == hashlib.sha256(fc1b).hexdigest() and row["picture_ends"] == "5 % of the width"
+    assert row["picture_sha256"] == hashlib.sha256(fc1b).hexdigest() and "picture_ends" not in row   # rows as FC1b's
 
 
 @t1c
