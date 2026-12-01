@@ -93,8 +93,8 @@ def test_a_card_names_its_end_rule_and_the_default_is_the_old_builders(sample_se
     card = cards.load(cfg, "C0001")                                          # names none
     assert card.trainset_params().get("picture_ends", "5 % of the width") == "5 % of the width"
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
-    text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\n', 1)
-    text = text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\n', 1)
+    text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\nview = "T/1"\n', 1)
+    text = text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\nview = "made-up: corrected 2026-12-01, a card naming its rule names its view"\n', 1)
     path.write_text(text + _scoring_section(), encoding="utf-8")   # corrected 2026-12-01: a card naming its rule scores
     assert cards.load(cfg, "C0001").trainset_params()["picture_ends"] == "1 body"
 
@@ -110,8 +110,8 @@ def test_the_sample_sheet_states_the_end_rule(sample_setup, tmp_path):
     from ghtr.config import load
 
     path = sample_setup["records_root"] / "cards" / "C0001.toml"
-    text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\n', 1)
-    path.write_text(text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\n', 1)
+    text = path.read_text(encoding="utf-8").replace("[recipe]\n", '[recipe]\npicture_ends = "1 body"\nview = "T/1"\n', 1)
+    path.write_text(text.replace("[sources]\n", '[sources]\npicture_ends = "made-up: the owner\'s end padding"\nview = "made-up: corrected 2026-12-01, a card naming its rule names its view"\n', 1)
                     + _scoring_section(),                         # corrected 2026-12-01: a card naming its rule scores
                     encoding="utf-8")
     cfg = load(sample_setup["config"])
