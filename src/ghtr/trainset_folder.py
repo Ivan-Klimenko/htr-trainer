@@ -4,7 +4,6 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .cuts import crop
 from .loader import read_manifest, read_pass
 from .real_rows import check_against_tags, check_labels, check_language, check_near_copies, owner_text_on
 from .render import RENDERER, render
@@ -58,6 +57,17 @@ def check_synthetic(cfg, folder, rows):
             raise TrainSetError(f"synthetic row {row['id']}: the picture is not what its render record makes")
 
 
+def canary_picture(pages_dir, row, plan):
+    """A row's picture made again from its page and outline, by the set's kind and end rule (an owner's fix without
+    ends; a legacy set as FC1b's)."""
+    from .cuts import PICTURE_KIND
+    from .pictures import OWNER_FIX_ENDS, line_picture
+
+    rule = (plan.get("picture_rule") or {}).get("ends")
+    return line_picture((pages_dir / row["page"]).read_bytes(), row["outline"], plan.get("picture_kind", PICTURE_KIND),
+                        row.get("baseline"), owner_fix=row.get("picture_ends") == OWNER_FIX_ENDS, ends_rule=rule)
+
+
 def check_folder(cfg, folder, catalogue):
     """The plan, the trainer's loader, the pictures, the documents, the labels and the canaries agree."""
     folder = Path(folder)
@@ -99,7 +109,7 @@ def check_folder(cfg, folder, catalogue):
         line = catalogue.lines.get(row["id"])
         if line is None or owner_text_on(line, row["cut"]) != row["text"]:
             raise TrainSetError(f"canary {row['label']}: the text is not the owner's")
-        if (folder / row["picture"]).read_bytes() != crop((pages_dir / row["page"]).read_bytes(), row["outline"]):
+        if (folder / row["picture"]).read_bytes() != canary_picture(pages_dir, row, plan):
             raise TrainSetError(f"canary {row['label']}: the picture is not the crop of its cut")
     for name, digest in plan["files"].items():           # last: any other change to a manifest since the build
         if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:

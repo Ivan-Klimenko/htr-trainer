@@ -17,6 +17,7 @@ from pathlib import Path
 from . import cards, catalogue, ledger, oldtest, queue, release, routing, scoring, soups, testset, trainset
 from .config import Config, write
 from .roots import InputRefused, check_input, input_folders, planned_run, records_home, run_folder, run_name, sandbox
+from .cuts import PICTURE_KIND
 from .split import SplitError
 
 SAMPLE_CARD = "C0001"         # the sample's card
@@ -24,6 +25,9 @@ SECOND_CARD = "C0002"         # a shorter run of the same card from the same sta
 LEVEL_CARDS = {1: (SAMPLE_CARD, SECOND_CARD),      # level 1: the tiny model, anywhere
                2: ("C0003", "C0004")}             # level 2: the real model on its registered base, on one GPU
 LEVEL2_BASE = "qwen3vl-8b-instruct"               # the base C0003 / C0004 name
+LEVEL1_VIEW = "V2/2"          # level 1: the tiny model trains on taller pictures (as FC1b's did) ...
+LEVEL1_VERSION_KIND = "T/2"   # ... and is read officially, as labelled, from a version stored at the plain kind
+LEVEL1_VIEW_SOURCE = "the rehearsal: a model trained on taller pictures is read officially from plain ones"
 STAND_IN_WORDS = "the rehearsal approves the sample card in its own sandbox (a stand-in for the owner's words)"
 LINKS = ("config", "ledger", "routing", "catalogue", "test-set", "old-test", "training-set", "card", "training",
          "reading", "scoring", "soup", "desk")
@@ -113,7 +117,8 @@ def check_test_set(ctx):
     and pictures; the sample's headline is not empty."""
     home = records_home(ctx.sandbox, "tests")
     try:
-        version = testset.build(ctx.sandbox, ctx.made["catalogue"], ctx.now, home)
+        kind = LEVEL1_VERSION_KIND if ctx.level == 1 else PICTURE_KIND
+        version = testset.build(ctx.sandbox, ctx.made["catalogue"], ctx.now, home, picture_kind=kind)
         testset.register(home, version)
         testset.check_registry(home)
         testset.check_pictures(ctx.sandbox, home, version.name)
@@ -406,12 +411,23 @@ def run_links(ctx):
     return lines, failed_at
 
 
+def taller_cards(ctx):
+    """Level 1's two cards, in the run's own records copy, train on LEVEL1_VIEW pictures (the card names its view)."""
+    for card_id in LEVEL_CARDS[1]:
+        path = records_home(ctx.sandbox, "cards") / f"{card_id}.toml"
+        text = path.read_text(encoding="utf-8")
+        text = text.replace('model = "tiny-sample"', f'model = "tiny-sample"\nview = "{LEVEL1_VIEW}"', 1)
+        path.write_text(text.replace("[sources]\n", f'[sources]\nview = "{LEVEL1_VIEW_SOURCE}"\n', 1), encoding="utf-8")
+
+
 def run(cfg, level=1, device="cpu"):
     """Run a level (1: the tiny model; 2: the real model); print and write the report; -> exit code (0 all links
     pass, 1 otherwise)."""
     now = datetime.now(timezone.utc)
     folder = run_folder(cfg, "rehearse", run_name(now))
     ctx = Context(cfg=cfg, sandbox=sandbox(cfg, folder), folder=folder, now=now, made={}, level=level, device=device)
+    if level == 1:
+        taller_cards(ctx)
     lines, failed_at = run_links(ctx)
     verdict = f"rehearse level {level}: FAIL at {failed_at}" if failed_at else f"rehearse level {level}: PASS"
     text = "\n".join([f"rehearse level {level} run {run_name(now)} version {release.stamp()}"

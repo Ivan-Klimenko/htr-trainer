@@ -306,6 +306,16 @@ def register_choice(cfg, version, model_sha256):
     return sum(1 for x in registry["scored"] if x["test_version"] == version)
 
 
+def no_labelled_counts(records):
+    """{set: count} of rows read without a labelled cut, as the reads recorded them (the first read of each model;
+    every read of one version counts the same rows)."""
+    out = {}
+    for recs in records.values():
+        for set_name, n in (recs[0].get("no_labelled_cut") or {}).items():
+            out[set_name] = max(out.get(set_name, 0), n)
+    return dict(sorted(out.items()))
+
+
 def readout(cfg, reads, name, test_version=None):
     """Score reads ({model: [read folders, one per seed]}) on one test version; -> {"text", "record"}."""
     release.require("an official read-out", cfg=cfg)
@@ -324,6 +334,9 @@ def readout(cfg, reads, name, test_version=None):
     version_rows, version_record = testset.read_version(home, version)
     headline = sum(1 for r in version_rows if r["set"] == "headline")
     lines.append(f"{version}: {headline} headline lines; held out: {held_out(version_record)}")
+    unlabelled = no_labelled_counts(records)
+    if unlabelled:                                   # read as saved outside the headline, never called as labelled
+        lines.append("no labelled cut (read as saved): " + ", ".join(f"{s} {n}" for s, n in unlabelled.items()))
     lines += [trained_on(m, recs[0]) for m, recs in records.items()]
     choices = 0
     for recs in records.values():

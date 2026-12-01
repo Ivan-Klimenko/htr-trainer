@@ -13,8 +13,6 @@ import pytest
 
 from test_old_test_build import NOW, _catalogue, _setup
 
-k = pytest.mark.xfail(strict=True, reason="tests-first: official read kinds and follow-ups (0.2.23)")
-
 
 def _version(sample_setup, tmp_path):
     from ghtr import testset
@@ -24,7 +22,6 @@ def _version(sample_setup, tmp_path):
     return cfg, testset.build(cfg, cat, NOW, sample_setup["records_root"] / "tests")
 
 
-@k
 @pytest.mark.parametrize("stored, plain", [("T/1", "T/1"), ("T/2", "T/2"), ("V2/1", "T/1"), ("V2/2", "T/2")])
 def test_the_official_picture_is_plain_whatever_kind_the_version_stores(sample_setup, tmp_path, stored, plain):
     """reading: Read the way the model trained"""
@@ -40,7 +37,6 @@ def test_the_official_picture_is_plain_whatever_kind_the_version_stores(sample_s
     assert rule == "as labelled: the cut as saved"
 
 
-@k
 @pytest.mark.parametrize("version_kind, view, read, refused", [
     ("V2/2", "V2/2", "as labelled", False), ("T/2", "V2/2", "as labelled", False), ("V2/2", "T/2", "as labelled", False),
     ("V2/2", "V2/2", "own rule", False), ("T/2", "V2/2", "own rule", True)])
@@ -55,7 +51,6 @@ def test_the_kind_check_binds_only_the_own_rule_read(version_kind, view, read, r
         reading.check_kind("test_vX", version_kind, view, read, "the model trained on")
 
 
-@k
 def test_a_row_outside_the_headline_on_a_cutters_cut_is_never_called_as_labelled(sample_setup, tmp_path):
     """reading: Read the way the model trained"""
     from ghtr import reading
@@ -69,7 +64,6 @@ def test_a_row_outside_the_headline_on_a_cutters_cut_is_never_called_as_labelled
     assert reading.no_labelled_cut([old_style, {**cutter, "set": "foreign"}]) == {"foreign": 1, "old-style": 1}
 
 
-@k
 def test_a_listed_card_naming_its_end_rule_must_name_its_view(sample_setup):
     """cards: A card before every run, approved by the owner"""
     from ghtr import cards
@@ -83,7 +77,6 @@ def test_a_listed_card_naming_its_end_rule_must_name_its_view(sample_setup):
         cards.load(load(sample_setup["config"]), "C0001")
 
 
-@k
 @pytest.mark.parametrize("member_rules, want", [(["1 body", "1 body"], "1 body"), ([None, None], None),
                                                 (["1 body", None], "refused")])
 def test_a_soups_own_rule_is_its_members_rule(member_rules, want):
@@ -132,7 +125,6 @@ def _lines(folder):
     return {r["label"]: r for r in map(json.loads, (folder / "reads.jsonl").read_text(encoding="utf-8").splitlines())}
 
 
-@k
 def test_a_taller_trained_model_is_read_officially_as_labelled_on_either_kind(taller_model):
     """reading: Read the way the model trained"""
     from ghtr import reading, scoring
@@ -150,7 +142,6 @@ def test_a_taller_trained_model_is_read_officially_as_labelled_on_either_kind(ta
     scoring.readout(cfg, {"m": [reads / "on_t_kind"]}, "s2", test_version="test_v2")
 
 
-@k
 def test_the_own_rule_read_of_a_taller_trained_model_needs_its_kind(taller_model):
     """reading: Read the way the model trained"""
     from ghtr import reading
@@ -166,7 +157,6 @@ def test_the_own_rule_read_of_a_taller_trained_model_needs_its_kind(taller_model
     assert o1_own["model_input_sha256"] != o1_official["model_input_sha256"]       # the taller picture, not the plain
 
 
-@k
 def test_the_rehearsals_reading_link_reads_a_taller_trained_model_officially(sample_setup, capsys):
     """rehearsal: One rehearsal command, two levels
 

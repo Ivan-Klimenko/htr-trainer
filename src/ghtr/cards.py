@@ -101,7 +101,9 @@ def load(cfg, card_id):
     if names_no_end_rule(fields):
         check_legacy(cfg, card_id)
     else:
-        if card_view(fields) is None and card_id not in legacy_cards(cfg):
+        if card_view(fields) is None and card_id in legacy_cards(cfg):
+            raise CardError(f"{card_id}: names picture_ends, so it is not legacy: name the picture kind (view)")
+        if card_view(fields) is None:
             raise CardError(f"{card_id}: names no picture kind (view); only a listed legacy card may omit it")
         check_scoring(card_id, fields)
     return Card(card_id, fields, sha)
@@ -145,7 +147,7 @@ def check_view_mismatch(card_id, fields, words):
     """The card's words on its view against the plain official pictures: a T view must say none; any other must name
     the view and plain."""
     view = card_view(fields)
-    if view is None or view in T_VIEWS:             # a listed legacy card naming no view trains on plain pictures
+    if view in T_VIEWS:
         if not words.startswith("none"):
             raise CardError(f"{card_id}: the model trains on the plain pictures it is officially read from; "
                             "view_mismatch must say none")

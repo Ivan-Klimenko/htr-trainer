@@ -175,7 +175,10 @@ def test_soup_reads_in_its_own_view_only(ready):
     data["view"] = "V2/1"                                                   # a soup read in another view
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(reading.ReadError, match=r"test_v1 has pictures of kind T/1; the soup reads in V2/1"):
-        reading.read(ready["cfg"], soup["folder"], "current", ready["tmp"] / "soup_read")
+        reading.read(ready["cfg"], soup["folder"], "current", ready["tmp"] / "soup_read", read="own rule")
+    # corrected 2026-12-01: the kind check binds only the own-rule read; the official read is as labelled (plain)
+    # whatever the soup's view
+    reading.read(ready["cfg"], soup["folder"], "current", ready["tmp"] / "soup_official")
 
 
 def test_soup_read_out_names_its_members(ready):

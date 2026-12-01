@@ -65,14 +65,47 @@ def owner_cut(row):
     return (row.get("picture_rule") or {}).get("ends") == 0.0
 
 
+PLAIN_KINDS = {"T/1": "T/1", "T/2": "T/2", "V2/1": "T/1", "V2/2": "T/2"}
+NO_LABELLED_CUT = "cutter cut as saved (no labelled cut)"
+
+
+def plain_kind(kind):
+    """The plain kind of a picture kind: a T kind itself, a V2 kind's T of the same version."""
+    if kind not in PLAIN_KINDS:
+        raise ReadError(f"no plain kind for the picture kind {kind!r} (known: {', '.join(PLAIN_KINDS)})")
+    return PLAIN_KINDS[kind]
+
+
+def labelled(row):
+    """Whether a row has a labelled cut: the owner's fix or a frozen crop."""
+    return row["cut"] == oldtest.FROZEN_CUT or owner_cut(row)
+
+
 def official_picture(cfg, version_record, row):
-    """(PNG bytes, rule) of a test row as labelled: a frozen row's registered crop; any other row its cut as saved at
-    the version's own kind, nothing added (no end padding)."""
+    """(PNG bytes, rule) of a test row as labelled: a frozen row's registered crop; any other row its cut as saved,
+    plain (the T kind of the version's kind), nothing added (no end padding, no extra height). A cutter's cut outside
+    the headline is read the same way but is not called as labelled."""
     if row["cut"] == oldtest.FROZEN_CUT:
         return _frozen_crop(cfg, row), "as labelled: frozen"
-    kind = version_record.get("picture_kind", PICTURE_KIND)
-    return (line_picture(_page(cfg, row), row["outline"], kind, row.get("baseline"), owner_fix=True),
-            "as labelled: the cut as saved")
+    kind = plain_kind(version_record.get("picture_kind", PICTURE_KIND))
+    picture = line_picture(_page(cfg, row), row["outline"], kind, row.get("baseline"), owner_fix=True)
+    return picture, "as labelled: the cut as saved" if owner_cut(row) or row["set"] == "headline" else NO_LABELLED_CUT
+
+
+def no_labelled_cut(rows):
+    """{set: count} of the rows outside the headline on a cutter's cut (read as saved, never called as labelled)."""
+    out = {}
+    for row in rows:
+        if row["set"] != "headline" and not labelled(row):
+            out[row["set"]] = out.get(row["set"], 0) + 1
+    return dict(sorted(out.items()))
+
+
+def check_kind(name, version_kind, view, read, says):
+    """The version's kind must be the model's view for the own-rule read only; the official read is plain whatever
+    the model trained on, so it needs only a version kind with a plain kind."""
+    if (read == OWN_RULE and version_kind != view) or version_kind not in PLAIN_KINDS:
+        raise ReadError(f"{name} has pictures of kind {version_kind}; {says} {view}")
 
 
 def own_rule_picture(cfg, version_record, row, set_rule):
@@ -92,14 +125,27 @@ def check_labelled(rows):
     """The official read scores only labelled cuts: a headline row on a cut neither the owner's nor frozen is refused
     by name."""
     for row in rows:
-        if row["set"] == "headline" and row["cut"] != oldtest.FROZEN_CUT and not owner_cut(row):
+        if row["set"] == "headline" and not labelled(row):
             raise ReadError(f"{row['label']}: no labelled cut: not part of the as-labelled score")
 
 
+def soup_rule(name, member_rules):
+    """A soup's own end rule: its members' rule when they all agree (None: legacy sets); members trained with
+    different rules give a soup no own rule."""
+    if len(set(member_rules)) > 1:
+        shown = "; ".join(rule or ENDS_RULES[0] for rule in member_rules)
+        raise ReadError(f"soup {name}: its members trained with different end rules ({shown}); an own-rule read "
+                        "needs one")
+    return member_rules[0] if member_rules else None
+
+
 def model_set_rule(cfg, run):
-    """The end rule of the training set a model trained on (None: a legacy set, or a soup)."""
-    if (Path(run) / "soup.json").is_file():
-        return None
+    """The end rule of the training set a model trained on (None: a legacy set); a soup's from its members' training
+    sets, as recorded when it was made."""
+    soup_file = Path(run) / "soup.json"
+    if soup_file.is_file():
+        soup = json.loads(soup_file.read_text(encoding="utf-8"))
+        return soup_rule(soup["name"], soup.get("member_picture_ends", [None] * len(soup["members"])))
     return (trained_with(cfg, run)[1].get("picture_rule") or {}).get("ends")
 
 
@@ -155,8 +201,7 @@ def read(cfg, train_run, test_version, folder, read=AS_LABELLED):
         if opening is None:
             raise ReadError(f"{name} is sealed: reading it needs an opening record naming this read (the owner's word); "
                             "no opening record naming this read")
-    if version.get("picture_kind") != view:
-        raise ReadError(f"{name} has pictures of kind {version.get('picture_kind')}; {says} {view}")
+    check_kind(name, version.get("picture_kind"), view, read, says)
     if read == AS_LABELLED:
         check_labelled(rows)
     set_rule = model_set_rule(cfg, train_run) if read == OWN_RULE else None
@@ -173,6 +218,8 @@ def read(cfg, train_run, test_version, folder, read=AS_LABELLED):
               "opening": opening["id"] if opening else None, "read": read, "official": read == AS_LABELLED}
     if read == OWN_RULE:
         record.update({"score_name": OWN_RULE_NAME, "picture_ends": set_rule})
+    else:
+        record["no_labelled_cut"] = no_labelled_cut(rows)
     (folder / "reads.jsonl").write_text("".join(
         json.dumps({"id": r["id"], "label": r["label"], "set": r["set"], "text": r["text"], "read": got,
                     "model_input_sha256": given["sha256"], "picture_rule": rule}, ensure_ascii=False) + "\n"

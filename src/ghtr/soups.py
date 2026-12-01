@@ -45,7 +45,7 @@ def member(cfg, folder):
     return {"run": folder.name, "folder": folder, "model_sha256": result["model_sha256"],
             "start": receipt["starting_model"]["sha256"], "model": receipt["recipe"]["model"],
             "charset": receipt["charset"], "processor": receipt["processor"], "seed": receipt["recipe"]["seed"],
-            "view": plan["picture_kind"]}
+            "view": plan["picture_kind"], "picture_ends": (plan.get("picture_rule") or {}).get("ends")}
 
 
 def check_members(found):
@@ -85,6 +85,8 @@ def make(cfg, name, members, stated_view=None):
     record = {"name": name, "members": [{"run": m["run"], "model_sha256": m["model_sha256"]} for m in found],
               "start": first["start"], "method": method, "view": view, "stated_view": stated_view,
               "model_sha256": digest, "package": release.stamp()}
+    if any(m["picture_ends"] for m in found):        # named rules; a soup of legacy sets keeps its record as it was
+        record["member_picture_ends"] = [m["picture_ends"] for m in found]
     (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return {**record, "folder": folder}
 
