@@ -1,4 +1,4 @@
-"""The version lists the old test's kept-out lines (2026-12-02; tests first).
+"""The version lists the old test's kept-out lines (2026-12-02).
 
 The old test's lines it kept out of its scored sets (its left-out list: excluded by the owner, never read, unreadable,
 old-style without text, the teacher block, ...) come into the old-test input with their state and reason and, having
@@ -9,11 +9,8 @@ and the acceptance checks the version's table against the input's, group for gro
 """
 import json
 
-import pytest
-
 from test_old_test_build import NOW, _catalogue, _setup
 
-KEPT = pytest.mark.xfail(strict=True, reason="tests-first: the version lists the old test's kept-out lines (2026-12-02)")
 SCORED = ("headline", "old-style", "foreign")
 PLANTED = [                                         # (line, the old test's state, its reason): one of each kind
     (3, "excluded by the owner", "made-up: the owner took this line out"),
@@ -41,7 +38,6 @@ def _kept_out_setup(sample_setup, tmp_path):
     return cfg, cat
 
 
-@KEPT
 def test_the_version_lists_every_kept_out_line_of_the_old_test(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import testset
@@ -57,7 +53,6 @@ def test_the_version_lists_every_kept_out_line_of_the_old_test(sample_setup, tmp
     assert {state: groups[state] for _, state, _ in PLANTED} == {state: (1, reason) for _, state, reason in PLANTED}
 
 
-@KEPT
 def test_the_versions_kept_out_groups_equal_the_acceptances(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently"""
     from ghtr import testset
@@ -72,7 +67,6 @@ def test_the_versions_kept_out_groups_equal_the_acceptances(sample_setup, tmp_pa
     assert report["left_out_check"] == "the version's left-out table equals the old test's, group for group"
 
 
-@KEPT
 def test_an_acceptance_fails_when_the_versions_left_out_table_differs(sample_setup, tmp_path):
     """test-sets: No line leaves a test silently
 

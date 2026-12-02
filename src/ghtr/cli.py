@@ -521,6 +521,9 @@ def cmd_test_accept(args):
     report = testset.accept_old_test(cfg, args.version)
     if report.get("refused"):
         print(f"refused: {report['refused']}")
+    for m in report.get("left_out_mismatch", []):
+        print(f"left out, {m['group']}: only in the old test {', '.join(m['only_in_the_old_test']) or 'none'}; only in "
+              f"the version {', '.join(m['only_in_the_version']) or 'none'}")
     for x in report["lines"]:
         print(f"{x['label']}: {x['state']}")
     h = report["headline"]

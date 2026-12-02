@@ -528,6 +528,37 @@ def place(line, draw, tags, pages, kind=PICTURE_KIND, crops=None):
     return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages, why, kind=kind, crops=crops))
 
 
+OLD_TEST_KEPT_OUT = "the old test's left-out list"
+
+
+def old_test_kept_out(entries, rows, left_out):
+    """The old test's lines it kept out of its scored sets (their state and reason from the old-test input) that no
+    catalogue line carries into this version (having no crop, the catalogue does not place them): each listed once,
+    by its label; a line already a row or already left out keeps that entry."""
+    placed = {r["label"] for r in rows} | {x["label"] for x in left_out}
+    return [{"id": e["label"], "label": e["label"], "state": e["state"], "reason": e.get("reason"),
+             "from": OLD_TEST_KEPT_OUT} for e in entries if e.get("set") is None and e["label"] not in placed]
+
+
+def kept_out_mismatch(entries, left_out):
+    """The old test's kept-out lines (by their state) against the version's left-out table for those lines, group for
+    group: -> [{"group", "only_in_the_old_test", "only_in_the_version"}] where they differ."""
+    old, mine = {}, {}
+    for e in entries:
+        if e.get("set") is None:
+            old.setdefault(e["state"], set()).add(e["label"])
+    labels = set().union(*old.values()) if old else set()
+    for x in left_out:
+        if x["label"] in labels:
+            mine.setdefault(x["state"], set()).add(x["label"])
+    return [{"group": g, "only_in_the_old_test": sorted(old.get(g, set()) - mine.get(g, set())),
+             "only_in_the_version": sorted(mine.get(g, set()) - old.get(g, set()))}
+            for g in sorted(set(old) | set(mine)) if old.get(g, set()) != mine.get(g, set())]
+
+
+LEFT_OUT_SAME = "the version's left-out table equals the old test's, group for group"
+
+
 def check_headline(previous, rows, left_out, catalogue):
     """A line of the previous headline must still be in a set, or left out with a reason, or have left the test rows
     by its document's role."""
@@ -577,7 +608,7 @@ def build(cfg, catalogue, now, home, picture_kind=TEST_PICTURE_KIND, picture_kin
     tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"),
                      catalogue.record["ledger_count"])
     draw = read_teacher_draw(cfg, catalogue)
-    _, crops = oldtest.read_input(cfg)
+    old_entries, crops = oldtest.read_input(cfg)
     rows, left_out, pictures, comparison = [], [], {}, {}
     test_lines = sorted((x for x in catalogue.lines.values() if x["role"] in TEST_ROLES), key=lambda x: x["label"])
     hand_checked = set(catalogue.record.get("hand_checked", []))
@@ -596,6 +627,7 @@ def build(cfg, catalogue, now, home, picture_kind=TEST_PICTURE_KIND, picture_kin
         else:
             left_out.append(item)
     check_headline(previous, rows, left_out, catalogue)
+    left_out += old_test_kept_out(old_entries, rows, left_out)
     held = [x for x in catalogue.lines.values() if x["role"] == "held"]
     number = len(load_registry(home)["versions"]) + 1
     record = {"name": f"test_v{number}", "number": number, "built_at": now.astimezone(timezone.utc).isoformat(),
@@ -651,6 +683,11 @@ def accept_old_test(cfg, name=None):
               **oldtest.acceptance(rows, entries, by_flag["exclude"], by_flag["no text"],
                                    record.get("no_owner_text", []))}
     report["headline"]["whole"] = record["sets"]["headline"]
+    mismatch = kept_out_mismatch(entries, record["left_out"])
+    report["left_out_check"] = LEFT_OUT_SAME if not mismatch else "the version's left-out table differs from the old test's"
+    if mismatch:                                  # a group whose lines differ fails the acceptance, by name
+        report["left_out_mismatch"] = mismatch
+        report["passed"] = False
     return report
 
 
