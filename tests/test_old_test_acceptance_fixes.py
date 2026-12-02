@@ -156,6 +156,62 @@ def test_another_picture_kind_needs_a_reason_and_a_box_kind_fails_the_acceptance
     assert "T/1" in report["refused"] and "not the old test's picture" in report["refused"]
 
 
+def _t2_version_with_a_foreign_cutter_row(sample_setup, tmp_path):
+    """The docU setup (o1 an owner fix, o2 frozen) with docT tagged Latin, so docT/p1/l01 (on the layout's cut, a
+    cutter's cut) is a foreign row; a "T/2" version built from it. -> (cfg, the version)."""
+    from ghtr import testset
+
+    cfg, home = _setup(sample_setup, tmp_path)
+    (sample_setup["records_root"] / "document_tags.toml").write_text(
+        '[documents.docT]\nscript = "Latin"\nsource = "decision:D0001"\n', encoding="utf-8")
+    version = testset.build(cfg, _catalogue(cfg, home, tmp_path), NOW, sample_setup["records_root"] / "tests",
+                            picture_kind="T/2")
+    return cfg, version
+
+
+@FIX
+def test_every_non_frozen_row_of_a_t2_version_is_the_official_reads_picture(sample_setup, tmp_path):
+    """reading: Read the way the model trained
+
+    In a "T/2" version every registered picture of a non-frozen row is the picture the official read makes (the plain
+    kind, the cut as saved, no end padding), whatever made the cut: the owner's fix o1 and the cutter-cut foreign row
+    docT/p1/l01 alike."""
+    import hashlib
+
+    from ghtr import reading
+
+    cfg, version = _t2_version_with_a_foreign_cutter_row(sample_setup, tmp_path)
+    rows = [r for r in version.rows if r["cut"] != "frozen"]
+    by_label = {r["label"]: r for r in rows}
+    assert by_label["docT/p1/l01"]["set"] == "foreign" and "picture_rule" not in by_label["docT/p1/l01"]   # the plant
+    assert "docU/p1/o1" in by_label
+    for row in rows:
+        official, _ = reading.official_picture(cfg, version.record, row)
+        assert hashlib.sha256(version.pictures[row["picture"]]).hexdigest() == hashlib.sha256(official).hexdigest(), \
+            row["label"]
+
+
+@FIX
+def test_the_picture_check_remakes_pictures_without_ends_and_refuses_a_padded_one_by_name(sample_setup, tmp_path):
+    """test-sets: Built from the catalogue, never from the desk
+
+    Known-bad (planted): the registered picture of the cutter-cut row replaced by the same cut with end padding; the
+    version's picture check, remaking every picture as the official read does, refuses it by the line's name."""
+    from ghtr import pictures, testset
+
+    cfg, version = _t2_version_with_a_foreign_cutter_row(sample_setup, tmp_path)
+    tests_home = sample_setup["records_root"] / "tests"
+    testset.register(tests_home, version)
+    row = {r["label"]: r for r in version.rows}["docT/p1/l01"]
+    page = (sample_setup["data_root"] / "pages" / row["page"]).read_bytes()
+    padded = pictures.line_picture(page, row["outline"], "T/2", row.get("baseline"))      # the default end padding
+    stored = tests_home / version.name / row["picture"]
+    stored.chmod(0o644)
+    stored.write_bytes(padded)
+    with pytest.raises(testset.TestSetError, match=r"^docT/p1/l01: "):
+        testset.check_pictures(cfg, tests_home, version.name)
+
+
 # --- (3) the owner's later words as a line's text -------------------------------------------------------------------
 
 LATER_TEXT = "made-up line one, its first word now known"
