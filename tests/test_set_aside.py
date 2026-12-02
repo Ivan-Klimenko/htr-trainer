@@ -163,3 +163,77 @@ def test_the_acceptance_report_names_the_build_it_read(sample_setup, built, caps
     assert (report["version_built_at"], report["version_package"]) == (record["built_at"], record["package"])
     summary = [x for x in out.splitlines() if x.startswith("acceptance of test_v1")]
     assert summary and record["built_at"] in summary[0] and record["package"] in summary[0], out
+
+
+# --- (a) an earlier release's acceptance report, given explicitly and matched by its file time --------------------------
+
+EARLIER = pytest.mark.xfail(strict=True, reason="tests-first: an earlier release's acceptance report matched by its file "
+                                                "time (2026-12-02)")
+MATCHED = "report of an earlier release: matched to this build by its file time"
+
+
+def _earlier_report(path, test_version="test_v1", when=datetime(2026, 6, 1, tzinfo=timezone.utc), fields=None):
+    """A planted acceptance report of an earlier release (no build fields unless given), its file time set."""
+    import os
+
+    path.write_text(json.dumps({"test_version": test_version, "passed": False, "lines": [], **(fields or {})}),
+                    encoding="utf-8")
+    os.utime(path, (when.timestamp(), when.timestamp()))
+    return path
+
+
+@EARLIER
+def test_an_earlier_releases_report_given_explicitly_is_matched_by_its_file_time(sample_setup, built, tmp_path,
+                                                                                    capsys):
+    """test-sets: Frozen versions; the newest is current
+
+    A report without build fields, named by --acceptance, for test_v1, whose file time lies between the build and the
+    set-aside moment: copied unchanged, and the note says how it was matched, with its file time and its source."""
+    report = _earlier_report(tmp_path / "earlier_report.json")
+    code, out = _run(capsys, "testset", "set-aside", "test_v1", "--reason", REASON, "--acceptance", str(report),
+                     "--config", str(sample_setup["config"]))
+    assert code == 0, out
+    [aside] = list((built["tests_home"] / "set_aside").iterdir())
+    assert (aside / "acceptance.json").read_bytes() == report.read_bytes()
+    note = json.loads((aside / "set_aside.json").read_text(encoding="utf-8"))
+    assert note["acceptance"] == "acceptance.json" and note["acceptance_match"] == MATCHED
+    assert note["acceptance_file_time"].startswith("2026-06-01T00:00:00") and note["acceptance_source"] == str(report)
+
+
+def test_an_earlier_releases_report_is_never_taken_by_default(sample_setup, built, capsys):
+    """test-sets: Frozen versions; the newest is current
+
+    (Kept as it is.) Without --acceptance, an earlier release's report in the acceptance folder (no build fields) is
+    not taken, whatever its file time."""
+    _earlier_report(sample_setup["output_root"] / "test-accept" / "test_v1.json")
+    assert _run(capsys, "testset", "set-aside", "test_v1", "--reason", REASON,
+                "--config", str(sample_setup["config"]))[0] == 0
+    [aside] = list((built["tests_home"] / "set_aside").iterdir())
+    assert json.loads((aside / "set_aside.json").read_text(encoding="utf-8"))["acceptance"] is None
+    assert not (aside / "acceptance.json").exists()
+
+
+@EARLIER
+@pytest.mark.parametrize("case, message", [
+    ("another version", "the report is for test_v7, not test_v1"),
+    ("before the build", "its file time 2026-01-01T00:00:00Z is before the build"),
+    ("after now", "its file time 2030-01-01T00:00:00Z is after now"),
+    ("another build", "the report is for another build of test_v1"),
+    ("missing", "no such report"),
+])
+def test_a_given_report_that_does_not_match_this_build_is_refused(sample_setup, built, tmp_path, capsys, case,
+                                                                   message):
+    """test-sets: Frozen versions; the newest is current"""
+    path = tmp_path / "given_report.json"
+    if case == "another version":
+        _earlier_report(path, test_version="test_v7")
+    elif case == "before the build":
+        _earlier_report(path, when=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    elif case == "after now":
+        _earlier_report(path, when=datetime(2030, 1, 1, tzinfo=timezone.utc))
+    elif case == "another build":
+        _earlier_report(path, fields={"version_built_at": "2025-01-01T00:00:00+00:00", "version_package": "0.0.1"})
+    code, out = _run(capsys, "testset", "set-aside", "test_v1", "--reason", REASON, "--acceptance", str(path),
+                     "--config", str(sample_setup["config"]))
+    assert code == 2 and message in out and out.count("test_v1:") >= 1, out
+    assert built["folder"].is_dir() and not (built["tests_home"] / "set_aside").exists()
