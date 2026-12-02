@@ -167,8 +167,6 @@ def test_the_acceptance_report_names_the_build_it_read(sample_setup, built, caps
 
 # --- (a) an earlier release's acceptance report, given explicitly and matched by its file time --------------------------
 
-EARLIER = pytest.mark.xfail(strict=True, reason="tests-first: an earlier release's acceptance report matched by its file "
-                                                "time (2026-12-02)")
 MATCHED = "report of an earlier release: matched to this build by its file time"
 
 
@@ -182,7 +180,6 @@ def _earlier_report(path, test_version="test_v1", when=datetime(2026, 6, 1, tzin
     return path
 
 
-@EARLIER
 def test_an_earlier_releases_report_given_explicitly_is_matched_by_its_file_time(sample_setup, built, tmp_path,
                                                                                     capsys):
     """test-sets: Frozen versions; the newest is current
@@ -213,7 +210,6 @@ def test_an_earlier_releases_report_is_never_taken_by_default(sample_setup, buil
     assert not (aside / "acceptance.json").exists()
 
 
-@EARLIER
 @pytest.mark.parametrize("case, message", [
     ("another version", "the report is for test_v7, not test_v1"),
     ("before the build", "its file time 2026-01-01T00:00:00Z is before the build"),

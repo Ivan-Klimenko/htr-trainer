@@ -167,9 +167,39 @@ def built_compact(built_at):
     return datetime.fromisoformat(built_at.replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def set_aside(cfg, home, name, reason, now):
+EARLIER_REPORT = "report of an earlier release: matched to this build by its file time"
+
+
+def given_acceptance(name, path, record, now):
+    """An acceptance report named explicitly (--acceptance): one with build fields must be this build's; one without
+    (an earlier release's) must be for this version, its file time between the build and now. -> the note's words."""
+    from datetime import datetime
+
+    path = Path(path)
+    said = f"{name}: --acceptance {path}"
+    if not path.is_file():
+        raise TestSetError(f"{said}: no such report")
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if report.get("test_version") != name:
+        raise TestSetError(f"{said}: the report is for {report.get('test_version')}, not {name}")
+    if "version_built_at" in report:
+        if (report["version_built_at"], report.get("version_package")) != (record["built_at"], record.get("package")):
+            raise TestSetError(f"{said}: the report is for another build of {name} (built "
+                               f"{report['version_built_at']}, not {record['built_at']})")
+        return {"acceptance_match": "its build fields name this build", "acceptance_source": str(path)}
+    moment = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    shown = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if moment < datetime.fromisoformat(record["built_at"].replace("Z", "+00:00")):
+        raise TestSetError(f"{said}: its file time {shown} is before the build ({record['built_at']})")
+    if moment > now:
+        raise TestSetError(f"{said}: its file time {shown} is after now ({now.astimezone(timezone.utc).isoformat()})")
+    return {"acceptance_match": EARLIER_REPORT, "acceptance_file_time": shown, "acceptance_source": str(path)}
+
+
+def set_aside(cfg, home, name, reason, now, acceptance=None):
     """Move a built, unregistered version whole (files unchanged) into set_aside/<name>.<built_at>/, with a note
-    (set_aside.json) and its acceptance report when one exists for this very build. Nothing is moved on a refusal."""
+    (set_aside.json) and its acceptance report: the acceptance folder's when it names this very build, or one given
+    explicitly (`given_acceptance`). Nothing is moved on a refusal."""
     import shutil
 
     from .roots import report_folder
@@ -188,14 +218,19 @@ def set_aside(cfg, home, name, reason, now):
     target = home / SET_ASIDE / f"{name}.{built_compact(record['built_at'])}"
     if target.exists():
         raise TestSetError(f"{target.relative_to(home).as_posix()} exists; a version is set aside once")
-    report_path = report_folder(cfg, "test-accept") / f"{name}.json"
-    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
-    for_this = report.get("test_version") == name and report.get("version_built_at") == record["built_at"]
+    matched = {}
+    if acceptance is not None:                    # named explicitly: matched or refused, never the folder's
+        matched = given_acceptance(name, acceptance, record, now)
+        report_path, for_this = Path(acceptance), True
+    else:
+        report_path = report_folder(cfg, "test-accept") / f"{name}.json"
+        report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+        for_this = report.get("test_version") == name and report.get("version_built_at") == record["built_at"]
     note = {"name": name, "reason": reason, "by": SET_ASIDE_BY,
             "when": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "version_sha256": hashlib.sha256(data).hexdigest(), "built_at": record["built_at"],
             "package": record.get("package"), "acceptance": "acceptance.json" if for_this else None,
-            "moved_from": f"{BUILT}/{name}"}
+            "moved_from": f"{BUILT}/{name}", **matched}
     target.parent.mkdir(parents=True, exist_ok=True)
     os.rename(source, target)
     if for_this:

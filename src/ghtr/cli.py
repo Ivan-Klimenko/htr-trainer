@@ -489,7 +489,8 @@ def cmd_testset_register(args):
 def cmd_testset_set_aside(args):
     """A built, unregistered version set aside with its reason (read by nothing; its name free for a new build)."""
     cfg = from_args(args.config)
-    target = testset.set_aside(cfg, records_home(cfg, "tests"), args.name, args.reason, datetime.now(timezone.utc))
+    target = testset.set_aside(cfg, records_home(cfg, "tests"), args.name, args.reason, datetime.now(timezone.utc),
+                               acceptance=args.acceptance)
     print(f"testset {args.name}: set aside in {target.parent.name}/{target.name} ({args.reason})")
     return 0
 
@@ -939,6 +940,8 @@ def parser():
     tsa = ts.add_parser("set-aside", help="set a built, unregistered version aside, with a reason")
     tsa.add_argument("name")
     tsa.add_argument("--reason", required=True, help="why the version is set aside")
+    tsa.add_argument("--acceptance", help="an acceptance report to keep with it, named explicitly (an earlier "
+                                          "release's is matched by its file time)")
     tsa.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tsa.set_defaults(run=cmd_testset_set_aside)
     tc = ts.add_parser("check", help="re-hash every registered version and re-make its pictures")
