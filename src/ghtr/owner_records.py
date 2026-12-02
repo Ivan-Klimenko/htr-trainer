@@ -32,6 +32,7 @@ LINE_REASONS = {"stamp": "stamp, not handwriting", "typed": "typed, not handwrit
                 "printed": "printed, not handwriting"}
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
 STALE = "turn mark made on an earlier cut: a re-cut line needs a new look"
+NOT_A_LINE = "the owner: not a line"           # a choice on the desk for named lines (named_desk.NOT_A_LINE)
 TAGS_LINES = "document_tags.toml [lines]"     # the line-tag part of the document tags, fingerprinted on its own
 RECORDS_FILES = "records_files"                # the plan's field: the sha256 of each records file a set was built with
 DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record",
@@ -432,6 +433,8 @@ class LineRecords:
 
     def turn_reason(self, line, not_upright):
         """The mark on the line's current cut decides; a mark on another cut only does not carry (stale)."""
+        if line.get("not_a_line"):                  # the owner's choice on the desk for named lines
+            return NOT_A_LINE
         marks = {**line.get("turn_marks", {}), **self.marks.get(line["label"], {})}   # the desk's choices, then records
         turn = marks.get(line["current_cut"])
         if turn:
