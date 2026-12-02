@@ -1,4 +1,4 @@
-"""Card B's pieces and two pre-start checks (2026-12-02; tests first).
+"""Card B's pieces and two pre-start checks (2026-12-02).
 
 (1) An exact-share synthetic draw: a card's `[data] synthetic = { carried = "<pool>", share = <float> }` draws from
 the carried pool's drawn rows n = round(share × real samples per pass / (1 − share)) rows, deterministically (by the
@@ -24,7 +24,6 @@ import pytest
 from conftest import stamp_for, sync_exports
 from test_carried_synth import _pool, _set
 
-PIECES = pytest.mark.xfail(strict=True, reason="tests-first: card B's pieces and pre-start checks (2026-12-02)")
 NOW = datetime(2026, 1, 8, 10, 30, tzinfo=timezone.utc)
 ALL = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 GROUPS = ("handwriting",) * 34 + ("printed",) * 6 + ("handwriting",) * 2         # a draw of 40 (34 / 6), 2 undrawn
@@ -33,7 +32,6 @@ FORMULA = "n = round(share × real samples per pass / (1 − share))"
 
 # --- (1) the exact-share synthetic draw -------------------------------------------------------------------------------
 
-@PIECES
 def test_a_share_draws_n_rows_by_the_formula_the_same_for_every_seed(sample_setup, tmp_path):
     """training-set: The synthetic draw is a named value"""
     rows, drawn = _pool(sample_setup, groups=GROUPS)
@@ -51,7 +49,6 @@ def test_a_share_draws_n_rows_by_the_formula_the_same_for_every_seed(sample_setu
     assert [r["id"] for r in again.synthetic] == [r["id"] for r in first.synthetic]
 
 
-@PIECES
 @pytest.mark.parametrize("share, message", [
     (0.7, r"carried synthetic pool pool1: share 0\.7 needs \d+ rows; its draw has 40"),
     (1.0, r"carried synthetic pool pool1: share 1\.0 is not between 0 and 1"),
@@ -101,7 +98,6 @@ def _prepared(sample_setup, tmp_path):
     return cfg, cat, tests_home
 
 
-@PIECES
 def test_a_card_finished_after_its_set_build_passes_preflight_and_trains(sample_setup, tmp_path, capsys):
     """training: Start receipt
 
@@ -131,7 +127,6 @@ def test_a_card_finished_after_its_set_build_passes_preflight_and_trains(sample_
     assert json.loads((run / "result.json").read_text(encoding="utf-8"))["steps"] == steps
 
 
-@PIECES
 def test_a_card_whose_set_values_changed_is_not_finished_and_is_refused_at_preflight(sample_setup, tmp_path, capsys):
     """training: Start receipt
 
@@ -163,7 +158,6 @@ def test_a_card_whose_set_values_changed_is_not_finished_and_is_refused_at_prefl
         cards.preflight(cfg, "C0085")
 
 
-@PIECES
 def test_a_recipe_change_keeps_the_set_and_a_legacy_plan_falls_back_to_the_whole_card(sample_setup, tmp_path):
     """training: Start receipt
 
@@ -191,7 +185,6 @@ def test_a_recipe_change_keeps_the_set_and_a_legacy_plan_falls_back_to_the_whole
 
 # --- (3) pre-start checks ------------------------------------------------------------------------------------------
 
-@PIECES
 def test_mean_steps_not_among_the_checkpoints_are_refused_at_load(sample_setup):
     """training: Start receipt"""
     from ghtr import cards
@@ -204,7 +197,6 @@ def test_mean_steps_not_among_the_checkpoints_are_refused_at_load(sample_setup):
         cards.load(load(sample_setup["config"]), "C0083")
 
 
-@PIECES
 def test_trainset_check_checks_carried_synthetic_rows_by_their_pictures(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads
 

@@ -47,6 +47,13 @@ class Card:
                 return self.fields[part][name]
         raise CardError(f"{self.id}: value {name!r} is not on the card")
 
+    def set_params_sha256(self):
+        """The sha256 of the values this card gives its set's builder (trainset_params, without the card's own id and
+        hash or the training seed): what a set's plan records and preflight compares."""
+        from .trainset_plan import set_params_digest
+
+        return set_params_digest(self.trainset_params())
+
     def optional(self, name):
         """A value the card may leave out (for example a band); None when it does."""
         return self.fields["recipe"].get(name, self.fields["data"].get(name))
@@ -97,6 +104,7 @@ def load(cfg, card_id):
             if name not in fields["sources"]:
                 raise CardError(f"{card_id}: {name} has no source")
     check_method_changes(cfg, card_id, fields)
+    check_mean_steps(card_id, fields)
     sha = hashlib.sha256(data).hexdigest()
     if names_no_end_rule(fields):
         check_legacy(cfg, card_id)
@@ -599,6 +607,106 @@ def seed_of_the_set(cfg, card, plan):
     return load(cfg, builder).sha256 == plan.get("card_sha256")
 
 
+MEAN_CHOICE = "mean of the checkpoints at mean_steps"
+
+
+def check_mean_steps(card_id, fields):
+    """A card whose checkpoint is the mean of named steps names only saved checkpoints (refused at load, not only when
+    the trainer starts)."""
+    recipe = fields["recipe"]
+    if recipe.get("choose") != MEAN_CHOICE or "mean_steps" not in recipe or "checkpoints" not in recipe:
+        return
+    for step in recipe["mean_steps"]:
+        if step not in recipe["checkpoints"]:
+            raise CardError(f"{card_id}: mean_steps {step} is not among the checkpoints "
+                            f"({', '.join(str(s) for s in recipe['checkpoints'])})")
+
+
+def built_from(cfg, card, plan):
+    """Whether a set was built from this card: by its set values when the plan records their hash (a card finished
+    after its build keeps its set), by the whole card when it does not (a legacy set), or as a later seed of the
+    experiment the set was built for."""
+    if "set_params_sha256" in plan:
+        same_card = plan.get("card") == card.id or (card.optional("experiment") is not None
+                                                     and plan.get("experiment") == card.optional("experiment"))
+        return same_card and card.set_params_sha256() == plan["set_params_sha256"]
+    return (plan.get("card") == card.id and plan.get("card_sha256") == card.sha256) or seed_of_the_set(cfg, card, plan)
+
+
+def fractions_of(card_id, name, rule):
+    """'fractions a / b / ...' -> [a, b, ...] (each in (0, 1]); anything else is refused by name."""
+    words = str(rule or "").split(None, 1)
+    try:
+        if len(words) != 2 or words[0] != "fractions":
+            raise ValueError
+        values = [float(x) for x in words[1].split("/")]
+    except ValueError:
+        raise CardError(f"{card_id}: {name} {rule!r} is not 'fractions a / b / ...'") from None
+    if not values or any(not 0 < v <= 1 for v in values):
+        raise CardError(f"{card_id}: {name} {rule!r}: every fraction is in (0, 1]")
+    return values
+
+
+def finish(cfg, card_id):
+    """Fill a one-pass card's steps (round(samples per pass / batch) of its built set), checkpoints (by its
+    checkpoint_rule) and mean steps (by its mean_rule, if any), each with its source line, once; refused, writing
+    nothing, when the card's set values no longer match its set. -> the values written."""
+    release.require("finishing a card", cfg=cfg)
+    card = load(cfg, card_id)
+    recipe = card.fields["recipe"]
+    if recipe.get("steps_rule") != "one pass":
+        raise CardError(f"{card_id}: finishing needs steps_rule 'one pass'")
+    if "steps" in recipe or "checkpoints" in recipe:
+        raise CardError(f"{card_id}: the card already states its steps or checkpoints")
+    try:
+        plan = json.loads((existing_run(cfg, "trainsets", card.trainset) / "plan.json").read_text(encoding="utf-8"))
+    except InputRefused:
+        raise CardError(f"{card_id}: its set {card.trainset} is not built") from None
+    if plan.get("set_params_sha256") != card.set_params_sha256():
+        raise CardError(f"{card_id}: its set values no longer match set {card.trainset}; nothing written")
+    samples, batch = plan["rows"]["samples"], card.value("batch")
+    steps = round(samples / batch)
+    values = {"steps": (steps, f"card finish: one pass of set {card.trainset}: round({samples} / {batch}) = {steps}")}
+    rule = recipe.get("checkpoint_rule")
+    values["checkpoints"] = ([round(f * steps) for f in fractions_of(card_id, "checkpoint_rule", rule)],
+                             f"card finish: checkpoint_rule '{rule}' of {steps} steps")
+    if recipe.get("mean_rule"):
+        values["mean_steps"] = ([round(f * steps) for f in fractions_of(card_id, "mean_rule", recipe["mean_rule"])],
+                                f"card finish: mean_rule '{recipe['mean_rule']}' of {steps} steps")
+    path = records_home(cfg, "cards") / f"{card_id}.toml"
+    text = finished_text(path.read_text(encoding="utf-8"), values)
+    fields = tomllib.loads(text)
+    if any(fields["recipe"].get(k) != v for k, (v, _) in values.items()):
+        raise CardError(f"{card_id}: the finished card does not read back; nothing written")
+    check_mean_steps(card_id, fields)
+    write_record(path, text.encode("utf-8"))
+    return {k: v for k, (v, _) in values.items()}
+
+
+def finished_text(text, values):
+    """The card's text with the values written after steps_rule in [recipe] and their sources in [sources] (a source
+    line already there for the name is replaced)."""
+    out, section, placed = [], None, set()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if section == "sources":
+                out += [f"{k} = {json.dumps(s, ensure_ascii=False)}" for k, (_, s) in values.items() if k not in placed]
+                placed |= set(values)
+            section = stripped.strip("[]")
+        key = stripped.split("=", 1)[0].strip() if "=" in stripped else None
+        if section == "sources" and key in values:
+            out.append(f"{key} = {json.dumps(values[key][1], ensure_ascii=False)}")
+            placed.add(key)
+            continue
+        out.append(line)
+        if section == "recipe" and key == "steps_rule":
+            out += [f"{k} = {json.dumps(v)}" for k, (v, _) in values.items()]
+    if section == "sources":
+        out += [f"{k} = {json.dumps(s, ensure_ascii=False)}" for k, (_, s) in values.items() if k not in placed]
+    return "\n".join(out) + "\n"
+
+
 def preflight(cfg, card_id):
     """A job may run under this card only if every check holds; -> the card."""
     card = load(cfg, card_id)
@@ -617,7 +725,7 @@ def preflight(cfg, card_id):
     except InputRefused:
         raise CardError(f"{card_id}: trainset {card.trainset} does not exist") from None
     check_experiment(cfg, card, plan)
-    if (plan.get("card") != card_id or plan.get("card_sha256") != card.sha256) and not seed_of_the_set(cfg, card, plan):
+    if not built_from(cfg, card, plan):
         raise CardError(f"trainset {card.trainset} was built from card {card_id} at another version")
     check_pending(card_id, plan, approval)
     check_validation_rows(card, plan)

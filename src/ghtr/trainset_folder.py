@@ -51,6 +51,10 @@ def check_synthetic(cfg, folder, rows):
     except InputRefused:
         fonts_dir = None
     for row in rows:
+        if "render" not in row:                      # a carried row: not re-makeable here, checked by its picture
+            if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
+                raise TrainSetError(f"synthetic row {row['id']}: the picture is not the one its row names")
+            continue
         if row["render"].get("renderer") != RENDERER:
             raise TrainSetError(f"synthetic row {row['id']}: not drawn by {RENDERER}")
         if render(row["render"], fonts_dir) != (folder / row["picture"]).read_bytes():

@@ -614,6 +614,13 @@ def cmd_trainset_check(args):
     return 0
 
 
+def cmd_card_finish(args):
+    """A one-pass card's steps and checkpoints from its built set, written with their sources."""
+    values = cards.finish(from_args(args.config), args.card)
+    print(f"card {args.card}: finished: " + ", ".join(f"{k} {v}" for k, v in values.items()))
+    return 0
+
+
 def cmd_card_legacy_add(args):
     """A card naming no end rule added to records/legacy_picture_rule.toml, once."""
     entry = cards.add_legacy(from_args(args.config), args.card, args.approved, args.owner_words)
@@ -1065,6 +1072,10 @@ def parser():
     tsr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tsr.set_defaults(run=cmd_records_text_source)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
+    cfi = cd.add_parser("finish", help="fill a one-pass card's steps and checkpoints from its built set")
+    cfi.add_argument("card")
+    cfi.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    cfi.set_defaults(run=cmd_card_finish)
     lg = cd.add_parser("legacy", help="the cards that may omit their end rule").add_subparsers(
         dest="legacy_command", required=True)
     la = lg.add_parser("add", help="list a card naming no end rule, once, with its sha256 (append-only)")

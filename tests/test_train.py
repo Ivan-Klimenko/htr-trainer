@@ -502,7 +502,7 @@ def test_the_mean_of_named_checkpoints_is_a_choice_rule(ready):
     card naming a step that is not a saved checkpoint is refused at the receipt."""
     import torch
 
-    from ghtr import models, train
+    from ghtr import models
 
     _recipe(ready, **OLD, choose="mean of the checkpoints at mean_steps", mean_steps=[10, 20])
     result = _run(ready)
@@ -516,9 +516,10 @@ def test_the_mean_of_named_checkpoints_is_a_choice_rule(ready):
     path = ready["records"] / "cards" / "C0001.toml"
     path.write_text(path.read_text(encoding="utf-8").replace("mean_steps = [10, 20]", "mean_steps = [10, 15]"),
                     encoding="utf-8")
-    card = cards.load(ready["cfg"], "C0001")
-    with pytest.raises(train.TrainingStopped, match="^card: mean_steps 15 is not a saved checkpoint"):
-        train.check_receipt(ready["cfg"], card, train.receipt(ready["cfg"], card))
+    # corrected 2026-12-02 (the pre-start check: refused when the card is loaded, before any start); before: the card
+    # loaded and train.check_receipt refused it with "card: mean_steps 15 is not a saved checkpoint"
+    with pytest.raises(cards.CardError, match=r"^C0001: mean_steps 15 is not among the checkpoints \(10, 20\)"):
+        cards.load(ready["cfg"], "C0001")
 
 
 def test_a_loss_that_is_not_finite_stops_the_run(ready, monkeypatch):

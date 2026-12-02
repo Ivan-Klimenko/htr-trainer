@@ -239,7 +239,7 @@ def pending_sources(cfg, params, section, count):
     return out
 
 
-def synthetic_part(cfg, params, count):
+def synthetic_part(cfg, params, count, real_samples=0):
     """-> (synthetic rows, synthetic validation rows, their pictures, the plan's section) as the card asks."""
     if not params.get("synthetic"):
         return [], [], {}, None
@@ -247,7 +247,7 @@ def synthetic_part(cfg, params, count):
         if params["synthetic"].get("carried"):          # the named exception: the approved run's own pool
             from . import synth_carried
 
-            return synth_carried.draw(cfg, params["synthetic"], count)
+            return synth_carried.draw(cfg, params["synthetic"], count, real_samples)
         return synth.draw(cfg, params["synthetic"], count)
     except synth.SynthError as e:
         raise TrainSetError(str(e)) from None
@@ -282,7 +282,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     machine_out += listed
     machine_in = [r for r in rows + validation if r["label_source"] != "owner"]
     check_accounting(params.get("label_method"), machine_in, machine_out, with_readings)
-    synthetic, synthetic_validation, made, section = synthetic_part(cfg, params, count)
+    synthetic, synthetic_validation, made, section = synthetic_part(cfg, params, count,
+                                                                    sum(r["weight"] for r in rows))
     pictures.update(made)
     check_language(rows + synthetic)
     check_labels(rows + validation + synthetic + synthetic_validation)

@@ -45,8 +45,32 @@ def row_of(pool_row, part):
             "script": script_of(pool_row["text"]), "part": part}
 
 
-def draw(cfg, values, ledger_count):
-    """-> (training rows, validation rows, pictures, the plan's synthetic section) from the carried pool."""
+SHARE_FORMULA = "n = round(share × real samples per pass / (1 − share))"
+
+
+def share_draw(name, used, share, real_samples):
+    """The rows a share keeps of the run's draw: n by the formula, handwriting and printed rows in the draw's own
+    proportion, each group's rows chosen by a key of the pool, the share and the row (never a training seed). -> (the
+    rows, in the draw's order, the plan's share rule)."""
+    if not isinstance(share, (int, float)) or isinstance(share, bool) or not 0 < share < 1:
+        raise SynthError(f"carried synthetic pool {name}: share {share} is not between 0 and 1")
+    n = round(share * real_samples / (1 - share))
+    if n > len(used):
+        raise SynthError(f"carried synthetic pool {name}: share {share} needs {n} rows; its draw has {len(used)}")
+    handwriting = [r for r in used if r["font_group"] == "handwriting"]
+    n_hw = round(n * len(handwriting) / (len(used) or 1))
+    key = lambda r: hashlib.sha256(f"carried-share:{name}:{share!r}:{r['id']}".encode()).hexdigest()   # noqa: E731
+    kept = {r["id"] for r in sorted(handwriting, key=key)[:n_hw]}
+    kept |= {r["id"] for r in sorted((r for r in used if r["font_group"] != "handwriting"), key=key)[:n - n_hw]}
+    rows = [r for r in used if r["id"] in kept]
+    rule = {"share": share, "formula": SHARE_FORMULA, "real_samples": real_samples, "rows": len(rows),
+            "resulting_share": round(len(rows) / (real_samples + len(rows)), 4) if rows or real_samples else 0.0}
+    return rows, rule
+
+
+def draw(cfg, values, ledger_count, real_samples=0):
+    """-> (training rows, validation rows, pictures, the plan's synthetic section) from the carried pool; with a share,
+    only the rows the share keeps of the run's draw (share_draw)."""
     name = values["carried"]
     entry = load_pool(cfg, name, ledger_count)
     folder = check_input(cfg, "synthetic_carried", "train") / entry.get("folder", name)
@@ -62,7 +86,9 @@ def draw(cfg, values, ledger_count):
     if missing:
         raise SynthError(f"carried synthetic pool {name}: {len(missing)} drawn ids are not in the pool")
     retired = set(entry.get("retired_families", []))
-    used = [pool[x] for x in drawn]
+    used, share_rule = [pool[x] for x in drawn], None
+    if values.get("share") is not None:
+        used, share_rule = share_draw(name, used, values["share"], real_samples)
     for r in used:
         if float(r.get("glyph_mixing", 0)) != 0.0:
             raise SynthError(f"carried row {r['id']}: glyph mixing {r['glyph_mixing']}")
@@ -96,6 +122,8 @@ def draw(cfg, values, ledger_count):
                "shares": {"handwriting": hw, "printed": 1 - hw}, "characters": characters(used),
                "pending": entry["_pending"], "made_by": entry["renderer"], "remake": REMAKE, "view": VIEW, "fonts": fonts,
                "families": dict(sorted(_count(used, "family").items()))}
+    if share_rule is not None:
+        section["share_rule"] = share_rule
     return parts["train"], parts["validation"], pictures, section
 
 

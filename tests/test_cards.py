@@ -154,7 +154,9 @@ def test_known_bad_training_set_from_another_version_of_the_card(sample_setup, p
     from ghtr import cards
 
     _ready(prepared)
-    _edit_card(sample_setup, "steps = 20", "steps = 30")                  # a new card version, sheet, approval
+    # corrected 2026-12-02 (research: preflight compares the set's values, so a recipe-only change keeps the set);
+    # before: steps 20 -> 30, a recipe value
+    _edit_card(sample_setup, "writer_cap = 300", "writer_cap = 299")      # a new card version, sheet, approval
     cards.make_sheet(prepared["cfg"], cards.load(prepared["cfg"], "C0001"), prepared["tests_home"])
     cards.approve(prepared["cfg"], "C0001", words=WORDS, via="the sample")
     with pytest.raises(cards.CardError, match="trainset C0001-train was built from card C0001 at another version"):

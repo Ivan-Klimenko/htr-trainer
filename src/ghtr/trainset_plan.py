@@ -49,6 +49,16 @@ def changed_row(before, after):
     return out
 
 
+def set_params_digest(params):
+    """The sha256 of a set's values as the builder takes them from its card: everything but the card's own id and hash
+    and the synthetic draw's training seed and card (the same set for every seed of an experiment)."""
+    values = {k: v for k, v in params.items() if k not in ("card", "card_sha256")}
+    if isinstance(values.get("synthetic"), dict):
+        values["synthetic"] = {k: v for k, v in values["synthetic"].items() if k not in ("seed", "package")}
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def manifest_bytes(rows):
     """A manifest as it is written: one sorted-key JSON row per line."""
     return "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
@@ -79,6 +89,7 @@ def make_plan(name, params, now, catalogue, rows, validation, reasons, never, re
                       "synthetic_validation.jsonl": hashlib.sha256(manifest_bytes(synthetic_validation)).hexdigest()}}
     if "card" in params:
         plan["card"], plan["card_sha256"] = params["card"], params["card_sha256"]
+        plan["set_params_sha256"] = set_params_digest(params)     # what preflight compares, not the whole card
     if reference:
         plan["against_reference"] = {"reference": reference, **against(reference_rows, rows, reasons)}
     return plan
