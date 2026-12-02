@@ -48,7 +48,8 @@ def tests_home(sample_setup):
 def _version(sample_setup, ledger_home, tests_home, register=True):
     from ghtr import testset
 
-    v = testset.build(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), NOW, tests_home)
+    v = testset.build(_cfg(sample_setup), _catalogue(sample_setup, ledger_home), NOW, tests_home,
+                      picture_kind="T/1")  # corrected 2026-12-02: a version made in T/1 on purpose (the build's default is now T/2)
     if register:
         testset.register(tests_home, v)
     return v

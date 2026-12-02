@@ -38,7 +38,7 @@ def ready(sample_setup, tmp_path):
                         EXPORTS + ("export_5.json",))   # corrected 2026-12-01: the test line is an owner cut, as in the real test
     cat = catalogue.build(cfg, home, stamp_for(home, tmp_path, NOW - timedelta(minutes=30)), NOW)
     tests_home = sample_setup["records_root"] / "tests"
-    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home))
+    testset.register(tests_home, testset.build(cfg, cat, NOW, tests_home, picture_kind="T/1"))  # corrected 2026-12-02: a version made in T/1 on purpose (the build's default is now T/2)
     card = cards.load(cfg, "C0001")
     trainset.write(cfg, trainset.build(cfg, cat, card.trainset, card.trainset_params(), NOW))
     cards.make_sheet(cfg, card, tests_home)

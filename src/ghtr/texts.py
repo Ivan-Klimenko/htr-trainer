@@ -313,3 +313,61 @@ def test_states(lines):
         if line.get("state") not in (None, "in test"):
             out[line["state"]] = out.get(line["state"], 0) + 1
     return out
+
+
+# --- The owner's dated words (2026-12-02: the owner's latest word is the line's text, both ways) -----------------------
+
+TEXT_SOURCES = "text_sources.jsonl"      # records: the owner's dated words for a line's text (`ghtr records text-source`)
+OVERTAKEN = "overtaken by the owner's later save"
+DATED_WORDS = "the owner's dated words"
+
+
+def read_text_sources(path):
+    """The text-source records (one JSON object per line), or [] without the file."""
+    import json
+    from pathlib import Path
+
+    path = Path(path)
+    if not path.is_file():
+        return []
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def last_text_save(line):
+    """The UTC moment of the line's last ledger save that carries a text, or None."""
+    return max((s["utc"] for s in line["saves"] if s["kind"] == "answer" and str(s["fields"].get("text", "")).strip()),
+               default=None)
+
+
+def apply_dated_sources(lines, records):
+    """Each line's dated owner-word sources (an old-test entry's {"source", "at"} text source; the text-source records
+    by line): the latest one later than the line's last ledger text save is the line's text, named as its source; one a
+    later ledger save has overtaken is not applied and is listed. -> (overtaken, records naming no line)."""
+    by_line, labels = {}, {x["label"]: x for x in lines.values()}
+    not_placed = []
+    for r in records:
+        if r["line"] in labels:
+            by_line.setdefault(r["line"], []).append(({"source": r["source"], "at": r["at"]}, r["text"]))
+        else:
+            not_placed.append({"line": r["line"], "source": r["source"], "at": r["at"],
+                               "why": "names no line of this build"})
+    overtaken = []
+    for line in sorted(lines.values(), key=lambda x: x["label"]):
+        entry = line.get("old_test") or {}
+        sources = ([(entry["text_source"], entry["text"])] if isinstance(entry.get("text_source"), dict) else [])
+        sources += by_line.get(line["label"], [])
+        if not sources:
+            continue
+        last, best = last_text_save(line), None
+        for source, text in sources:
+            at = ledger.to_utc(source["at"], f"{line['label']}: a text source")
+            if last is not None and at <= last:
+                overtaken.append({"line": line["label"], "source": source, "ledger_at": last, "why": OVERTAKEN})
+            elif best is None or at > best[0]:
+                best = (at, source, text)
+        if best is not None:
+            at, source, text = best
+            line["text"], line["text_source"], line["starting_text"] = text, source, None
+            line["texts"] = list(line.get("texts", [])) + [
+                {"cut": line["current_cut"], "text": text, "ledger": None, "utc": at, "checked_by": DATED_WORDS}]
+    return overtaken, not_placed

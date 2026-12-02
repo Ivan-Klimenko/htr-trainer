@@ -19,7 +19,7 @@ from .split import ALIASES, check_change, from_record, load, load_aliases
 from .stops import BuildStopped, CatalogueError
 from .script import SHARE, script_of
 from .split import TEST_ROLES
-from .texts import (NOT_CHECKABLE, attach, count_applied, owner_text_counts, load_flags, settle_texts, start_accounting, test_state, test_states,
+from .texts import (NOT_CHECKABLE, TEXT_SOURCES, apply_dated_sources, read_text_sources, attach, count_applied, owner_text_counts, load_flags, settle_texts, start_accounting, test_state, test_states,
                     texts_on_a_later_fix, utc_moment)
 
 # The catalogue's public names; register_lines and load_flags live in their own modules and are reached from here.
@@ -268,6 +268,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     if refused:
         raise BuildStopped(f"{len(refused)} input{'s' if len(refused) != 1 else ''} refused before any picture: "
                            + "; ".join(refused))
+    overtaken, sources_not_placed = apply_dated_sources(lines, read_text_sources(records_home(cfg, TEXT_SOURCES)))
     settle_pictures({i: x for i, x in lines.items() if not oldtest.frozen(x)}, page_bytes, workers)
     for line in lines.values():
         settle_state(line)
@@ -292,6 +293,10 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     record["texts_on_a_later_fix"] = texts_on_a_later_fix(lines)
     if old_test is not None:
         record["old_test"] = old_test
+    if overtaken:                                # the owner's dated words a later ledger save overtook: listed
+        record["text_sources_overtaken"] = overtaken
+    if sources_not_placed:
+        record["text_sources_not_placed"] = sources_not_placed
     if unlisted:                                 # only on real data, and only when the split misses a document
         record["unlisted_documents"] = unlisted_counts(unlisted, lines)
     return Catalogue(pages, lines, conflicts, accounting, record)

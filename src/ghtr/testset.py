@@ -27,6 +27,9 @@ from .texts import state_flag
 TEACHER_DRAW = 10
 
 SETS = ("headline", "old-style", "foreign")
+TEST_PICTURE_KIND = "T/2"        # 2026-12-02: the straightened plain picture, as the old test's owner-fix pictures were
+BOX_KINDS = ("T/1", "V2/1")      # bounding-box crops: not the old test's pictures
+AS_LABELLED = "as labelled: the plain picture of the cut as saved, no end padding (as the official read makes it)"
 OLD_STYLE_NOTE = "text and picture of the cut the owner checked"
 TEACHER_BLOCK = "This line belongs to the teacher's block outside the fixed 10-line draw."
 CANDIDATE = "A test candidate is not yet in the test."
@@ -249,9 +252,12 @@ def check_pictures(cfg, home, name):
     for row in rows:
         if row["cut"] == oldtest.FROZEN_CUT:            # the old test's picture: checked by its hash, never re-cut
             continue
-        owner_fix = (row.get("picture_rule") or {}).get("ends") == 0.0
-        made = line_picture((pages / row["page"]).read_bytes(), row["outline"], kind, row.get("baseline"),
-                            owner_fix=owner_fix)
+        page = (pages / row["page"]).read_bytes()
+        if record.get("pictures") == AS_LABELLED:     # made as the official read makes them
+            made = labelled_picture(page, row["outline"], kind, row.get("baseline"))
+        else:                                         # an earlier version: its own rule
+            owner_fix = (row.get("picture_rule") or {}).get("ends") == 0.0
+            made = line_picture(page, row["outline"], kind, row.get("baseline"), owner_fix=owner_fix)
         if (Path(home) / name / row["picture"]).read_bytes() != made:
             raise TestSetError(f"{row['label']}: the picture is not the crop of its cut")
 
@@ -321,16 +327,24 @@ def outline_of(line, cut):
 OWNER_FIX_RULE = {"ends": 0.0, "cut": "the owner's fix, as saved (no end padding)"}
 
 
+def labelled_picture(page_bytes, outline, kind, baseline):
+    """A test picture as labelled: the plain kind of the version's kind, the cut as saved, no end padding (the owner-fix
+    rule's rounding), whatever made the cut: the picture the official read makes."""
+    from .reading import plain_kind
+
+    return line_picture(page_bytes, outline, plain_kind(kind), baseline, owner_fix=True)
+
+
 def make_row(line, set_name, text, cut, pages, why=None, kind=PICTURE_KIND, crops=None):
-    """A row and its picture: the crop of its cut by the picture kind (an owner's fix as saved), or for a frozen line
-    the old test's picture, read in the plain view."""
+    """A row and its picture: the plain picture of its cut as saved (labelled_picture), or for a frozen line the old
+    test's picture, read in the plain view."""
     if cut == oldtest.FROZEN_CUT:
         return frozen_line_row(line, set_name, text, crops, why)
     page_name = line["page_names"][0]
     outline = outline_of(line, cut)
     baseline = baseline_of(line, cut)
     owner_fix = owner_fix_of(line, cut)
-    picture = line_picture((pages / page_name).read_bytes(), outline, kind, baseline, owner_fix=owner_fix)
+    picture = labelled_picture((pages / page_name).read_bytes(), outline, kind, baseline)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "set": set_name, "text": text, "cut": cut,
            "script": script_of(text), "page": page_name, "outline": outline,
            "picture": f"pictures/{line['id'].replace(':', '_')}.png",
@@ -400,7 +414,7 @@ def place(line, draw, tags, pages, kind=PICTURE_KIND, crops=None):
                                  crops=crops))
     set_name = "headline" if script_of(line["text"]) in ("Georgian", "none") else "foreign"
     old_set, why = (line.get("old_test") or {}).get("set"), None
-    if old_set in ("headline", "foreign") and old_set != set_name:       # the old test carried: its set stands
+    if old_set in SETS and old_set != set_name:                         # the old test carried: its set stands
         set_name, why = old_set, f"set as in the old test (by its letters: {set_name})"
     return ("row", *make_row(line, set_name, line["text"], line["current_cut"], pages, why, kind=kind, crops=crops))
 
@@ -446,8 +460,9 @@ def frozen_counts(rows):
     return out
 
 
-def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
-    """A new version from a catalogue build; not registered until `register`."""
+def build(cfg, catalogue, now, home, picture_kind=TEST_PICTURE_KIND, picture_kind_reason=None):
+    """A new version from a catalogue build; not registered until `register`. Its pictures are made as labelled, in the
+    straightened plain kind unless another is named (with its reason)."""
     previous = latest(home)
     pages = page_store(cfg)
     tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"),
@@ -462,6 +477,8 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
             raise TestSetError(f"{line['label']}: a test line on an old-cutter picture")
         kind, item, picture = place(line, draw, tags, pages, picture_kind, crops)
         if kind == "row":
+            if isinstance(line.get("text_source"), dict):     # the owner's dated words are the line's text
+                item["text_source"] = line["text_source"]
             rows.append(item)
             pictures[item["picture"]] = picture
             entry = line.get("old_test")
@@ -481,10 +498,12 @@ def build(cfg, catalogue, now, home, picture_kind=PICTURE_KIND):
               "no_owner_text": sorted(x["label"] for x in left_out if x["state"] == oldtest.NO_OWNER_TEXT),
               "for_the_owner": [{"label": x["label"], "question": oldtest.RECUT_QUESTION} for x in test_lines
                                 if x.get("frozen_but_recut")],
-              "teacher_draw": draw, "picture_kind": picture_kind,
+              "teacher_draw": draw, "picture_kind": picture_kind, "pictures": AS_LABELLED,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}
                                        for i in draw if i not in catalogue.lines]}
+    if picture_kind_reason:
+        record["picture_kind_reason"] = picture_kind_reason
     return Version(record["name"], rows, record, pictures)
 
 
@@ -508,6 +527,12 @@ def accept_old_test(cfg, name=None):
         raise InputRefused(f"{oldtest.INPUT}: not registered in {cfg.path}")
     entries, _ = oldtest.read_input(cfg)
     rows, record = read_version(home, name)
+    kind = record.get("picture_kind", PICTURE_KIND)
+    if kind in BOX_KINDS:                           # one named cause, never one difference per line
+        return {"test_version": name, "passed": False, "lines": [], "summary": {},
+                "headline": {"lines": 0, "without_frozen": 0, "whole": record["sets"]["headline"]},
+                "refused": f"{name} has pictures of kind {kind}, a bounding-box crop: not the old test's picture "
+                           f"(the old test's pictures are straightened); build the version in {TEST_PICTURE_KIND}"}
     compared = record.get("old_test_comparison", {})
     rows = [dict(r, compare=compared[r["label"]]) if r["label"] in compared else r for r in rows]
     by_flag = {flag: {x["label"]: x["reason"] for x in record["left_out"] if x.get("flag") == flag}

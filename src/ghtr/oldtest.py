@@ -592,6 +592,9 @@ def acceptance(rows, entries, excluded=None, no_text=None, no_owner_text=()):
             picture = "within tolerance" if (r.get("compare") or {}).get("within") else "differs"
         ok = text == "same" and picture != "differs" and r["set"] == e["set"]
         passed &= ok
-        lines.append({"label": e["label"], "state": "matches" if ok else "differs", "text": text, "picture": picture,
-                      "cut_source": e["cut_source"]})
+        line = {"label": e["label"], "state": "matches" if ok else "differs", "text": text, "picture": picture,
+                "cut_source": e["cut_source"]}
+        if r.get("text_source"):                     # the owner's dated words: the row's text and its source
+            line["text_source"] = r["text_source"]
+        lines.append(line)
     return {"passed": bool(passed), "lines": lines, "summary": summary, "headline": headline}

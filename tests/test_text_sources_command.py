@@ -1,14 +1,16 @@
-"""The owner's dated words as a line's text, recorded by a command (2026-12-02; tests first).
+"""The owner's dated words as a line's text, recorded by a command (2026-12-02).
 
 `ghtr records text-source add --line LABEL --owner-words NAME --at <UTC moment> (--text-from old-test | --text TEXT)
 [--note TEXT] [--scope TEXT]` appends one record to records/text_sources.jsonl: {"line", "source":
 "owner_words:NAME", "at", "text", "text_from", "note", "scope", "by"}. It refuses by name, writing nothing: no such
 owner's words file; a line that is neither an old-test entry nor a catalogue line; a second record for the same line
 and moment; --text-from old-test on a line the old-test input does not hold; a malformed moment; and it is a release
-door. The catalogue build reads the records as dated sources {"source", "at"}, beside the old-test input (whose undated
-text source stays as it is, provenance): a source later than the line's last ledger text save is the line's text,
-named on the catalogue line, the version's row and the acceptance line; an earlier one stops the build by name with
-both moments.
+door. The owner's latest word is the line's text, both ways (corrected 2026-12-02, research): the command refuses by
+name, writing nothing, words not later than the line's last ledger text save in the latest catalogue build; the
+catalogue build reads the records as dated sources {"source", "at"}, beside the old-test input (whose undated text
+source stays as it is, provenance): a source later than the line's last ledger text save is the line's text, named on
+the catalogue line, the version's row and the acceptance line; a source a later ledger save has overtaken is not
+applied and is listed in the build record as "overtaken by the owner's later save", with both moments; no stop.
 """
 import json
 import shutil
@@ -19,8 +21,6 @@ import pytest
 from conftest import add_saves, stamp_for
 from test_old_test_build import NOW, _catalogue, _setup
 
-FIX = pytest.mark.xfail(strict=True, reason="tests-first: old-style set, test picture kind, later owner words "
-                                            "(2026-12-02)")
 WORDS = "w-text"
 OLD_TEXT = "made-up line one"                 # the old test's text for docU/p1/o1
 LEDGER_TEXT = "⁇ade-up line one"              # the owner's later ledger save: a doubt mark for the first letter
@@ -81,7 +81,6 @@ def _records(path):
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
-@FIX
 def test_a_later_owner_words_record_makes_the_old_tests_text_the_lines_text(sample_setup, real, tmp_path, capsys):
     """test-sets: Owner changes enter only through the ledger"""
     from ghtr import testset
@@ -111,19 +110,34 @@ def test_a_later_owner_words_record_makes_the_old_tests_text_the_lines_text(samp
     assert (line["text"], line["text_source"]) == ("same", source)
 
 
-@FIX
-def test_an_earlier_owner_words_record_stops_the_build_by_name(sample_setup, real, tmp_path, capsys):
-    """test-sets: Owner changes enter only through the ledger"""
-    from ghtr.stops import BuildStopped
+def test_words_older_than_the_last_ledger_text_are_refused_at_write_time(sample_setup, real, capsys):
+    """test-sets: Owner changes enter only through the ledger
 
-    assert _add(capsys, sample_setup, "--text-from", "old-test", at="2026-01-08T09:00:00Z")[0] == 0
-    with pytest.raises(BuildStopped) as stopped:
-        _catalogue(real["cfg"], real["home"], tmp_path)
-    said = str(stopped.value)
-    assert said.startswith("docU/p1/o1: ") and "2026-01-08T09:00" in said and "2026-01-08T10:02" in said
+    The line's last ledger text save is 2026-01-08 10:02 in the latest catalogue build; words dated 10:00 are not the
+    owner's latest word: refused by name, nothing written."""
+    code, out = _add(capsys, sample_setup, "--text-from", "old-test", at="2026-01-08T10:00:00Z")
+    assert code == 2, out
+    assert "docU/p1/o1: the owner saved a text on 2026-01-08T10:02" in out
+    assert "later than these words; nothing recorded" in out
+    assert not real["path"].exists()
 
 
-@FIX
+def test_words_a_later_ledger_save_overtakes_are_listed_not_applied(sample_setup, real, tmp_path, capsys):
+    """test-sets: Owner changes enter only through the ledger
+
+    Words recorded validly (12:00), then the owner saves a text again (13:00): the build applies the ledger's text and
+    lists the words as overtaken, with both moments; no stop."""
+    assert _add(capsys, sample_setup, "--text-from", "old-test")[0] == 0
+    add_saves(sample_setup["data_root"], real["home"], "answers",
+              [("testread/docU/p1/o1", "2026-01-08T13:00:00Z", {"text": "made-up line one, typed again"})], "u_again")
+    cat = _catalogue(real["cfg"], real["home"], tmp_path)
+    o1 = next(x for x in cat.lines.values() if x["label"] == "docU/p1/o1")
+    assert o1["text"] == "made-up line one, typed again" and not isinstance(o1.get("text_source"), dict)
+    [entry] = [x for x in cat.record["text_sources_overtaken"] if x["line"] == "docU/p1/o1"]
+    assert entry["source"] == {"source": f"owner_words:{WORDS}", "at": "2026-01-08T12:00:00Z"}
+    assert entry["why"] == "overtaken by the owner's later save" and entry["ledger_at"].startswith("2026-01-08T13:00")
+
+
 def test_a_text_given_in_words_is_recorded_as_given(sample_setup, real, capsys):
     """test-sets: Owner changes enter only through the ledger"""
     code, out = _add(capsys, sample_setup, "--text", "made-up given text", line="docA/p1/l01")
@@ -132,7 +146,6 @@ def test_a_text_given_in_words_is_recorded_as_given(sample_setup, real, capsys):
     assert (record["line"], record["text"], record["text_from"]) == ("docA/p1/l01", "made-up given text", "given")
 
 
-@FIX
 @pytest.mark.parametrize("case, extra, kw, message", [
     ("no words", ["--text-from", "old-test"], {"words": "no-such-words"}, "no owner's words"),
     ("unknown line", ["--text-from", "old-test"], {"line": "docU/p1/o9"},
@@ -152,7 +165,6 @@ def test_a_text_source_record_is_refused_by_name(sample_setup, real, capsys, cas
     assert (real["path"].read_bytes() if real["path"].exists() else None) == before
 
 
-@FIX
 def test_a_text_source_record_is_a_release_door(sample_setup, real, tmp_path, monkeypatch, capsys):
     """release: No uncommitted code runs"""
     from ghtr import release

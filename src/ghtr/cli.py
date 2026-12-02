@@ -457,10 +457,15 @@ def cmd_catalogue_build(args):
 
 
 def cmd_testset_build(args):
+    if args.picture_kind is not None and not (args.picture_kind_reason or "").strip():
+        raise testset.TestSetError(f"--picture-kind {args.picture_kind} needs --picture-kind-reason (the version is made "
+                                   f"in {testset.TEST_PICTURE_KIND} unless a reason is stated)")
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
     home = records_home(cfg, "tests")
-    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now, workers=args.workers), now, home)
+    kind = args.picture_kind or testset.TEST_PICTURE_KIND
+    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now, workers=args.workers), now, home,
+                            picture_kind=kind, picture_kind_reason=args.picture_kind_reason if args.picture_kind else None)
     if args.no_register:
         testset.write_built(home, version)
         state = (f"built, not registered: read its acceptance report, then ghtr testset register {version.name}")
@@ -504,6 +509,8 @@ def cmd_test_accept(args):
     Exits 0 only when the acceptance passes."""
     cfg = from_args(args.config)
     report = testset.accept_old_test(cfg, args.version)
+    if report.get("refused"):
+        print(f"refused: {report['refused']}")
     for x in report["lines"]:
         print(f"{x['label']}: {x['state']}")
     h = report["headline"]
@@ -668,6 +675,16 @@ def cmd_records_teacher_draw_restate(args):
     print(f"teacher draw: {len(decision['lines'])} lines restated by line id under {decision['id']} (from the old "
           f"test's stems; lines from catalogue build {run}); the old draw kept as "
           f"teacher_draw.{decision['restates']}.json")
+    return 0
+
+
+def cmd_records_text_source(args):
+    """The owner's dated words for a line's text, recorded once (records/text_sources.jsonl)."""
+    from . import owner_records
+
+    record = owner_records.add_text_source(from_args(args.config), args.line, args.owner_words, args.at,
+                                           args.text_from, args.text, args.note, args.scope)
+    print(f"text source: {record['line']} at {record['at']} ({record['source']}, text {record['text_from']}) recorded")
     return 0
 
 
@@ -900,6 +917,8 @@ def parser():
     tb.add_argument("--workers", type=int, default=1, help="processes making the catalogue's pictures, page by page")
     tb.add_argument("--no-register", action="store_true",
                     help="write the version built, not registered: read its acceptance report, then register it")
+    tb.add_argument("--picture-kind", help="the version's picture kind instead of T/2 (needs --picture-kind-reason)")
+    tb.add_argument("--picture-kind-reason", help="why the version is made in another picture kind")
     tb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tb.set_defaults(run=cmd_testset_build)
     trg = ts.add_parser("register", help="register a built version as current, on its acceptance report")
@@ -1012,6 +1031,18 @@ def parser():
     tdr.add_argument("--source", help="what the restatement rests on, in words")
     tdr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tdr.set_defaults(run=cmd_records_teacher_draw_restate)
+    tsr = rc.add_parser("text-source", help="the owner's dated words for a line's text").add_subparsers(
+        dest="records_action", required=True).add_parser("add", help="record the owner's dated words for one line, once")
+    tsr.add_argument("--line", required=True, help="the line's label")
+    tsr.add_argument("--owner-words", required=True, help="the owner's words: a file name in records/owner_words")
+    tsr.add_argument("--at", required=True, help="when the owner said it: a full UTC moment, e.g. 2026-12-01T09:00:00Z")
+    given = tsr.add_mutually_exclusive_group(required=True)
+    given.add_argument("--text-from", choices=["old-test"], help="the text is the old test's for the line")
+    given.add_argument("--text", help="the text, as the owner gave it")
+    tsr.add_argument("--note", help="a note on the record")
+    tsr.add_argument("--scope", help="what the words cover")
+    tsr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tsr.set_defaults(run=cmd_records_text_source)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     lg = cd.add_parser("legacy", help="the cards that may omit their end rule").add_subparsers(
         dest="legacy_command", required=True)

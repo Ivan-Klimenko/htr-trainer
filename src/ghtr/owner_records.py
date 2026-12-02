@@ -296,6 +296,59 @@ def add_owner_words(cfg, name, words):
     return path
 
 
+def _moment(at):
+    """A full UTC moment (ISO, with its zone) -> the ledger's form; anything else is refused by what was given."""
+    from . import ledger
+
+    try:
+        return ledger.to_utc(at, "--at")
+    except ledger.ExportError:
+        raise RecordsError(f"{at!r}: not a UTC moment (a full ISO time with its zone, e.g. 2026-12-01T09:00:00Z)") \
+            from None
+
+
+def add_text_source(cfg, label, owner_words, at, text_from=None, text=None, note=None, scope=None):
+    """Append the owner's dated words for a line's text to records/text_sources.jsonl, once per line and moment; words
+    not later than the line's last ledger text save in the latest catalogue build are refused (the owner's latest word
+    is the line's text). -> the record."""
+    from . import oldtest
+    from .texts import TEXT_SOURCES, last_text_save
+
+    release.require("a text source record", cfg=cfg)
+    source = _words(cfg, owner_words, f"the text source for {label}")
+    moment = _moment(at)
+    entries, _ = oldtest.read_input(cfg)
+    entry = next((e for e in entries if "page" in e and e["label"] == label), None)
+    run, built = _latest(cfg)
+    line = next((x for x in built.lines.values() if x["label"] == label), None)
+    if entry is None and line is None:
+        raise RecordsError(f"{label}: neither an old-test entry nor a catalogue line")
+    if text_from == "old-test":
+        if entry is None:
+            raise RecordsError(f"{label}: the old-test input does not hold this line")
+        text = entry["text"]
+    elif text_from is not None:
+        raise RecordsError(f"{label}: unknown --text-from {text_from!r} (old-test)")
+    if text is None or not str(text).strip():
+        raise RecordsError(f"{label}: no text given")
+    path = records_home(cfg, TEXT_SOURCES)
+    before = path.read_text(encoding="utf-8") if path.is_file() else ""
+    for row in (json.loads(x) for x in before.splitlines() if x.strip()):
+        if row["line"] == label and _moment(row["at"]) == moment:
+            raise RecordsError(f"{label}: a text source at {at} is recorded")
+    last = last_text_save(line) if line is not None else None
+    if last is not None and moment <= last:
+        raise RecordsError(f"{label}: the owner saved a text on {last}, later than these words; nothing recorded "
+                           f"(latest catalogue build {run})")
+    record = {"line": label, "source": source, "at": at, "text": text,
+              "text_from": "old-test" if text_from == "old-test" else "given", "note": note, "scope": scope,
+              "by": RESTATED_BY}
+    if before and not before.endswith("\n"):
+        before += "\n"
+    write_record(path, (before + json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8"))
+    return record
+
+
 TEACHER_DRAW = "teacher_draw.json"
 RESTATED_BY = "the working session, under the owner's words"
 

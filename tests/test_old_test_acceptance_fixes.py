@@ -1,4 +1,4 @@
-"""The old test's acceptance: three findings from the first real acceptance (2026-12-02; tests first).
+"""The old test's acceptance: three findings from the first real acceptance (2026-12-02).
 
 (1) A carried old-style set stands: an old-test line the old test held in its old-style set goes to the version's
 kept old-style set, never the headline, and the acceptance finds it where the old test had it.
@@ -9,8 +9,9 @@ acceptance with one named cause, never as one difference per line. With "T/2" a 
 the tolerance.
 (3) The owner's later words as a line's text: an old-test entry's named text source dated later than the line's last
 ledger text save is the owner's latest word: it is the line's text, and the catalogue line, the version's row and the
-acceptance name the source. A dated source earlier than the last ledger text save stops the build, naming the line
-and both moments. (A text source is {"source": <name>, "at": <UTC moment>}.)
+acceptance name the source. A dated source earlier than the last ledger text save is overtaken by the owner's later
+save: not applied, listed in the build record with both moments, no stop (corrected 2026-12-02, research: the owner's
+latest word is the line's text, both ways). (A text source is {"source": <name>, "at": <UTC moment>}.)
 """
 import json
 import shutil
@@ -21,8 +22,6 @@ import pytest
 from conftest import add_saves, stamp_for
 from test_old_test_build import NOW, _catalogue, _png, _setup
 
-FIX = pytest.mark.xfail(strict=True, reason="tests-first: old-style set, test picture kind, later owner words "
-                                            "(2026-12-02)")
 SLANTED = [[12, 20], [612, 32], [612, 72], [12, 60]]       # o1's later owner fix: a slanted outline
 
 
@@ -47,7 +46,6 @@ def _accept(cfg, version):
 
 # --- (1) a carried old-style set stands -------------------------------------------------------------------------------
 
-@FIX
 def test_a_carried_old_style_line_goes_to_the_old_style_set_not_the_headline(sample_setup, tmp_path):
     """test-sets: Sets inside a version
 
@@ -93,7 +91,6 @@ def _slanted_o1(sample_setup, tmp_path):
     return cfg, home
 
 
-@FIX
 def test_the_test_picture_kind_is_straightened_by_default_and_a_slanted_owner_fix_matches(sample_setup, tmp_path):
     """cuts-and-views: One outline per line, two pictures
 
@@ -129,7 +126,6 @@ def _cli_ledger(sample_setup, home):
     return stamp_for(records / "ledger", sample_setup["data_root"] / "desk_stamp", datetime.now(timezone.utc))
 
 
-@FIX
 def test_another_picture_kind_needs_a_reason_and_a_box_kind_fails_the_acceptance_once(sample_setup, tmp_path,
                                                                                        capsys):
     """test-sets: Frozen versions; the newest is current
@@ -169,7 +165,6 @@ def _t2_version_with_a_foreign_cutter_row(sample_setup, tmp_path):
     return cfg, version
 
 
-@FIX
 def test_every_non_frozen_row_of_a_t2_version_is_the_official_reads_picture(sample_setup, tmp_path):
     """reading: Read the way the model trained
 
@@ -191,7 +186,6 @@ def test_every_non_frozen_row_of_a_t2_version_is_the_official_reads_picture(samp
             row["label"]
 
 
-@FIX
 def test_the_picture_check_remakes_pictures_without_ends_and_refuses_a_padded_one_by_name(sample_setup, tmp_path):
     """test-sets: Built from the catalogue, never from the desk
 
@@ -236,7 +230,6 @@ def _sourced_o1(sample_setup, tmp_path, at):
     return cfg, home, source
 
 
-@FIX
 def test_the_owners_later_words_are_the_lines_text_and_name_their_source(sample_setup, tmp_path):
     """test-sets: Owner changes enter only through the ledger"""
     from ghtr import testset
@@ -252,13 +245,12 @@ def test_the_owners_later_words_are_the_lines_text_and_name_their_source(sample_
     assert (line["text"], line["text_source"]) == ("same", source)
 
 
-@FIX
-def test_owner_words_dated_before_the_last_ledger_text_stop_the_build_by_name(sample_setup, tmp_path):
+def test_owner_words_dated_before_the_last_ledger_text_are_listed_as_overtaken(sample_setup, tmp_path):
     """test-sets: Owner changes enter only through the ledger"""
-    from ghtr.stops import BuildStopped
-
-    cfg, home, _ = _sourced_o1(sample_setup, tmp_path, "2026-01-08T09:00:00Z")
-    with pytest.raises(BuildStopped) as stopped:
-        _catalogue(cfg, home, tmp_path)
-    said = str(stopped.value)
-    assert said.startswith("docU/p1/o1: ") and "2026-01-08T09:00" in said and "2026-01-08T10:01" in said
+    cfg, home, source = _sourced_o1(sample_setup, tmp_path, "2026-01-08T09:00:00Z")
+    cat = _catalogue(cfg, home, tmp_path)
+    o1 = next(x for x in cat.lines.values() if x["label"] == "docU/p1/o1")
+    assert o1["text"] == "made-up line one" and not isinstance(o1.get("text_source"), dict)   # the ledger's text
+    [entry] = [x for x in cat.record["text_sources_overtaken"] if x["line"] == "docU/p1/o1"]
+    assert entry["source"] == source and entry["why"] == "overtaken by the owner's later save"
+    assert entry["ledger_at"].startswith("2026-01-08T10:01")
