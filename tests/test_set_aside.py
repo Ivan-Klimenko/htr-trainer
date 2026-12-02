@@ -1,4 +1,4 @@
-"""A failed build set aside; the new name checked first; the acceptance names its build (2026-12-02; tests first).
+"""A failed build set aside; the new name checked first; the acceptance names its build (2026-12-02).
 
 A built, unregistered version keeps its name: version names are the registered count + 1, so every new build would be
 refused, and only at the write. `ghtr testset set-aside NAME --reason TEXT` moves it whole into
@@ -17,8 +17,6 @@ import pytest
 
 from test_old_test_build import NOW, _catalogue, _setup
 
-ASIDE = pytest.mark.xfail(strict=True, reason="tests-first: set aside a failed build; name checked first; acceptance "
-                                              "names its build (2026-12-02)")
 REASON = "made-up: the acceptance failed on the picture kind; built again after the fix"
 
 
@@ -52,7 +50,6 @@ def _hashes(folder):
             for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
-@ASIDE
 def test_set_aside_moves_an_unregistered_build_whole_with_its_note(sample_setup, built, capsys):
     """test-sets: Frozen versions; the newest is current"""
     record = json.loads((built["folder"] / "version.json").read_text(encoding="utf-8"))
@@ -77,7 +74,6 @@ def test_set_aside_moves_an_unregistered_build_whole_with_its_note(sample_setup,
     assert (aside / "acceptance.json").read_bytes() == report.read_bytes()
 
 
-@ASIDE
 def test_after_set_aside_a_new_build_takes_the_name(sample_setup, built, tmp_path, capsys):
     """test-sets: Frozen versions; the newest is current"""
     from ghtr import testset
@@ -91,7 +87,6 @@ def test_after_set_aside_a_new_build_takes_the_name(sample_setup, built, tmp_pat
     assert testset.write_built(built["tests_home"], again).is_dir()
 
 
-@ASIDE
 @pytest.mark.parametrize("case, name, reason, message", [
     ("registered", "test_v1", REASON, "test_v1 is registered; only a built, unregistered version is set aside"),
     ("missing", "test_v9", REASON, "test_v9: no built version of that name"),
@@ -109,7 +104,6 @@ def test_set_aside_is_refused_by_name_and_moves_nothing(sample_setup, built, cap
     assert _hashes(built["tests_home"]) == before
 
 
-@ASIDE
 def test_set_aside_is_a_release_door(sample_setup, built, tmp_path, monkeypatch, capsys):
     """release: No uncommitted code runs"""
     from ghtr import release
@@ -126,7 +120,6 @@ def test_set_aside_is_a_release_door(sample_setup, built, tmp_path, monkeypatch,
     assert built["folder"].is_dir()
 
 
-@ASIDE
 def test_testset_build_checks_the_new_name_before_anything_is_made(sample_setup, built, capsys):
     """test-sets: Frozen versions; the newest is current
 
@@ -142,7 +135,6 @@ def test_testset_build_checks_the_new_name_before_anything_is_made(sample_setup,
     assert (sorted(p.name for p in catalogue_runs.iterdir()) if catalogue_runs.is_dir() else []) == before
 
 
-@ASIDE
 def test_a_set_aside_version_is_read_by_nothing(sample_setup, built, tmp_path, capsys):
     """test-sets: Frozen versions; the newest is current
 
@@ -163,7 +155,6 @@ def test_a_set_aside_version_is_read_by_nothing(sample_setup, built, tmp_path, c
         scoring.readout(built["cfg"], {}, "s1", test_version="test_v1")
 
 
-@ASIDE
 def test_the_acceptance_report_names_the_build_it_read(sample_setup, built, capsys):
     """test-sets: Frozen versions; the newest is current"""
     record = built["version"].record

@@ -463,6 +463,7 @@ def cmd_testset_build(args):
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
     home = records_home(cfg, "tests")
+    testset.check_new_name(home, testset.next_name(home))      # before any catalogue or picture is made
     kind = args.picture_kind or testset.TEST_PICTURE_KIND
     version = testset.build(cfg, build_catalogue(cfg, args.stamp, now, workers=args.workers), now, home,
                             picture_kind=kind, picture_kind_reason=args.picture_kind_reason if args.picture_kind else None)
@@ -482,6 +483,14 @@ def cmd_testset_register(args):
     cfg = from_args(args.config)
     name = testset.register_built(cfg, records_home(cfg, "tests"), args.name, despite=args.despite)
     print(f"testset {name}: registered (current)")
+    return 0
+
+
+def cmd_testset_set_aside(args):
+    """A built, unregistered version set aside with its reason (read by nothing; its name free for a new build)."""
+    cfg = from_args(args.config)
+    target = testset.set_aside(cfg, records_home(cfg, "tests"), args.name, args.reason, datetime.now(timezone.utc))
+    print(f"testset {args.name}: set aside in {target.parent.name}/{target.name} ({args.reason})")
     return 0
 
 
@@ -520,7 +529,8 @@ def cmd_test_accept(args):
     text = json.dumps(report, ensure_ascii=False, indent=1) + "\n"
     (folder / "latest.json").write_text(text, encoding="utf-8")
     (folder / f"{report['test_version']}.json").write_text(text, encoding="utf-8")   # what registering it reads
-    print(f"acceptance of {report['test_version']}: {'passed' if report['passed'] else 'failed'} "
+    print(f"acceptance of {report['test_version']} (built {report['version_built_at']}, package "
+          f"{report['version_package']}): {'passed' if report['passed'] else 'failed'} "
           f"({folder / 'latest.json'})")
     return 0 if report["passed"] else 1
 
@@ -926,6 +936,11 @@ def parser():
     trg.add_argument("--despite", help="the owner's words for registering a version whose acceptance did not pass")
     trg.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trg.set_defaults(run=cmd_testset_register)
+    tsa = ts.add_parser("set-aside", help="set a built, unregistered version aside, with a reason")
+    tsa.add_argument("name")
+    tsa.add_argument("--reason", required=True, help="why the version is set aside")
+    tsa.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tsa.set_defaults(run=cmd_testset_set_aside)
     tc = ts.add_parser("check", help="re-hash every registered version and re-make its pictures")
     tc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tc.set_defaults(run=cmd_testset_check)

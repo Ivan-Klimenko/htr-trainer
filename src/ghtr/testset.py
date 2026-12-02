@@ -101,6 +101,8 @@ def current(home):
 
 def read_version(home, name):
     folder = Path(home) / name
+    if not folder.is_dir():
+        check_not_set_aside(home, name)            # a set-aside version is read by nothing
     rows = [json.loads(line) for line in (folder / "lines.jsonl").read_text(encoding="utf-8").splitlines()]
     return rows, json.loads((folder / "version.json").read_text(encoding="utf-8"))
 
@@ -129,8 +131,77 @@ def registered_names(home):
 
 
 def is_built(home, name):
-    """Whether a version is built and not registered (read or scored by nothing until it is)."""
+    """Whether a version is built and not registered (read or scored by nothing until it is); a name whose only version
+    is set aside is refused here, by name, before anything else is opened."""
+    check_not_set_aside(home, name)
     return name not in registered_names(home) and (Path(home) / BUILT / str(name)).is_dir()
+
+
+SET_ASIDE = "set_aside"   # <tests home>/set_aside/<name>.<built_at>/: a built version set aside, read by nothing
+SET_ASIDE_BY = "the working session"
+
+
+def set_aside_folders(home, name):
+    folder = Path(home) / SET_ASIDE
+    return sorted(p for p in folder.glob(f"{name}.*") if p.is_dir()) if folder.is_dir() else []
+
+
+def check_not_set_aside(home, name):
+    """A name with no registered, built or in-place version but a set-aside one is refused by name."""
+    home, name = Path(home), str(name)
+    if name in registered_names(home) or (home / BUILT / name).is_dir() or (home / name).is_dir():
+        return
+    aside = set_aside_folders(home, name)
+    if aside:
+        raise TestSetError(f"{name} is set aside ({aside[-1].relative_to(home).as_posix()}); nothing reads it")
+
+
+def next_name(home):
+    """The name a new version gets: test_v<registered count + 1>."""
+    return f"test_v{len(load_registry(home)['versions']) + 1}"
+
+
+def built_compact(built_at):
+    from datetime import datetime
+
+    return datetime.fromisoformat(built_at.replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def set_aside(cfg, home, name, reason, now):
+    """Move a built, unregistered version whole (files unchanged) into set_aside/<name>.<built_at>/, with a note
+    (set_aside.json) and its acceptance report when one exists for this very build. Nothing is moved on a refusal."""
+    import shutil
+
+    from .roots import report_folder
+
+    home = Path(home)
+    release.require("setting a test version aside", cfg=cfg)
+    if name in registered_names(home):
+        raise TestSetError(f"{name} is registered; only a built, unregistered version is set aside")
+    source = home / BUILT / name
+    if not source.is_dir():
+        raise TestSetError(f"{name}: no built version of that name")
+    if not (reason or "").strip():
+        raise TestSetError(f"{name}: setting a version aside needs a reason (--reason)")
+    data = (source / "version.json").read_bytes()
+    record = json.loads(data.decode("utf-8"))
+    target = home / SET_ASIDE / f"{name}.{built_compact(record['built_at'])}"
+    if target.exists():
+        raise TestSetError(f"{target.relative_to(home).as_posix()} exists; a version is set aside once")
+    report_path = report_folder(cfg, "test-accept") / f"{name}.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+    for_this = report.get("test_version") == name and report.get("version_built_at") == record["built_at"]
+    note = {"name": name, "reason": reason, "by": SET_ASIDE_BY,
+            "when": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "version_sha256": hashlib.sha256(data).hexdigest(), "built_at": record["built_at"],
+            "package": record.get("package"), "acceptance": "acceptance.json" if for_this else None,
+            "moved_from": f"{BUILT}/{name}"}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.rename(source, target)
+    if for_this:
+        shutil.copyfile(report_path, target / "acceptance.json")
+    write_record(target / "set_aside.json", (json.dumps(note, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    return target
 
 
 def version_files(version):
@@ -150,6 +221,9 @@ def write_version(folder, files):
 
 
 def check_new_name(home, name):
+    if (Path(home) / BUILT / name).exists() and name not in registered_names(home):
+        raise TestSetError(f"{name} is built and not registered; register it, or set it aside with a reason "
+                           f"(ghtr testset set-aside {name} --reason ...)")
     if (Path(home) / name).exists() or (Path(home) / BUILT / name).exists() or name in registered_names(home):
         raise TestSetError(f"{name} is already built or registered")
 
@@ -529,7 +603,8 @@ def accept_old_test(cfg, name=None):
     rows, record = read_version(home, name)
     kind = record.get("picture_kind", PICTURE_KIND)
     if kind in BOX_KINDS:                           # one named cause, never one difference per line
-        return {"test_version": name, "passed": False, "lines": [], "summary": {},
+        return {"test_version": name, "version_built_at": record["built_at"], "version_package": record.get("package"),
+                "passed": False, "lines": [], "summary": {},
                 "headline": {"lines": 0, "without_frozen": 0, "whole": record["sets"]["headline"]},
                 "refused": f"{name} has pictures of kind {kind}, a bounding-box crop: not the old test's picture "
                            f"(the old test's pictures are straightened); build the version in {TEST_PICTURE_KIND}"}
@@ -537,8 +612,9 @@ def accept_old_test(cfg, name=None):
     rows = [dict(r, compare=compared[r["label"]]) if r["label"] in compared else r for r in rows]
     by_flag = {flag: {x["label"]: x["reason"] for x in record["left_out"] if x.get("flag") == flag}
                for flag in ("exclude", "no text")}
-    report = {"test_version": name, **oldtest.acceptance(rows, entries, by_flag["exclude"], by_flag["no text"],
-                                                         record.get("no_owner_text", []))}
+    report = {"test_version": name, "version_built_at": record["built_at"], "version_package": record.get("package"),
+              **oldtest.acceptance(rows, entries, by_flag["exclude"], by_flag["no text"],
+                                   record.get("no_owner_text", []))}
     report["headline"]["whole"] = record["sets"]["headline"]
     return report
 
