@@ -1,4 +1,4 @@
-"""The re-cut frozen card reads the held fix through the catalogue's own reader (2026-12-02; tests first).
+"""The re-cut frozen card reads the held fix through the catalogue's own reader (2026-12-02).
 
 A frozen line's re-cut may come from the old desk, in its page-relative units (imported from the old ledger); the
 catalogue reads every fix through texts.fix_outline, which scales such corners to the page's pixels. The named desk's
@@ -9,13 +9,9 @@ import json
 import time
 from datetime import datetime, timezone
 
-import pytest
-
 from conftest import add_saves, stamp_for
 from test_named_desk import _desk, _run, real_mix  # noqa: F401  (the sample shaped like the real desk)
 
-HELD = pytest.mark.xfail(strict=True, reason="tests-first: a held fix read through the catalogue's own reader "
-                                             "(2026-12-02)")
 OLD_UNITS = [[0.02, 0.25], [0.8, 0.25], [0.8, 0.36], [0.02, 0.36]]
 
 
@@ -37,7 +33,6 @@ def _recut_desk(sample_setup, real_mix, tmp_path, capsys, fields):
                 "--config", str(sample_setup["config"]))
 
 
-@HELD
 def test_a_held_fix_in_the_old_desks_units_is_scaled_to_the_page(sample_setup, real_mix, tmp_path, capsys):
     """desk: One card per line, one mechanic per kind of card"""
     from PIL import Image
@@ -57,7 +52,6 @@ def test_a_held_fix_in_the_old_desks_units_is_scaled_to_the_page(sample_setup, r
                                                                                               None)
 
 
-@HELD
 def test_a_held_fix_with_no_outline_on_its_page_stops_the_build_by_name(sample_setup, real_mix, tmp_path, capsys):
     """desk: One card per line, one mechanic per kind of card"""
     code, out = _recut_desk(sample_setup, real_mix, tmp_path, capsys,

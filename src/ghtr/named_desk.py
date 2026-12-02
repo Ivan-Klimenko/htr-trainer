@@ -211,15 +211,29 @@ def frame_corners(line, frame):
 
 
 def your_cut_picture(line, pages):
-    """The as-labelled picture of the owner's latest cut fix held on a frozen line (the official read's rule)."""
+    """The as-labelled picture of the owner's latest cut fix held on a frozen line (the official read's rule), the fix
+    read through the catalogue's own reader (texts.fix_outline); a fix with no outline on its page stops the build."""
     from .testset import labelled_picture
+
+    from .pictures import PictureError
+    from .stops import BuildStopped
+    from .texts import fix_outline
 
     held = (line.get("held_fixes") or [])
     if not held:
         raise NamedDeskError(f"{line['label']}: no cut fix of the owner's is held on this frozen line")
-    fields = held[-1]["fields"]
-    outline = fields.get("corners") or fields["box"]
-    return labelled_picture((pages / line["page_names"][0]).read_bytes(), outline, YOUR_CUT_KIND, None)
+    page_bytes = (pages / line["page_names"][0]).read_bytes()
+
+    def page_size(_line):
+        from PIL import Image
+
+        with Image.open(io.BytesIO(page_bytes)) as opened:
+            return opened.size
+    try:                                     # read as the catalogue reads every fix (old-desk units scaled to the page)
+        outline, _ = fix_outline({"fields": held[-1]["fields"], "n": held[-1]["n"]}, line, page_size)
+        return labelled_picture(page_bytes, outline, YOUR_CUT_KIND, None)
+    except (PictureError, BuildStopped):
+        raise NamedDeskError(f"the held fix of {line['label']} has no outline on its page") from None
 
 
 def build(cfg, catalogue, run, items, name, now, budget=None):
