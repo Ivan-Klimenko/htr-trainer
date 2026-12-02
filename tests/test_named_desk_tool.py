@@ -1,8 +1,11 @@
 """The desk for named lines as a tool for the owner (2026-12-02; tests first; browser group, as the desk's render tests).
 
-(1) A cut is edited by buttons, as on the old desk: for each side "<side>: out" and "<side>: in" move that side by a
-step of a quarter of the box's height (in the page's pixels, Math.round(height / 4)), the red box redrawn at once;
-"back to the cutter's box" restores it; the numbers are not shown. (2) "Save cut" stays disabled until a side has moved
+(1) A cut is the line's own frame, four corners (corrected 2026-12-02, research: never an upright box; a slanted line
+keeps its slant): for each side "<side>: out" and "<side>: in" move that side's two corners by a step of a quarter of the
+frame's height (Math.round(height / 4) in the page's pixels), top and bottom along the frame's normal, left and right
+along its baseline, the outline redrawn at once; "back to the cutter's box" restores the corners; the numbers are not
+shown. The save is fields.corners, four [x, y] in the page's pixels, no box and no unit; a named cut fix carrying a box
+and no corners is not applied, listed as "a cut fix without its four corners". (2) "Save cut" stays disabled until a side has moved
 (an untouched box is never saved as the owner's fix); after a save the card says "saved: your box for this line; saving
 again replaces it". (3) A re-cut frozen test line's choice card shows two pictures, one under the other, labelled "the
 old fixed picture" and "the picture from your cut"; the second is the as-labelled picture of the owner's saved cut
@@ -77,28 +80,117 @@ def page_of():
 # --- (1) and (2): editing a cut by buttons ----------------------------------------------------------------------------
 
 @TOOL
-def test_a_side_moves_by_a_quarter_of_the_boxs_height_and_back_restores_the_cutters_box(sample_setup, real_mix,
-                                                                                        capsys, page_of):
-    """desk: One card per line, one mechanic per kind of card"""
-    folder, _ = _built(sample_setup, real_mix, capsys)
+def test_a_side_moves_its_two_corners_by_a_quarter_of_the_frames_height_and_back_restores_them(sample_setup, real_mix,
+                                                                                              capsys, page_of):
+    """desk: One card per line, one mechanic per kind of card
+
+    corrected 2026-12-02 (research: the cut is the line's own frame, four corners, never an upright box; before: the
+    saved fix was fields.box). On the upright docA/p1/l01: "top: out" moves the two top corners away from the line by
+    the step, the bottom two stay; "left: out" moves the two left corners along the baseline; the saved fix is
+    fields.corners (four [x, y] in the page's pixels), no box; "back" restores the cutter's corners; the page draws the
+    outline as a polygon."""
+    folder, record = _built(sample_setup, real_mix, capsys)
     card_id = f"named/{real_mix['ids']['docA/p1/l01']}"
-    page = page_of(folder)
     x0, y0, x1, y1 = layout_box("l01")
-    step = math.floor((y1 - y0) / 4 + 0.5)                                       # Math.round(height / 4)
-    box = page.card(card_id).locator(".box")
-    before = box.evaluate("e => e.style.top")
+    assert record["cards"][card_id]["corners"] == [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    page = page_of(folder)
+    step = math.floor((y1 - y0) / 4 + 0.5)                                       # Math.round(frame height / 4)
+    outline = page.card(card_id).locator("svg polygon.outline")
+    assert outline.count() == 1
+    before = outline.get_attribute("points")
     page.button(card_id, "top: out").click()
-    assert box.evaluate("e => e.style.top") != before                            # redrawn at once
+    assert outline.get_attribute("points") != before                             # redrawn at once
     page.button(card_id, "Save cut").click()
     page.page.wait_for_function("window.__saves.length === 1")
     [save] = page.saves()
-    assert (save["collection"], save["fields"]["box"]) == ("cuts", [x0, y0 - step, x1, y1])
+    assert save["collection"] == "cuts" and "box" not in save["fields"] and "unit" not in save["fields"]
+    assert save["fields"]["corners"] == [[x0, y0 - step], [x1, y0 - step], [x1, y1], [x0, y1]]
     page.button(card_id, "back to the cutter's box").click()
-    assert box.evaluate("e => e.style.top") == before
+    assert outline.get_attribute("points") == before
+    page.button(card_id, "left: out").click()
+    page.button(card_id, "Save cut").click()
+    page.page.wait_for_function("window.__saves.length === 2")
+    assert page.saves()[1]["fields"]["corners"] == [[x0 - step, y0], [x1, y0], [x1, y1], [x0 - step, y1]]
     for side in ("top", "bottom", "left", "right"):
         for way in ("out", "in"):
             assert page.button(card_id, f"{side}: {way}").count() == 1
-    assert not page.card(card_id).locator("input[name=box]:visible").count()     # the numbers are not shown
+    assert not page.card(card_id).locator("input[name=corners]:visible, input[name=box]:visible").count()   # no numbers
+
+
+SLANTED = [[12, 20], [612, 32], [612, 72], [12, 60]]          # the sample's slanted owner fix (the 0.2.30 test)
+
+
+@TOOL
+def test_a_slanted_frame_keeps_its_angle_and_the_catalogue_reads_its_corners(sample_setup, real_mix, tmp_path,
+                                                                             capsys, page_of):
+    """desk: One card per line, one mechanic per kind of card
+
+    docB/p1/l01 carries the owner's slanted fix; its card's frame is those four corners. After "top: out" and a save
+    the top edge keeps its angle, the bottom corners stay, and the catalogue reads the save as an owner fix with those
+    corners (straightened from them, not their bounding rectangle)."""
+    import io
+    import time
+    from datetime import datetime, timezone
+
+    from PIL import Image
+
+    from conftest import add_saves, stamp_for
+    from ghtr import cuts, testset
+    from ghtr.cli import main
+    from test_named_desk import _catalogue
+
+    data, records = sample_setup["data_root"], sample_setup["records_root"]
+    fix = ("cutfix/docB/p1/l01", "2026-01-08T11:30:00Z", {"corners": SLANTED})
+    add_saves(data, real_mix["home"], "cuts", [fix], "slant_home")
+    add_saves(data, records / "ledger", "cuts", [fix], "slant_records")
+    stamp = stamp_for(records / "ledger", data / "desk_stamp", datetime.now(timezone.utc))
+    time.sleep(1.05 - time.time() % 1)                                            # a catalogue run is named by its second
+    assert main(["catalogue", "build", "--stamp", stamp.name, "--config", str(sample_setup["config"])]) == 0
+    line_id = real_mix["ids"]["docB/p1/l01"]
+    lines = tmp_path / "slanted.json"
+    lines.write_text(json.dumps({"cards": [{"line": line_id, "card": "cut fix", "reason": "made-up: slanted"}]}),
+                     encoding="utf-8")
+    folder, record = _built(sample_setup, real_mix, capsys, lines=lines, name="s")
+    card_id = f"named/{line_id}"
+    assert record["cards"][card_id]["corners"] == SLANTED                          # the plant holds
+    page = page_of(folder)
+    page.button(card_id, "top: out").click()
+    page.button(card_id, "Save cut").click()
+    page.page.wait_for_function("window.__saves.length === 1")
+    [save] = page.saves()
+    corners = save["fields"]["corners"]
+    assert "box" not in save["fields"] and corners[2:] == SLANTED[2:]             # the bottom corners stay
+    angle = lambda a, b: math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))     # noqa: E731
+    assert abs(angle(corners[0], corners[1]) - angle(SLANTED[0], SLANTED[1])) < 0.2   # the frame keeps its angle
+    assert corners[0][1] < SLANTED[0][1] and corners[1][1] < SLANTED[1][1]       # moved out, away from the line
+    cat = _catalogue(sample_setup, real_mix, ("cuts", [(save["key"], "2026-01-08T12:00:00Z", save["fields"])]),
+                     tmp_path)
+    line = cat.lines[line_id]
+    current = next(c for c in line["cuts"] if c["cut"] == line["current_cut"])
+    assert line["current_cut"] == cuts.cut_id(corners) and current["outline"] == corners
+    assert current["by"].startswith("ledger")
+    page_bytes = (data / "pages" / "docB" / "p1.png").read_bytes()
+    straight = Image.open(io.BytesIO(testset.labelled_picture(page_bytes, current["outline"], "T/2", None)))
+    rectangle_height = max(p[1] for p in corners) - min(p[1] for p in corners)
+    assert straight.height < rectangle_height                                     # straightened from its corners
+
+
+@TOOL
+def test_a_named_cut_fix_with_a_box_and_no_corners_is_not_applied(sample_setup, real_mix, tmp_path):
+    """catalogue: Every piece of owner work is accounted for
+
+    The box fallback of the cut fix stays for the earlier keys only: a named/… cut fix carrying a box and no corners is
+    listed by name, never applied."""
+    from conftest import cut_id
+    from test_named_desk import _catalogue
+
+    line_id = real_mix["ids"]["docB/p1/l01"]
+    key = f"named/{line_id}"
+    cat = _catalogue(sample_setup, real_mix, ("cuts", [
+        (key, "2026-01-08T12:00:00Z", {"box": [22, 22, 620, 72], "on_cut": cut_id(layout_box("l01"))})]), tmp_path)
+    assert cat.lines[line_id]["current_cut"] == cut_id(layout_box("l01"))
+    [entry] = [x for x in cat.accounting["cut fix"]["not_applied"] if x["key"] == key]
+    assert entry["why"] == "a cut fix without its four corners"
 
 
 @TOOL
