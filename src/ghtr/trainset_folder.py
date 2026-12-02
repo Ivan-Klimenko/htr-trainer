@@ -9,7 +9,7 @@ from .real_rows import check_against_tags, check_labels, check_language, near_co
 from .render import RENDERER, render
 from .pages_layout import page_store
 from .roots import InputRefused, RunNameUsed, check_input, existing_run, records_home, run_folder
-from .split import load_tags
+from .split import TRAINING_ROLES, load_tags
 from .trainset_base import TrainSetError
 from .trainset_plan import manifest_bytes
 
@@ -111,7 +111,7 @@ def check_folder(cfg, folder, catalogue):
     if repeats != plan["rows"]["repeats"]:
         raise TrainSetError(f"repeats per row: the loader reads {repeats}, the plan says {plan['rows']['repeats']}")
     pages_dir = page_store(cfg)
-    for part, part_rows, allowed in (("training", rows, ("training",)), ("validation", validation, ("validation",))):
+    for part, part_rows, allowed in (("training", rows, TRAINING_ROLES), ("validation", validation, ("validation",))):
         for row in part_rows:
             if hashlib.sha256((folder / row["picture"]).read_bytes()).hexdigest() != row["picture_sha256"]:
                 raise TrainSetError(f"{row['label']}: the picture differs from its row")

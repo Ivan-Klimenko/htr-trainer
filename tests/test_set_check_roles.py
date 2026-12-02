@@ -1,4 +1,4 @@
-"""The set check takes its roles from split.TRAINING_ROLES (2026-12-02; tests first).
+"""The set check takes its roles from split.TRAINING_ROLES (2026-12-02).
 
 The builder trains every line whose role is in split.TRAINING_ROLES ("training", "teacher training"); the written
 set's check allowed only "training" in the training rows, so a set with teacher-training rows stopped its own check.
@@ -11,8 +11,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 
-ROLES = pytest.mark.xfail(strict=True, reason="tests-first: the set check takes its roles from split.TRAINING_ROLES "
-                                              "(2026-12-02)")
 NOW = datetime(2026, 1, 9, 12, 0, tzinfo=timezone.utc)
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 
@@ -41,7 +39,6 @@ def _written(sample_setup, tmp_path):
     return cfg, cat, ts, trainset.write(cfg, ts)
 
 
-@ROLES
 def test_a_set_with_teacher_training_rows_passes_its_check(sample_setup, tmp_path):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
