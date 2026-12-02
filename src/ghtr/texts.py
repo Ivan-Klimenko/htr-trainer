@@ -188,7 +188,7 @@ TEACHER_STEM = re.compile(r"^teacher__(?P<doc>.+)__(?P<page>[^_]+(?:_[^_]+)*)__(
 NOT_CHECKABLE = "not checkable in this build (no layout yet)"
 
 
-def placed_key(about, page_map):
+def placed_key(about, page_map, old_entries=None):
     """A line key with an old page id (md5[:16] of the page) -> the key by the page's name; (key, why not placed)."""
     parts = about.split("/")
     if len(parts) == 3 and parts[1] == "teacher":               # the old desk's teacher cards: the whole stem
@@ -199,6 +199,11 @@ def placed_key(about, page_map):
             return about, f"saved, not applied: the teacher stem names another document ({m['doc']})"
         return f"{parts[0]}/{m['page']}/{m['line']}", None
     if len(parts) == 3 and parts[1] == "old":
+        from .oldtest import label_of_stem
+
+        label = label_of_stem(parts[0], parts[2], old_entries or [])
+        if label is not None:                  # the old-test input names the stem: its line
+            return label, None
         return about, "saved, not applied: an old-form key (old), not placed in this build"
     if len(parts) == 3 and OLD_PAGE_ID.match(parts[1]):
         name = (page_map or {}).get(parts[1])
@@ -208,15 +213,15 @@ def placed_key(about, page_map):
     return about, None
 
 
-def attach(routed, lines, by_key, accounting, conflicts, page_map=None, no_layout=()):
+def attach(routed, lines, by_key, accounting, conflicts, page_map=None, no_layout=(), old_entries=None):
     """Attach routed line saves to catalogue lines; a test card's answer on a non-test line, or the reverse, stops. A
-    save keyed by an old page id goes through the page map; a save on a page without a layout is counted as not
-    checkable in this build. -> how many saves were not checkable."""
+    save keyed by an old page id goes through the page map, one keyed by an old stem through the old-test input; a save
+    on a page without a layout is counted as not checkable in this build. -> how many saves were not checkable."""
     not_checkable = 0
     no_layout = {name.rsplit(".", 1)[0] for name in no_layout}
     for target, saves_by_line in (("line", routed.lines), ("test line", routed.test_lines)):
         for about, saves in saves_by_line.items():
-            about, why = placed_key(about, page_map)
+            about, why = placed_key(about, page_map, old_entries)
             line_id = by_key.get(about) if why is None else None
             for save in saves:
                 row = accounting[save["kind"]]

@@ -296,6 +296,61 @@ def add_owner_words(cfg, name, words):
     return path
 
 
+TEACHER_DRAW = "teacher_draw.json"
+RESTATED_BY = "the working session, under the owner's words"
+
+
+def restate_teacher_draw(cfg, decision_id, owner_words, source=None):
+    """Restate the teacher draw by line id: each line of the current draw file (an old-test stem) -> the old-test
+    input's entry label -> the line id in the latest catalogue build. Writes a new decision record holding those ids
+    (and the stems they came from), keeps the old draw file beside the new one as teacher_draw.<old decision>.json and
+    writes a new teacher_draw.json pointing at the new decision. The draw check itself is unchanged. Written once; a
+    refusal writes nothing. -> (the new decision, the catalogue build's run)."""
+    from . import oldtest
+
+    release.require("a teacher draw restatement", cfg=cfg)
+    path, decisions = records_home(cfg, TEACHER_DRAW), records_home(cfg, "decisions")
+    if not path.is_file():
+        raise RecordsError("no teacher draw file to restate")
+    old_bytes = path.read_bytes()
+    draw = json.loads(old_bytes.decode("utf-8"))
+    if not draw.get("lines"):
+        raise RecordsError("the teacher draw file has no lines")
+    old_id = str(draw.get("decision") or "")
+    current = decisions / f"{old_id}.json"
+    if old_id and current.is_file() and json.loads(current.read_text(encoding="utf-8")).get("restates"):
+        raise RecordsError(f"the teacher draw is already restated by {old_id}")
+    if not PLAIN_NAME.fullmatch(decision_id or "") or ".." in decision_id:
+        raise RecordsError(f"{decision_id}: not a plain decision id")
+    if (decisions / f"{decision_id}.json").exists():
+        raise RecordsError(f"{decision_id}: a decision record exists")
+    kept = records_home(cfg, f"teacher_draw.{old_id}.json")
+    if kept.exists():
+        raise RecordsError(f"{kept.name} exists; the old draw is kept once")
+    rests_on = _words(cfg, owner_words, "the teacher draw's restatement")
+    entries, _ = oldtest.read_input(cfg)
+    run, built = _latest(cfg)
+    id_of = {x["label"]: x["id"] for x in built.lines.values()}
+    by_stem = {e["stem"]: e for e in entries if "page" in e}
+    ids = []
+    for stem in draw["lines"]:
+        entry = by_stem.get(stem)
+        if entry is None:
+            raise RecordsError(f"{stem}: not an entry of the old-test input")
+        if entry["label"] not in id_of:
+            raise RecordsError(f"{stem}: its line {entry['label']} is not in the latest catalogue build ({run})")
+        ids.append(id_of[entry["label"]])
+    decision = {"id": decision_id, "decision": "the teacher draw restated by line id",
+                "words": owner_words_file(cfg, owner_words).read_text(encoding="utf-8"), "rests_on": rests_on,
+                "source": source, "by": RESTATED_BY, "restates": old_id, "lines": ids, "from_stems": list(draw["lines"]),
+                "catalogue_build": run}
+    create_record(kept, old_bytes)
+    create_record(decisions / f"{decision_id}.json",
+                  (json.dumps(decision, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    write_record(path, (json.dumps({"decision": decision_id, "lines": ids}, indent=1) + "\n").encode("utf-8"))
+    return decision, run
+
+
 def _broken(name):
     raise RecordsError(f"{name}: the entry does not read back as written; nothing written")
 

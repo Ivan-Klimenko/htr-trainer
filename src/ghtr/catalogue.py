@@ -243,7 +243,8 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
                              (lambda key: oldtest.line_of_key(key, old_entries) is not None) if old_entries else None)
     stop_if_owner_lines_vanished(vanished, routed)
     accounting, conflicts = start_accounting(records, routed), []
-    not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout)
+    not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout,
+                           old_entries)
     recut = oldtest.hold_frozen_recuts(lines, accounting)
     if old_test is not None:
         old_test["frozen_but_recut"] = recut

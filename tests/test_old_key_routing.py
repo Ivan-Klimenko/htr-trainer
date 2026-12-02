@@ -1,4 +1,4 @@
-"""An owner answer keyed by an old stem reaches its old-test line (2026-12-02; tests first).
+"""An owner answer keyed by an old stem reaches its old-test line (2026-12-02).
 
 The old desk keyed some answers `<card>/<doc>/old/<stem>`, the line named by its old-test stem. When the registered
 old-test input names that stem, the answer is routed to the entry's line, like an answer keyed by the line's place:
@@ -6,19 +6,14 @@ the line takes the owner's text, and the save is applied, not listed as not appl
 "nplg" stem, and (the real case) a teacher stem whose entry the line map gives as "old|<stem>", a frozen teacher line
 on a page without a layout.
 """
-import pytest
-
 import json
 
 from conftest import add_saves
 from test_old_test_build import _catalogue, _png, _setup
 
-ROUTED = pytest.mark.xfail(strict=True, reason="tests-first: an answer keyed by an old stem routed to its old-test line "
-                                               "(2026-12-02)")
 KEY = "testread/docU/old/nplg__docU__docU__p01__l02"         # o2's stem in the old-test input
 
 
-@ROUTED
 def test_an_answer_keyed_by_an_old_stem_reaches_its_frozen_old_test_line(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for
 
@@ -62,7 +57,6 @@ def _teacher_entry(sample_setup, tmp_path):
     return cfg, home
 
 
-@ROUTED
 def test_an_answer_keyed_by_a_teacher_stem_reaches_its_frozen_teacher_line(sample_setup, tmp_path):
     """catalogue: Every piece of owner work is accounted for
 

@@ -321,10 +321,13 @@ def read_crop(entry, crops):
 
 
 def _key_parts(key):
-    """A desk key -> (form, doc, page id or page name's last part, line) in any of its forms."""
+    """A desk key -> (form, doc, page id or page name's last part, line) in any of its forms; an old-stem key
+    (<card>/<doc>/old/<stem>) -> ("old stem", doc, None, stem)."""
     if "/" in key:
         card, rest = key.split("/", 1)
         parts = rest.split("/")
+        if len(parts) == 3 and parts[1] == "old":
+            return ("old stem", parts[0], None, parts[2])
         return ("new", parts[0], parts[1], parts[2]) if len(parts) == 3 else None
     m = STEM.search(key)
     return ("stem", m.group("doc"), m.group("page"), m.group("n")) if m else None
@@ -336,13 +339,21 @@ def _names_page(entry, doc, page):
         entry["page"].rsplit(".", 1)[0] == f"{doc}/{page}"
 
 
+def label_of_stem(doc, stem, entries):
+    """The label of the old-test line the input names by this stem (in this document), or None."""
+    return next((e["label"] for e in entries if "page" in e and e["stem"] == stem and e["doc"] == doc), None)
+
+
 def line_of_key(key, entries):
-    """The label of the test line a desk key names: the new form (card/doc/page id or page/line) or an old stem with
-    or without a card prefix; None when no entry is named."""
+    """The label of the test line a desk key names: the new form (card/doc/page id or page/line), an old-stem key
+    (card/doc/old/<stem>, the stem as the old-test input names it: a modern or a teacher stem) or an old stem with or
+    without a card prefix; None when no entry is named."""
     parts = _key_parts(key)
     if parts is None:
         return None
     form, doc, page, line = parts
+    if form == "old stem":
+        return label_of_stem(doc, line, entries)
     for e in (x for x in entries if "page" in x):      # a whole-document entry names no line
         if form == "new" and e["doc"] == doc and _names_page(e, doc, page) and e["label"].rsplit("/", 1)[1] == line:
             return e["label"]

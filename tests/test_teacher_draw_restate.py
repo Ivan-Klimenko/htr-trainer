@@ -1,4 +1,4 @@
-"""The teacher draw restated by a command, by line id (2026-12-02; tests first).
+"""The teacher draw restated by a command, by line id (2026-12-02).
 
 The imported draw file names its lines by the old test's stems ("teacher__<doc>__<page>__<line>") and points at the
 split import's roles record (IMP-test_version), which holds no lines; the draw check (the draw's lines must equal its
@@ -21,7 +21,6 @@ import pytest
 from conftest import stamp_for, sync_exports
 from test_testset import EXPORTS, _make_draw, _plant_teacher_document, _version
 
-RESTATE = pytest.mark.xfail(strict=True, reason="tests-first: the teacher draw restated by a command (2026-12-02)")
 WORDS = "w-draw"
 SOURCE = "a made-up rule: the teacher part stays ten rows; the old test's own draw as the evidence of which ten"
 
@@ -90,7 +89,6 @@ def _restate(capsys, sample_setup, decision, words=WORDS, config=None):
                 "--source", SOURCE, "--config", str(config or sample_setup["config"]))
 
 
-@RESTATE
 def test_a_restated_draw_is_by_line_id_and_its_lines_are_placed(sample_setup, real, capsys):
     """test-sets: The fixed teacher draw is a records file"""
     from ghtr import testset
@@ -117,7 +115,6 @@ def test_a_restated_draw_is_by_line_id_and_its_lines_are_placed(sample_setup, re
     assert len(block) == 2 and not {x["id"] for x in block} & set(real["ids"])
 
 
-@RESTATE
 @pytest.mark.parametrize("case, message", [
     ("twice", "the teacher draw is already restated by D0301"),
     ("existing id", "D0003: a decision record exists"),
@@ -148,7 +145,6 @@ def test_a_restate_is_refused_by_name(sample_setup, real, capsys, case, message)
     assert sorted(p.name for p in (records / "decisions").iterdir()) == decisions
 
 
-@RESTATE
 def test_a_restate_is_a_release_door(sample_setup, real, tmp_path, monkeypatch, capsys):
     """release: No uncommitted code runs"""
     from ghtr import release

@@ -659,6 +659,18 @@ def cmd_records_owner_words(args):
     return 0
 
 
+def cmd_records_teacher_draw_restate(args):
+    """The teacher draw restated by line id under a new decision (the old draw file kept beside it)."""
+    from . import owner_records
+
+    decision, run = owner_records.restate_teacher_draw(from_args(args.config), args.decision, args.owner_words,
+                                                       args.source)
+    print(f"teacher draw: {len(decision['lines'])} lines restated by line id under {decision['id']} (from the old "
+          f"test's stems; lines from catalogue build {run}); the old draw kept as "
+          f"teacher_draw.{decision['restates']}.json")
+    return 0
+
+
 def cmd_card_approve_unseen(args):
     """An approval made unseen on the owner's words (a file in records/owner_words), for the owner's later review."""
     import hashlib
@@ -992,6 +1004,14 @@ def parser():
     given.add_argument("--file", help="a file holding the owner's words, copied byte for byte")
     owa.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     owa.set_defaults(run=cmd_records_owner_words)
+    td = rc.add_parser("teacher-draw", help="the fixed teacher draw").add_subparsers(dest="records_action",
+                                                                                     required=True)
+    tdr = td.add_parser("restate", help="restate the draw by line id under a new decision, once")
+    tdr.add_argument("--decision", required=True, help="the new decision record's id")
+    tdr.add_argument("--owner-words", required=True, help="the owner's words: a file name in records/owner_words")
+    tdr.add_argument("--source", help="what the restatement rests on, in words")
+    tdr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    tdr.set_defaults(run=cmd_records_teacher_draw_restate)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
     lg = cd.add_parser("legacy", help="the cards that may omit their end rule").add_subparsers(
         dest="legacy_command", required=True)
