@@ -60,6 +60,7 @@ def held_why(on_cut, current):
 
 
 NOT_A_LINE_OF_THIS_BUILD = "saved, not applied: not a line of this build"
+NO_CORNERS = "a cut fix without its four corners"
 
 
 def apply_cut_fixes(line, page_size=None):
@@ -70,6 +71,9 @@ def apply_cut_fixes(line, page_size=None):
         on_cut = save["fields"].get("on_cut")
         if on_cut is not None and on_cut != line["current_cut"]:     # a named desk's fix made on another cut: held
             save["held"] = held_why(on_cut, line["current_cut"])
+            continue
+        if str(save.get("key", "")).startswith("named/") and not save["fields"].get("corners"):   # box: earlier keys
+            save["not_applied"] = NO_CORNERS
             continue
         outline, note = fix_outline(save, line, page_size)
         cut = cut_id(outline)
@@ -88,7 +92,7 @@ def assign_imported_cuts(line, fix_cuts, conflicts):
     owner's latest fix saved before it, else for the line's layout cut; on a line with neither, the owner's first cut
     fix saved after it (decision 5, at any distance in time)."""
     layout_cuts = [c["cut"] for c in line["cuts"] if not str(c["by"]).startswith("ledger")]
-    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held")]
+    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held") and not s.get("not_applied")]
     for save in line["saves"]:
         if save["kind"] != "answer" or save["fields"].get("cut"):
             continue
@@ -119,7 +123,7 @@ def text_entries(line, fix_cuts=None):
     (within the window: "own cut fix"; later, at any distance: decision 5), the fix's cut from the one map
     apply_cut_fixes made."""
     fix_cuts = fix_cuts if fix_cuts is not None else apply_cut_fixes(dict(line, cuts=list(line.get("cuts", []))))
-    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held")]
+    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held") and not s.get("not_applied")]
     entries = []
     for save in (s for s in line["saves"] if s["kind"] == "answer" and "cut" in s["fields"]):   # unplaced: a conflict
         typed = {"cut": save["fields"]["cut"], "text": save["fields"]["text"], "ledger": save["n"],

@@ -1,4 +1,4 @@
-"""The desk for named lines as a tool for the owner (2026-12-02; tests first; browser group, as the desk's render tests).
+"""The desk for named lines as a tool for the owner (2026-12-02; browser group, as the desk's render tests).
 
 (1) A cut is the line's own frame, four corners (corrected 2026-12-02, research: never an upright box; a slanted line
 keeps its slant): for each side "<side>: out" and "<side>: in" move that side's two corners by a step of a quarter of the
@@ -22,7 +22,6 @@ import pytest
 from conftest import layout_box
 from test_named_desk import _desk, _run, real_mix  # noqa: F401  (the sample shaped like the real desk)
 
-TOOL = pytest.mark.xfail(strict=True, reason="tests-first: the named desk as a tool for the owner (2026-12-02)")
 SAVED = "saved: your box for this line; saving again replaces it"
 STORE = """window.__saves = [];
 window.deskStore = {record: async (s) => { window.__saves.push(s); }, list: async () => window.__saves.slice()};"""
@@ -79,7 +78,6 @@ def page_of():
 
 # --- (1) and (2): editing a cut by buttons ----------------------------------------------------------------------------
 
-@TOOL
 def test_a_side_moves_its_two_corners_by_a_quarter_of_the_frames_height_and_back_restores_them(sample_setup, real_mix,
                                                                                               capsys, page_of):
     """desk: One card per line, one mechanic per kind of card
@@ -120,7 +118,6 @@ def test_a_side_moves_its_two_corners_by_a_quarter_of_the_frames_height_and_back
 SLANTED = [[12, 20], [612, 32], [612, 72], [12, 60]]          # the sample's slanted owner fix (the 0.2.30 test)
 
 
-@TOOL
 def test_a_slanted_frame_keeps_its_angle_and_the_catalogue_reads_its_corners(sample_setup, real_mix, tmp_path,
                                                                              capsys, page_of):
     """desk: One card per line, one mechanic per kind of card
@@ -175,7 +172,6 @@ def test_a_slanted_frame_keeps_its_angle_and_the_catalogue_reads_its_corners(sam
     assert straight.height < rectangle_height                                     # straightened from its corners
 
 
-@TOOL
 def test_a_named_cut_fix_with_a_box_and_no_corners_is_not_applied(sample_setup, real_mix, tmp_path):
     """catalogue: Every piece of owner work is accounted for
 
@@ -193,7 +189,6 @@ def test_a_named_cut_fix_with_a_box_and_no_corners_is_not_applied(sample_setup, 
     assert entry["why"] == "a cut fix without its four corners"
 
 
-@TOOL
 def test_save_cut_is_disabled_until_a_side_moves_and_a_save_says_what_happened(sample_setup, real_mix, capsys,
                                                                                page_of):
     """desk: One card per line, one mechanic per kind of card"""
@@ -214,7 +209,6 @@ def test_save_cut_is_disabled_until_a_side_moves_and_a_save_says_what_happened(s
 
 # --- (3) the re-cut frozen test line: two pictures ----------------------------------------------------------------
 
-@TOOL
 def test_the_recut_frozen_lines_card_shows_the_old_picture_and_the_picture_from_the_owners_cut(sample_setup,
                                                                                                 real_mix, capsys,
                                                                                                 page_of):
@@ -237,7 +231,6 @@ def test_the_recut_frozen_lines_card_shows_the_old_picture_and_the_picture_from_
 
 # --- (4) candidate groups ---------------------------------------------------------------------------------------------
 
-@TOOL
 def test_a_group_shows_one_heading_with_the_old_picture_and_the_instruction_then_each_cards_line(
         sample_setup, real_mix, tmp_path, capsys, page_of):
     """desk: One card per line, one mechanic per kind of card"""

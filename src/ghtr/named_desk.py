@@ -11,6 +11,7 @@ page around it, downsized for a screen, never the whole page; a build over its b
 import io
 import json
 from datetime import timezone
+from pathlib import Path
 
 from . import oldtest, release
 from .split import TEST_ROLES
@@ -134,6 +135,15 @@ def apply_choices(lines):
 
 # --- The page ---------------------------------------------------------------------------------------------------------
 
+def corners_of(outline):
+    """The line's frame as four [x, y] corners in the page's pixels (a box given as x0, y0, x1, y1 is its four corners;
+    corners as saved stay as saved, whole numbers kept whole)."""
+    if len(outline) == 4 and all(isinstance(v, (int, float)) for v in outline):
+        x0, y0, x1, y1 = outline
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    return [[x, y] for x, y in outline]
+
+
 def _crop(page_bytes, outline):
     """The line with page around it (a line's height above and below, a tenth of its width at each side), downsized to
     SCREEN; -> (PNG bytes, the line's box in the picture's pixels, the frame: where the picture lies on the page)."""
@@ -160,9 +170,19 @@ def _crop(page_bytes, outline):
     return out.getvalue(), box, {"left": left, "top": top, "scale": scale}
 
 
-def _picture(cfg, line, pages):
-    """The card's picture and box: the line's current outline cropped from its page; a frozen line by the old test's
-    box, or its frozen crop when it has none."""
+def _frozen_crop(cfg, line):
+    from PIL import Image
+
+    data = oldtest.read_crop(line.get("old_test") or {}, oldtest.read_input(cfg)[1])
+    with Image.open(io.BytesIO(data)) as opened:
+        return data, [0, 0, opened.width, opened.height], None
+
+
+def _picture(cfg, line, pages, recut=False):
+    """The card's picture, box and frame: the line's current outline cropped from its page; a frozen line by the old
+    test's box, or its frozen crop when it has none (or when the card asks which picture the test reads)."""
+    if recut:
+        return _frozen_crop(cfg, line)
     if oldtest.frozen(line):
         entry = line.get("old_test") or {}
         if entry.get("box"):
@@ -176,6 +196,32 @@ def _picture(cfg, line, pages):
     return _crop((pages / line["page_names"][0]).read_bytes(), outline)
 
 
+SAVED_WORDS = "saved: your box for this line; saving again replaces it"
+YOUR_CUT_KIND = "T/2"              # the test's kind: the picture the official read makes of the owner's cut
+
+
+def frame_corners(line, frame):
+    """The line's frame (four corners in the page's pixels) a card edits, or None where the picture has no place on the
+    page (a frozen crop)."""
+    if frame is None:
+        return None
+    if oldtest.frozen(line):
+        return corners_of((line.get("old_test") or {})["box"])
+    return corners_of(next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"]))
+
+
+def your_cut_picture(line, pages):
+    """The as-labelled picture of the owner's latest cut fix held on a frozen line (the official read's rule)."""
+    from .testset import labelled_picture
+
+    held = (line.get("held_fixes") or [])
+    if not held:
+        raise NamedDeskError(f"{line['label']}: no cut fix of the owner's is held on this frozen line")
+    fields = held[-1]["fields"]
+    outline = fields.get("corners") or fields["box"]
+    return labelled_picture((pages / line["page_names"][0]).read_bytes(), outline, YOUR_CUT_KIND, None)
+
+
 def build(cfg, catalogue, run, items, name, now, budget=None):
     """The named desk's files in memory, checked against the latest catalogue build and the budget: -> {path: bytes}.
     Refused by name: a line the build does not hold, a line named twice, a question the package does not know."""
@@ -184,7 +230,7 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
     from .pages_layout import page_store
 
     budget = {**NAMED_BUDGET, **(budget or {})}
-    pages, cards, pictures, seen = page_store(cfg), {}, {}, set()
+    pages, cards, pictures, seen, groups = page_store(cfg), {}, {}, set(), {}
     for i, item in enumerate(items, 1):
         line_id = item["line"]
         if line_id not in catalogue.lines:
@@ -198,13 +244,28 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
         if kind == CHOICE and item.get("question") not in QUESTIONS:
             raise NamedDeskError(f"{line_id}: no question {item.get('question')!r} (known: "
                                  f"{', '.join(QUESTIONS)})")
-        data, box, frame = _picture(cfg, line, pages)
+        recut = kind == CHOICE and item.get("question") == "re-cut frozen test line"
+        data, box, frame = _picture(cfg, line, pages, recut)
         picture = f"pictures/{i:03d}.png"
         pictures[picture] = data
         card = {"id": f"named/{line_id}", "key": f"named/{line_id}", "line_id": line_id, "line": line["label"],
                 "kind": kind, "reason": item.get("reason", ""), "on_save": on_save(kind, line), "picture": picture,
-                "page": line["page_names"][0], "box": box, "frame": frame, "cut": line["current_cut"],
-                "text": line.get("text")}
+                "page": line["page_names"][0], "corners": frame_corners(line, frame), "frame": frame,
+                "cut": line["current_cut"], "text": line.get("text")}
+        if recut:                                   # the old picture and the picture the owner's cut makes
+            cut_picture = f"pictures/{i:03d}_your_cut.png"
+            pictures[cut_picture] = your_cut_picture(line, pages)
+            card["pictures"] = [{"label": "the old fixed picture", "picture": picture},
+                                {"label": "the picture from your cut", "picture": cut_picture}]
+        if item.get("group"):
+            group = item["group"]
+            if group["id"] not in groups:
+                source = Path(group["old_picture"])
+                old_picture = f"pictures/group_{group['id']}{source.suffix or '.png'}"
+                pictures[old_picture] = source.read_bytes()
+                groups[group["id"]] = {"title": group.get("title", ""), "instruction": group.get("instruction", ""),
+                                       "old_picture": old_picture}
+            card.update({"group": group["id"], "why": item.get("why", "")})
         if kind == CHOICE:
             question = item["question"]
             candidates = item.get("candidates") or []
@@ -217,8 +278,9 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
     record = {"name": name, "kind": "the desk for named lines", "catalogue_build": run, "package": release.stamp(),
               "built_at": now.astimezone(timezone.utc).isoformat(), "cards": cards, "store": STORE,
               "budget": budget, "questions": {q: options_of(q) if q != "which candidate" else "1 .. n, none"
-                                              for q in QUESTIONS}}
-    data = json.dumps({"cards": list(cards.values()), "store": STORE}, ensure_ascii=False).replace("</", "<\\/")
+                                              for q in QUESTIONS}, "groups": groups}
+    data = json.dumps({"cards": list(cards.values()), "store": STORE, "groups": groups, "saved_words": SAVED_WORDS},
+                      ensure_ascii=False).replace("</", "<\\/")
     template = files("ghtr").joinpath("desk_page", "named.html").read_text(encoding="utf-8")
     out = {"index.html": template.replace("__DESK_DATA__", data).encode("utf-8"),
            "desk.js": files("ghtr").joinpath("desk_page", "named.js").read_bytes(),

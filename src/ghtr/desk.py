@@ -386,7 +386,7 @@ def render(folder):
         found = page.eval_on_selector_all(".card", "els => els.map(e => ({id: e.dataset.card, text: e.innerText, "
                                           "note: !!e.querySelector('textarea.note'), "
                                           "picture: !!(e.querySelector('img') && e.querySelector('img').naturalWidth), "
-                                          "box: !!e.querySelector('.box'), kind: e.dataset.kind, "
+                                          "box: !!e.querySelector('svg polygon.outline'), kind: e.dataset.kind, "
                                           "pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length}))")
         b.close()
     rendered = [f["id"] for f in found]
@@ -454,9 +454,21 @@ def save_trace(folder):
             if kind in kinds_seen:
                 continue
             kinds_seen.add(kind)
+            waiting = []
             for button in card.query_selector_all("button"):
+                if button.is_disabled():                # Save cut waits for a move (the desk for named lines)
+                    waiting.append(button)
+                    continue
                 button.click()
                 page.wait_for_timeout(20)
+            for button in waiting:
+                moves = [b for b in card.query_selector_all("button") if (b.get_attribute("data-label") or "")
+                         .endswith(": out")]
+                if moves:
+                    moves[0].click()
+                if button.is_enabled():
+                    button.click()
+                    page.wait_for_timeout(20)
         events = page.evaluate("window.__events")
         b.close()
     return events

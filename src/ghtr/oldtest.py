@@ -449,6 +449,7 @@ def hold_frozen_recuts(lines, accounting):
             continue
         line["saves"] = [s for s in line["saves"] if s["kind"] != "cut fix"]
         line["frozen_but_recut"] = [s["n"] for s in fixes]
+        line["held_fixes"] = [{"n": s["n"], "utc": s["utc"], "fields": s["fields"]} for s in fixes]
         for s in fixes:
             accounting[s["kind"]]["not_applied"].append({"line": line["label"], "key": s["key"], "why": RECUT_HELD})
         out.append(line["label"])

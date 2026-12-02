@@ -143,6 +143,10 @@ def test_each_card_shows_a_crop_and_the_folder_holds_nothing_else(sample_setup, 
     assert code == 0, out
     folder, record = _desk(sample_setup)
     shown = {c["picture"] for c in record["cards"].values()}
+    # corrected 2026-12-02 (a re-cut frozen line's card shows two pictures, a group its old picture); before: only
+    # each card's first picture
+    shown |= {p["picture"] for c in record["cards"].values() for p in c.get("pictures", [])}
+    shown |= {g["old_picture"] for g in record.get("groups", {}).values()}
     files = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
     assert files == {"index.html", "desk.js", "desk.json"} | shown
     for card in record["cards"].values():

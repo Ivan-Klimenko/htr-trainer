@@ -2,9 +2,13 @@
 // {kind, collection, key, at, fields} handed to the store's record() and never changed: the page keeps no other state.
 // The store is the one the publisher provides as window.deskStore = {record: async (save) => ..., list: async () => [...]};
 // without one, saves are kept in the page only (window.__deskSaves) and the page says so.
+// A cut is the line's own frame, four corners in the page's pixels: the side buttons move a side's two corners by a
+// quarter of the frame's height (top and bottom along the frame's normal, left and right along its baseline); the
+// outline is drawn as a polygon; the save is fields.corners, whole page pixels, no box and no unit.
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
+  const SVG = "http://www.w3.org/2000/svg";
   const local = [];
   const store = window.deskStore || {
     record: async (save) => { local.push(save); window.__deskSaves = local; },
@@ -18,32 +22,110 @@
     return node;
   }
 
-  async function save(card, collection, fields, said) {
+  async function save(card, collection, fields, said, words) {
     const record = { kind: card.kind, collection: collection, key: card.key, at: new Date().toISOString(),
                      fields: fields };
-    await (store.record ? store.record(record) : store.current(record));
-    said.textContent = "saved: " + collection + " " + new Date().toLocaleTimeString();
+    await store.record(record);
+    said.textContent = words || ("saved: " + collection);
   }
 
-  function frame(card) {
+  // --- the frame: four corners, the step, the moves -------------------------------------------------------------
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const add = (a, b, k) => [a[0] + k * b[0], a[1] + k * b[1]];
+  const unit = (v) => { const n = Math.hypot(v[0], v[1]) || 1; return [v[0] / n, v[1] / n]; };
+
+  function geometry(corners) {                          // tl, tr, br, bl
+    const u = unit(sub(corners[1], corners[0]));        // along the baseline
+    const up = [u[1], -u[0]];                           // the frame's normal, away from the line on the top side
+    const d = sub(corners[3], corners[0]);
+    const height = Math.abs(d[0] * up[0] + d[1] * up[1]);
+    return { u: u, up: up, step: Math.round(height / 4) };
+  }
+
+  const MOVES = {                                       // side: [corner indices, direction, sign for "out"]
+    top: [[0, 1], "up", 1], bottom: [[2, 3], "up", -1], left: [[0, 3], "u", -1], right: [[1, 2], "u", 1],
+  };
+
+  function points(card, corners, size) {                 // the polygon in the picture's pixels
+    if (!corners) return "0,0 " + size[0] + ",0 " + size[0] + "," + size[1] + " 0," + size[1];
+    const f = card.frame;
+    return corners.map((p) => ((p[0] - f.left) * f.scale).toFixed(1) + "," + ((p[1] - f.top) * f.scale).toFixed(1))
+      .join(" ");
+  }
+
+  function picture(card, src, withOutline) {
     const wrap = el("div", { "class": "frame" });
-    const img = el("img", { src: card.picture, alt: card.line });
+    const img = el("img", { src: src, alt: card.line });
     wrap.appendChild(img);
-    const box = el("div", { "class": "box", "data-box": JSON.stringify(card.box) });
+    if (!withOutline) return { wrap: wrap };
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "overlay");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const polygon = document.createElementNS(SVG, "polygon");
+    polygon.setAttribute("class", "outline");
+    svg.appendChild(polygon);
+    wrap.appendChild(svg);
+    const state = { size: [1, 1] };
+    const draw = (corners) => polygon.setAttribute("points", points(card, corners, state.size));
     img.addEventListener("load", () => {
-      const s = img.clientWidth / img.naturalWidth || 1;
-      box.style.left = card.box[0] * s + "px"; box.style.top = card.box[1] * s + "px";
-      box.style.width = (card.box[2] - card.box[0]) * s + "px"; box.style.height = (card.box[3] - card.box[1]) * s + "px";
+      state.size = [img.naturalWidth, img.naturalHeight];
+      svg.setAttribute("viewBox", "0 0 " + img.naturalWidth + " " + img.naturalHeight);
+      if (!card.corners) draw(null);
     });
-    wrap.appendChild(box);
-    return wrap;
+    return { wrap: wrap, draw: draw };
+  }
+
+  function cutControls(card, form, draw, said) {
+    const original = card.corners.map((p) => p.slice());
+    let corners = original.map((p) => p.slice());
+    const g = geometry(original);
+    const rounded = (cs) => cs.map((p) => [Math.round(p[0]), Math.round(p[1])]);
+    const same = () => JSON.stringify(rounded(corners)) === JSON.stringify(rounded(original));
+    const saveCut = el("button", { type: "button", "data-label": "Save cut" }, "Save cut");
+    const refresh = () => { draw(corners); saveCut.disabled = same(); };
+    for (const side of ["top", "bottom", "left", "right"]) {
+      for (const way of ["out", "in"]) {
+        const label = side + ": " + way;
+        const b = el("button", { type: "button", "data-label": label }, label);
+        b.addEventListener("click", () => {
+          const [which, dir, outSign] = MOVES[side];
+          const k = (way === "out" ? outSign : -outSign) * g.step;
+          for (const i of which) corners[i] = add(corners[i], g[dir], k);
+          refresh();
+        });
+        form.appendChild(b);
+      }
+    }
+    const back = el("button", { type: "button", "data-label": "back to the cutter's box" }, "back to the cutter's box");
+    back.addEventListener("click", () => { corners = original.map((p) => p.slice()); refresh(); });
+    form.appendChild(back);
+    saveCut.addEventListener("click", () => save(card, "cuts", { corners: rounded(corners), on_cut: card.cut }, said,
+                                                 data.saved_words));
+    form.appendChild(saveCut);
+    refresh();
   }
 
   function render(card) {
     const node = el("section", { "class": "card", "data-card": card.id, "data-kind": card.kind });
     node.appendChild(el("h3", {}, card.line));
+    if (card.why) node.appendChild(el("p", { "class": "why" }, card.why));
     node.appendChild(el("p", { "class": "reason" }, card.reason));
-    node.appendChild(frame(card));
+    let draw = null;
+    if (card.pictures) {                                 // two pictures, one under the other, labelled
+      card.pictures.forEach((p, i) => {
+        const fig = el("figure", {});
+        const made = picture(card, p.picture, i === 0);
+        if (i === 0) { draw = made.draw; }
+        fig.appendChild(made.wrap);
+        fig.appendChild(el("figcaption", {}, p.label));
+        node.appendChild(fig);
+      });
+    } else {
+      const made = picture(card, card.picture, true);
+      draw = made.draw;
+      node.appendChild(made.wrap);
+    }
+    if (card.corners) draw(card.corners);
     node.appendChild(el("p", { "class": "text" }, card.text === null || card.text === undefined
       ? "no text yet" : "text: " + card.text));
     if (card.question) node.appendChild(el("p", { "class": "question" }, card.question));
@@ -57,25 +139,17 @@
       form.appendChild(b);
     };
     if (card.kind === "cut fix") {
+      if (card.corners) cutControls(card, form, draw, said);
       const text = el("input", { name: "text", value: card.text || "" });
-      if (card.frame) {                                  // the box in the picture's pixels -> the page's pixels
-        const corners = el("input", { name: "box", value: JSON.stringify(card.box) });
-        form.appendChild(corners);
-        const f = card.frame;
-        button("Save cut", "cuts", () => ({
-          box: JSON.parse(corners.value).map((v, i) => Math.round(v / f.scale + (i % 2 ? f.top : f.left))),
-          on_cut: card.cut }));
-      }
       form.appendChild(text);
       button("Save text", "answers", () => ({ text: text.value, cut: card.cut }));
     } else {
       for (const option of card.options) {
-        const fields = () => {
+        button(option.name, "choices", () => {
           const f = { question: card.question_name, choice: option.name, on_cut: card.cut };
           if (card.candidates) f.candidates = card.candidates.map((c) => c.line_id);
           return f;
-        };
-        button(option.name, "choices", fields);
+        });
       }
     }
     const note = el("textarea", { "class": "note", name: "note" });
@@ -86,8 +160,21 @@
     return node;
   }
 
+  function groupHeading(id) {
+    const g = data.groups[id];
+    const node = el("section", { "class": "group", "data-group": id });
+    node.appendChild(el("h2", {}, g.title));
+    node.appendChild(el("img", { src: g.old_picture, alt: g.title }));
+    node.appendChild(el("p", { "class": "instruction" }, g.instruction));
+    return node;
+  }
+
   const root = document.getElementById("desk");
   if (!window.deskStore) root.appendChild(el("p", { "class": "no-store" }, "not connected to a store: saves stay on this page"));
-  for (const card of data.cards) root.appendChild(render(card));
+  const shown = new Set();
+  for (const card of data.cards) {
+    if (card.group && !shown.has(card.group)) { shown.add(card.group); root.appendChild(groupHeading(card.group)); }
+    root.appendChild(render(card));
+  }
   window.__deskReady = true;
 })();
