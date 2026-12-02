@@ -13,6 +13,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from . import ledger, oldtest, release, routing, testset
+from .named_desk import NAMED_BUDGET  # noqa: F401  (the desk for named lines: its default budget)
 from .pages_layout import page_store
 from .script import script_of
 from .split import TEST_ROLES
@@ -27,6 +28,7 @@ DOCUMENTS, MESSAGES = "Documents", "Messages"
 MARK_ACTION = "confirm or retype the text on the new cut; that puts it back in the test"
 KEPT_TEXT = "kept apart, not scored; nothing needed"
 BROWSER_CHANNEL = "chromium"
+NAMED_KINDS = ("cut fix", "choice")
 
 
 class DeskError(Exception):
@@ -383,12 +385,17 @@ def render(folder):
         page.wait_for_function("window.__deskReady === true")
         found = page.eval_on_selector_all(".card", "els => els.map(e => ({id: e.dataset.card, text: e.innerText, "
                                           "note: !!e.querySelector('textarea.note'), "
+                                          "picture: !!(e.querySelector('img') && e.querySelector('img').naturalWidth), "
+                                          "box: !!e.querySelector('.box'), kind: e.dataset.kind, "
                                           "pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length}))")
         b.close()
     rendered = [f["id"] for f in found]
     problems = [f"{i}: not rendered" for i in sorted(set(data["cards"]) - set(rendered))]
     problems += [f"{f['id']}: no free note" for f in found if not f["note"]]
     problems += [f"{f['id']}: a button looks pre-chosen" for f in found if f["pressed"]]
+    named = [f for f in found if f["kind"] in NAMED_KINDS]           # the desk for named lines: picture and box
+    problems += [f"{f['id']}: no picture" for f in named if not f["picture"]]
+    problems += [f"{f['id']}: no box" for f in named if not f["box"]]
     cards = {c["id"]: c for c in json.loads(_page_data_text(folder))["cards"]}
     for f in found:
         problems += [f"{f['id']}: {why}" for why in unseen(cards.get(f["id"], {}), f["text"])]
@@ -427,6 +434,7 @@ RECORDER = """window.__events = [];
 window.deskStore = {
   log: async (s) => { window.__events.push({write: "log", kind: s.kind, collection: s.collection, key: s.key}); },
   current: async (s) => { window.__events.push({write: "current", kind: s.kind, collection: s.collection, key: s.key}); },
+  record: async (s) => { window.__events.push({write: "record", kind: s.kind, collection: s.collection, key: s.key}); },
 };"""
 
 

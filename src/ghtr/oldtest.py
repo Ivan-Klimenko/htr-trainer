@@ -442,6 +442,8 @@ def hold_frozen_recuts(lines, accounting):
     for line in sorted(lines.values(), key=lambda x: x["label"]):
         if not (line.get("from_old_test") and line["old_test"]["cut_source"] == "frozen"):
             continue
+        if line.get("recut_choice") == "my cut":     # the owner chose their cut (the desk for named lines): applied
+            continue
         fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
         if not fixes:
             continue

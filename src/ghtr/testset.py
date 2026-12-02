@@ -638,7 +638,7 @@ def build(cfg, catalogue, now, home, picture_kind=TEST_PICTURE_KIND, picture_kin
               "frozen_lines": frozen_counts(rows), "old_test_comparison": comparison,
               "no_owner_text": sorted(x["label"] for x in left_out if x["state"] == oldtest.NO_OWNER_TEXT),
               "for_the_owner": [{"label": x["label"], "question": oldtest.RECUT_QUESTION} for x in test_lines
-                                if x.get("frozen_but_recut")],
+                                if x.get("frozen_but_recut") and not x.get("recut_question_closed")],
               "teacher_draw": draw, "picture_kind": picture_kind, "pictures": AS_LABELLED,
               "held": {"documents": len({x["doc"] for x in held}), "lines": len(held), "reason": HELD_REASON},
               "teacher_draw_missing": [{"id": i, "reason": "the line is no longer in the catalogue"}

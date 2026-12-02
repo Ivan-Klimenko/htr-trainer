@@ -39,6 +39,10 @@ def route(key, rules):
     if card not in rules:
         return unrouted(card, f"no route for card {card!r}")
     parts = rules[card]["parts"]
+    if rules[card].get("rest") == "whole":          # the rest is one value (a line id may hold slashes)
+        if not rest:
+            return unrouted(card, f"{card}: expected {'/'.join(parts)}, got {rest!r}")
+        return {"target": rules[card]["target"], "card": card, "about": rest}
     if len(rest.split("/")) != len(parts) or not all(rest.split("/")):
         return unrouted(card, f"{card}: expected {'/'.join(parts)}, got {rest!r}")
     return {"target": rules[card]["target"], "card": card, "about": rest}

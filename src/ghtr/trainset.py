@@ -51,6 +51,7 @@ def waiting_owner_pages(cfg):
 
 AWAITING = "a person's text for this line awaits the owner's confirmation"
 UNLISTED = "a document not in the split: refused, never trained by default"
+NOT_A_LINE = "the owner: not a line"
 
 
 def optional_input(cfg, name, file, default):
@@ -124,6 +125,9 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             reasons[line["id"]] = UNLISTED
             continue
         if line["role"] not in split_roles.TRAINING_ROLES + split_roles.VALIDATION_ROLES:
+            continue
+        if line.get("not_a_line"):                          # the owner's choice on the desk for named lines
+            reasons[line["id"]] = NOT_A_LINE
             continue
         copied = records.copy_reason(line) if records else None
         if copied:                                          # a copy page carries no role of its own

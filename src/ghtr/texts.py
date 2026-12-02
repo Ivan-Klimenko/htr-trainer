@@ -55,10 +55,21 @@ def fix_outline(save, line, page_size):
     return outline, SCALED                    # past the page a little: the picture repeats the edge, as for layouts
 
 
+def held_why(on_cut, current):
+    return f"held: saved on cut {on_cut}, the line is now on cut {current}"
+
+
+NOT_A_LINE_OF_THIS_BUILD = "saved, not applied: not a line of this build"
+
+
 def apply_cut_fixes(line, page_size=None):
     fix_cuts = {}
     for save in line["saves"]:
         if save["kind"] != "cut fix":
+            continue
+        on_cut = save["fields"].get("on_cut")
+        if on_cut is not None and on_cut != line["current_cut"]:     # a named desk's fix made on another cut: held
+            save["held"] = held_why(on_cut, line["current_cut"])
             continue
         outline, note = fix_outline(save, line, page_size)
         cut = cut_id(outline)
@@ -77,7 +88,7 @@ def assign_imported_cuts(line, fix_cuts, conflicts):
     owner's latest fix saved before it, else for the line's layout cut; on a line with neither, the owner's first cut
     fix saved after it (decision 5, at any distance in time)."""
     layout_cuts = [c["cut"] for c in line["cuts"] if not str(c["by"]).startswith("ledger")]
-    fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
+    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held")]
     for save in line["saves"]:
         if save["kind"] != "answer" or save["fields"].get("cut"):
             continue
@@ -108,7 +119,7 @@ def text_entries(line, fix_cuts=None):
     (within the window: "own cut fix"; later, at any distance: decision 5), the fix's cut from the one map
     apply_cut_fixes made."""
     fix_cuts = fix_cuts if fix_cuts is not None else apply_cut_fixes(dict(line, cuts=list(line.get("cuts", []))))
-    fixes = [s for s in line["saves"] if s["kind"] == "cut fix"]
+    fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held")]
     entries = []
     for save in (s for s in line["saves"] if s["kind"] == "answer" and "cut" in s["fields"]):   # unplaced: a conflict
         typed = {"cut": save["fields"]["cut"], "text": save["fields"]["text"], "ledger": save["n"],
@@ -221,6 +232,15 @@ def attach(routed, lines, by_key, accounting, conflicts, page_map=None, no_layou
     no_layout = {name.rsplit(".", 1)[0] for name in no_layout}
     for target, saves_by_line in (("line", routed.lines), ("test line", routed.test_lines)):
         for about, saves in saves_by_line.items():
+            named = saves[0]["key"].startswith("named/")      # the desk for named lines: about is the line's id
+            if named:
+                for save in saves:
+                    if about in lines:
+                        lines[about]["saves"].append(save)
+                    else:
+                        accounting[save["kind"]]["not_applied"].append(
+                            {"line": about, "key": save["key"], "why": NOT_A_LINE_OF_THIS_BUILD})
+                continue
             about, why = placed_key(about, page_map, old_entries)
             line_id = by_key.get(about) if why is None else None
             for save in saves:
@@ -269,7 +289,10 @@ def count_applied(lines, accounting):
         used = {e["ledger"] for e in line["texts"] if e["checked_by"] == "typed"}
         for save in line["saves"]:
             row = accounting[save["kind"]]
-            if save["kind"] == "answer" and save["n"] not in used:
+            if save.get("held") or save.get("not_applied"):     # a named desk's save held, or no rule applies it
+                row["not_applied"].append({"line": line["label"], "key": save["key"],
+                                           "why": save.get("held") or save["not_applied"]})
+            elif save["kind"] == "answer" and save["n"] not in used:
                 row["not_applied"].append({"line": line["label"], "key": save["key"],
                                            "why": "saved, not applied: an answer on a cut the line does not have"})
             else:

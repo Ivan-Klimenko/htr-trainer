@@ -18,7 +18,7 @@ from . import release
 from .roots import create_record, write_record
 
 KINDS = {"answers": "answer", "cuts": "cut fix", "tags": "tag", "flags": "flag", "notes": "note", "messages": "message",
-         "taps": "tap"}
+         "taps": "tap", "choices": "choice"}
 LOG_SUFFIX = "_log"
 GENESIS = "0" * 64
 SEGMENT_NAME = re.compile(r"^\d{6}$")

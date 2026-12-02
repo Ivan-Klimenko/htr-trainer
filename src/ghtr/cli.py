@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import ModelError
+from .named_desk import NamedDeskError
 from .owner_records import RecordsError
 
 from . import cards, catalogue, ledger, oldtest, queue, reading, rehearse, release, scoring, testset, train, trainset
@@ -18,7 +19,7 @@ from .stops import BuildStopped
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError)
+            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError)
 
 
 def file_in(cfg, folder, name):
@@ -288,6 +289,39 @@ def cmd_register_pool(args):
     print(f"register-pool {args.name}: pool {entry['pool_sha256'][:12]}, drawn {entry['drawn_sha1'][:12]}, "
           f"renderer {entry['renderer']}" + (f"; supersedes {args.supersedes}" if args.supersedes else ""))
     return 0
+
+
+def cmd_desk_named_build(args):
+    """The desk for named lines, from the records and the latest catalogue build; its size printed."""
+    from . import named_desk
+
+    cfg = from_args(args.config)
+    release.require("building a named desk", cfg=cfg)
+    last = latest_run(cfg, "catalogue")
+    if last is None:
+        raise InputRefused("catalogue: no build yet; a named desk is built from the latest catalogue build")
+    items = json.loads(Path(args.lines).read_text(encoding="utf-8"))["cards"]
+    budget = {"bytes": args.budget_bytes} if args.budget_bytes else None
+    made, record = named_desk.build(cfg, catalogue.read_build(last), last.name, items, args.name,
+                                    datetime.now(timezone.utc), budget)
+    folder = run_folder(cfg, "desk-named", args.name)
+    for rel, data in made.items():
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_bytes(data)
+    total = sum(len(v) for v in made.values())
+    print(f"desk named {args.name}: {len(record['cards'])} cards, {len(made)} files, {total} bytes ({folder})")
+    return 0
+
+
+def cmd_desk_named_render(args):
+    from . import desk
+
+    cfg = from_args(args.config)
+    result = desk.render(existing_run(cfg, "desk-named", args.name))
+    for problem in result["problems"]:
+        print(f"  {problem}")
+    print(f"desk named {args.name}: {len(result['rendered'])} cards rendered, {len(result['problems'])} problems")
+    return 0 if not result["problems"] else 1
 
 
 def cmd_desk_stamp(args):
@@ -900,6 +934,17 @@ def parser():
     dst.add_argument("--name", required=True, help="the stamp's name in the desk_stamp input")
     dst.add_argument("--config")
     dst.set_defaults(run=cmd_desk_stamp)
+    dn = dk.add_parser("named", help="the desk for named lines").add_subparsers(dest="named_command", required=True)
+    dnb = dn.add_parser("build", help="build a desk for the lines a file names (never published by this command)")
+    dnb.add_argument("--lines", required=True, help='a JSON file: {"cards": [{"line", "card", "reason", ...}]}')
+    dnb.add_argument("--name", required=True, help="the desk's name under the output root's desk-named folder")
+    dnb.add_argument("--budget-bytes", type=int, help="the folder's byte budget (default: the package's)")
+    dnb.add_argument("--config")
+    dnb.set_defaults(run=cmd_desk_named_build)
+    dnr = dn.add_parser("render", help="open the built page in the headless browser and check every card")
+    dnr.add_argument("name")
+    dnr.add_argument("--config")
+    dnr.set_defaults(run=cmd_desk_named_render)
     ly = sub.add_parser("layouts", help="layouts from the cutter's page outputs").add_subparsers(dest="layouts_command",
                                                                                                required=True)
     ld = ly.add_parser("derive", help="write each listed page's layout from the one cut root its rows name")

@@ -34,3 +34,12 @@ parts = ["id"]
 target = "card question"
 parts = ["family", "item"]
 written_by = "the import"     # no desk button writes this route; only the one-time import does
+
+# The desk for named lines (2026-12-02): a save names its line by the line's whole registry id ("<page sha256>:<cut id
+# of its first outline>", or "<page sha256>:<label>" for an old-test line without a layout); the rest of the key is the
+# id, whatever it holds. The cut the save was made on rides in its fields.
+[named]
+target = "line"
+parts = ["line id"]
+rest = "whole"
+written_by = "the desk for named lines (ghtr desk named)"

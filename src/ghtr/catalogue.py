@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import timezone
 from pathlib import Path
 
-from . import labels, ledger, oldtest, release, routing
+from . import labels, ledger, named_desk, oldtest, release, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
                              settle_cut, settle_pictures, stop_if_owner_lines_vanished)
 from .pages_layout import layout_names, page_reader, read_layout, read_pages
@@ -89,6 +89,7 @@ def settle_state(line):
 
 
 LEDGER_ONLY = "not placed: no role, no page"
+NAMED = "named"                    # the desk for named lines: keys name a line by its whole id
 
 
 @functools.lru_cache(maxsize=1)
@@ -100,6 +101,8 @@ def doc_of_record(r):
     """The document a ledger save names: from a line or document key only (a card-level save, a message, names no
     document), or None."""
     where = routing.route(r.get("key", ""), _rules())
+    if where.get("card") == NAMED:                # a line id names no document by itself
+        return None
     if where["target"] in ("line", "test line", "document") or names_a_document(where):
         return str(where.get("about", "")).split("/")[0] or None
     return None
@@ -245,6 +248,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     accounting, conflicts = start_accounting(records, routed), []
     not_checkable = attach(routed, lines, by_key, accounting, conflicts, load_page_map(cfg), without_layout,
                            old_entries)
+    named_desk.prepare_choices(lines)              # a re-cut frozen line's choice, before its fix is held or applied
     recut = oldtest.hold_frozen_recuts(lines, accounting)
     if old_test is not None:
         old_test["frozen_but_recut"] = recut
@@ -269,6 +273,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
         raise BuildStopped(f"{len(refused)} input{'s' if len(refused) != 1 else ''} refused before any picture: "
                            + "; ".join(refused))
     overtaken, sources_not_placed = apply_dated_sources(lines, read_text_sources(records_home(cfg, TEXT_SOURCES)))
+    choices = named_desk.apply_choices(lines)       # the named desk's choices, by their stated meanings
     settle_pictures({i: x for i, x in lines.items() if not oldtest.frozen(x)}, page_bytes, workers)
     for line in lines.values():
         settle_state(line)
@@ -291,6 +296,10 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     record["accounting"] = accounting           # also kept on the catalogue; build.json holds it once
     record["repeated_sources"] = repeated_sources
     record["texts_on_a_later_fix"] = texts_on_a_later_fix(lines)
+    if choices["seen"]:                          # only where a named desk saved a choice
+        record["choices_applied"] = choices["applied"]
+        record["choices_not_applied"] = choices["not_applied"]
+        record["asks_for_a_new_test_version"] = choices["asks"]
     if old_test is not None:
         record["old_test"] = old_test
     if overtaken:                                # the owner's dated words a later ledger save overtook: listed

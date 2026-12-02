@@ -432,7 +432,7 @@ class LineRecords:
 
     def turn_reason(self, line, not_upright):
         """The mark on the line's current cut decides; a mark on another cut only does not carry (stale)."""
-        marks = self.marks.get(line["label"], {})
+        marks = {**line.get("turn_marks", {}), **self.marks.get(line["label"], {})}   # the desk's choices, then records
         turn = marks.get(line["current_cut"])
         if turn:
             self.applied[turn].append(line["label"])

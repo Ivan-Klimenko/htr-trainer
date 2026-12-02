@@ -1,4 +1,4 @@
-"""The desk for named lines (2026-12-02; tests first; docs/sketch_named_line_desk.md).
+"""The desk for named lines (2026-12-02; docs/sketch_named_line_desk.md).
 
 `ghtr desk named build --lines FILE --name NAME` writes <output root>/desk-named/<NAME>/ (index.html, desk.js,
 desk.json, pictures/) from the records and the latest catalogue build alone; it never publishes. FILE is JSON:
@@ -21,7 +21,6 @@ import pytest
 
 from conftest import add_saves, cut_id, layout_box, stamp_for
 
-NAMED = pytest.mark.xfail(strict=True, reason="tests-first: the desk for named lines (2026-12-02)")
 SCREEN = 1600                           # a card's picture is at most this many pixels on each side
 
 
@@ -53,6 +52,13 @@ def real_mix(sample_setup, tmp_path):
               [("cutfix/docU/p1/o2", "2026-01-08T11:00:00Z", {"box": [10, 80, 500, 120]})], "u_recut")
     _turned_by_the_cutter(sample_setup, ["docA/p1/l04"])
     data, records = sample_setup["data_root"], sample_setup["records_root"]
+    # corrected 2026-12-02: docW's plain grey page looked like docA's to the near-copy screen of a training set
+    # built from this fixture; a page of its own content (the frozen line has no box: the page is never cropped)
+    from ghtr.render import render
+
+    (data / "pages" / "docW" / "p01.png").write_bytes(render({
+        "renderer": "ghtr.render/1", "kind": "page", "size": [640, 300], "paper": [230, 240, 236], "ink": [40, 40, 90],
+        "boxes": [[30, 40, 600, 80], [30, 120, 400, 160], [200, 200, 620, 250]]}))
     shutil.copytree(home, records / "ledger")
     stamp = stamp_for(records / "ledger", data / "desk_stamp", datetime.now(timezone.utc))
     assert main(["catalogue", "build", "--stamp", stamp.name, "--config", str(sample_setup["config"])]) == 0
@@ -85,7 +91,6 @@ def _desk(sample_setup, name="n1"):
 
 # --- the build ------------------------------------------------------------------------------------------------------
 
-@NAMED
 def test_the_named_desk_is_built_from_the_records_with_one_card_per_named_line(sample_setup, real_mix, capsys):
     """desk: The desk is built by rule from the catalogue"""
     code, out = _run(capsys, "desk", "named", "build", "--lines", str(real_mix["lines"]), "--name", "n1",
@@ -106,7 +111,6 @@ def test_the_named_desk_is_built_from_the_records_with_one_card_per_named_line(s
     assert set(record["store"]) >= {"collections", "one record per save"}
 
 
-@NAMED
 def test_choice_cards_ask_named_questions_with_stated_meanings(sample_setup, real_mix, capsys):
     """desk: One card per line, one mechanic per kind of card"""
     assert _run(capsys, "desk", "named", "build", "--lines", str(real_mix["lines"]), "--name", "n1",
@@ -126,7 +130,6 @@ def test_choice_cards_ask_named_questions_with_stated_meanings(sample_setup, rea
     assert [c["line_id"] for c in candidates] == [ids["docV/p1/l01"], ids["docV/p1/l02"]]
 
 
-@NAMED
 def test_each_card_shows_a_crop_and_the_folder_holds_nothing_else(sample_setup, real_mix, capsys):
     """desk: The page is rewritten last, with render tests
 
@@ -151,7 +154,6 @@ def test_each_card_shows_a_crop_and_the_folder_holds_nothing_else(sample_setup, 
     assert f"desk named n1: {len(record['cards'])} cards, {len(files)} files, {total} bytes" in out
 
 
-@NAMED
 def test_a_desk_over_its_budget_is_refused_and_nothing_is_written(sample_setup, real_mix, capsys):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk
@@ -163,7 +165,6 @@ def test_a_desk_over_its_budget_is_refused_and_nothing_is_written(sample_setup, 
     assert not (sample_setup["output_root"] / "desk-named" / "n2").exists()
 
 
-@NAMED
 @pytest.mark.parametrize("case, message", [
     ("unknown line", "{bad}: not a line of catalogue build {run}"),
     ("twice", "{twice}: named twice"),
@@ -201,7 +202,6 @@ def _catalogue(sample_setup, real_mix, saves, tmp_path):
                                                                         when - timedelta(minutes=30)), when)
 
 
-@NAMED
 def test_a_named_key_routes_to_the_line_by_its_whole_id(real_mix):
     """routing: Every saved key has a route"""
     from ghtr import routing
@@ -212,7 +212,6 @@ def test_a_named_key_routes_to_the_line_by_its_whole_id(real_mix):
         assert (where["target"], where["about"]) == ("line", line_id)
 
 
-@NAMED
 def test_a_text_saved_by_line_id_is_applied_to_that_line(sample_setup, real_mix, tmp_path):
     """routing: Every saved key has a route"""
     ids = real_mix["ids"]
@@ -224,7 +223,6 @@ def test_a_text_saved_by_line_id_is_applied_to_that_line(sample_setup, real_mix,
     assert not [x for x in cat.accounting["answer"]["not_applied"] if x["key"] == f"named/{line_id}"]
 
 
-@NAMED
 def test_a_save_for_no_line_of_the_build_is_not_applied(sample_setup, real_mix, tmp_path):
     """routing: Every saved key has a route"""
     bad = real_mix["ids"]["docA/p1/l01"].split(":")[0] + ":k000000000000"
@@ -234,7 +232,6 @@ def test_a_save_for_no_line_of_the_build_is_not_applied(sample_setup, real_mix, 
     assert entry["why"] == "saved, not applied: not a line of this build"
 
 
-@NAMED
 def test_a_cut_fix_saved_on_an_earlier_cut_is_held_and_asked_again(sample_setup, real_mix, tmp_path):
     """routing: Every saved key has a route
 
