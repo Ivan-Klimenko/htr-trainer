@@ -49,7 +49,8 @@ class NamedDeskError(Exception):
 def options_of(question, candidates=()):
     """The named options of a question with their stated meanings: [(name, means)]."""
     if question == "which candidate":
-        return [(str(i), f"the owner's flag belongs to candidate {i}") for i in range(1, len(candidates) + 1)] + \
+        return [(str(i), f"the owner's flag belongs to candidate {i} (flags only: a cut fix stays with the asked line)")
+                for i in range(1, len(candidates) + 1)] + \
             [("none", NONE_MATCHED)]
     return list(QUESTIONS[question]["options"].items())
 
