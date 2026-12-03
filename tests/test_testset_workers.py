@@ -43,6 +43,8 @@ def _build(sample_setup, tmp_path, workers):
 def _without_times(record):
     out = {k: v for k, v in record.items() if k not in BUILD_TIMES}
     out["catalogue"] = {k: v for k, v in record["catalogue"].items() if k != "built_at"}
+    if "catalogue_build" in record:                 # corrected 2026-12-03 (release 18): the build's name is a time
+        out["catalogue_build"] = {k: v for k, v in record["catalogue_build"].items() if k != "build"}
     return out
 
 
