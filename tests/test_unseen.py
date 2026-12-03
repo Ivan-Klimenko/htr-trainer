@@ -5,7 +5,8 @@ records/owner_words (its name and sha256), the card's and the sheet's hashes, an
 words of <name>, for review in the morning". Choices the sessions made under those words rest on them: a source
 "owner_words:<name>" (pending) for a carried synthetic pool or a label method; a carried pool resting on anything else
 is refused. The set's plan lists every pending source first, and preflight refuses a card whose set rests on owner's
-words X unless its latest approval is unseen on X. A card approved unseen never becomes best. A queue job past its time
+words X unless an unseen approval on X is of its current card and sheet (release 14). A card approved unseen never
+becomes best. A queue job past its time
 limit is failed, its process group stopped.
 """
 import hashlib
@@ -56,12 +57,13 @@ def test_pending_sources_need_an_unseen_approval_on_the_same_words(approval, ok)
     from ghtr import cards
 
     plan = {"pending_sources": [{"what": "carried synthetic pool pool1", "rests_on": "owner_words:w1"}]}
+    approval = {**approval, "card_sha256": "c", "sheet_sha256": "s"}     # release 14: the history, at its versions
     if ok:
-        cards.check_pending("C0001", plan, approval)
+        cards.check_pending("C0001", plan, [approval], "c", "s")
         return
     with pytest.raises(cards.CardError, match=r"^C0001: its set rests on the owner's words of w1, pending their review; "
                                               r"the card is not approved unseen on them"):
-        cards.check_pending("C0001", plan, approval)
+        cards.check_pending("C0001", plan, [approval], "c", "s")
 
 
 def test_a_carried_pool_rests_on_the_owners_words_and_the_plan_says_so(sample_setup, tmp_path):

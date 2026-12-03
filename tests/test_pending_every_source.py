@@ -8,8 +8,6 @@ approval naming words no pending source rests on neither helps nor blocks.
 """
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: every pending source covered (2026-12-03)")
-
 CARD, SHEET = "c" * 64, {"sheet.png": "s" * 64}
 TWO = {"pending_sources": [{"what": "label method m/1", "rests_on": "owner_words:w1"},
                            {"what": "carried synthetic pool pool1", "rests_on": "owner_words:w2"}]}

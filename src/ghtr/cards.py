@@ -518,11 +518,17 @@ def approve_unseen(cfg, card_id, owner_words, via):
     write_record(history_path, (json.dumps(history, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
 
 
-def check_pending(card_id, plan, approval):
-    """A set resting on the owner's words X runs only under a card approved unseen on X."""
+def check_pending(card_id, plan, approvals, card_sha256, sheet_sha256):
+    """A set resting on the owner's words X runs only under a card approved unseen on X: every pending source's words
+    covered by an unseen approval of this card at its current card sha256 and sheet hashes (release 14: a set may rest
+    on several words files, each approved by its own `card approve-unseen`; an approval on other words changes
+    nothing)."""
+    covered = {a.get("owner_words") for a in approvals
+               if a.get("kind") == "unseen" and a.get("card_sha256") == card_sha256
+               and a.get("sheet_sha256") == sheet_sha256}
     for source in plan.get("pending_sources", []):
         words = source["rests_on"].split(":", 1)[1]
-        if approval.get("kind") != "unseen" or approval.get("owner_words") != words:
+        if words not in covered:
             raise CardError(f"{card_id}: its set rests on the owner's words of {words}, pending their review; the card "
                             "is not approved unseen on them")
 
@@ -748,7 +754,9 @@ def preflight(cfg, card_id):
     check_experiment(cfg, card, plan)
     if not built_from(cfg, card, plan):
         raise CardError(f"trainset {card.trainset} was built from card {card_id} at another version")
-    check_pending(card_id, plan, approval)
+    history = approvals_path(cfg, card_id)
+    check_pending(card_id, plan, json.loads(history.read_text(encoding="utf-8"))["approvals"], card.sha256,
+                  sheet_hashes(folder))
     check_validation_rows(card, plan)
     evaluation = card.fields["evaluation"]
     current = testset.current(records_home(cfg, "tests"))
