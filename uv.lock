@@ -233,7 +233,7 @@ wheels = [
 
 [[package]]
 name = "ghtr"
-version = "0.2.41"
+version = "0.2.42"
 source = { editable = "." }
 dependencies = [
     { name = "fonttools" },
