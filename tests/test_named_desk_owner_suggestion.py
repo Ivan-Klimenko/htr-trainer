@@ -49,6 +49,23 @@ def test_the_field_shows_the_owners_text_and_the_suggestion_stands_beside_it(sam
     page.page.wait_for_function("window.__saves.length === 1")
     [save] = page.saves()
     assert (save["fields"]["text"], save["fields"]["suggestion_used"]) == (SUGGESTED, True)
+    assert save["fields"]["edited"] is False                    # added 2026-12-03: the button alone is not typing
+
+
+@BESIDE
+@pytest.mark.parametrize("typed, used", [(g("gamarjoba, Cemo dao"), False), (SUGGESTED, True)])
+def test_typing_after_use_this_is_an_edit(sample_setup, real_mix, tmp_path, capsys, page_of, typed, used):
+    """desk: The agents never type a reading of handwriting into a label
+
+    Added 2026-12-03 (research): typed after "use this", the save says edited; it used the suggestion only when the
+    typed result equals the suggestion again."""
+    page, card, shown = _built(sample_setup, real_mix, tmp_path, capsys, page_of)
+    shown.locator('button[data-label="use this"]').click()
+    shown.locator('input[name="text"]').fill(typed)
+    page.button(card["id"], "Save text").click()
+    page.page.wait_for_function("window.__saves.length === 1")
+    [save] = page.saves()
+    assert (save["fields"]["text"], save["fields"]["edited"], save["fields"]["suggestion_used"]) == (typed, True, used)
 
 
 @BESIDE
