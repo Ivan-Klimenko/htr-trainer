@@ -68,7 +68,8 @@ def test_a_line_whose_picture_cannot_be_made_is_written_not_read_and_the_rest_ar
     line = m["cat"].lines[m["ids"]["docB/p1/l01"]]
     assert {k: missing[k] for k in ("line_id", "label", "cut", "text")} == {
         "line_id": line["id"], "label": "docB/p1/l01", "cut": line["current_cut"], "text": None}
-    assert page in missing["not_read"]                                            # the cause, by name
+    # corrected 2026-12-03 (research: named causes only, each in its own words); before: the page's name in it
+    assert missing["not_read"] == f"page file missing: {page}"
     assert all(isinstance(r["text"], str) and "not_read" not in r for r in (rows[0], rows[2]))
     record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
     assert record["counts"] == {"read": 2, "not read": 1} and record["lines"] == 3
@@ -83,6 +84,72 @@ def test_a_read_where_no_line_could_be_pictured_is_refused(sample_setup, taller_
                      "--name", "rN", "--config", str(sample_setup["config"]))
     assert code == 2 and "no line could be pictured" in out, out
     assert not (sample_setup["output_root"] / "reads" / "rN").exists()
+
+
+def _empty_outline(m, label):
+    """Give the line's current cut an outline with no area in the latest catalogue build (a cut collapsed to a point)."""
+    folder = sorted((m["cfg"].output_root / "catalogue").iterdir())[-1]
+    path = folder / "catalogue.jsonl"
+    lines = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
+        if line["label"] == label:
+            for cut in line["cuts"]:
+                if cut["cut"] == line["current_cut"]:
+                    cut["outline"] = [[100, 100], [100, 100], [100, 100], [100, 100]]
+            line["baseline"] = None
+    path.write_text("".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines), encoding="utf-8")
+
+
+@PARTS
+def test_an_outline_with_no_area_is_written_not_read_in_its_own_words(sample_setup, taller_reader, tmp_path, capsys):
+    """reading: Reads say how they were made
+
+    Added 2026-12-03 (research): the second named cause, a picture error (here an outline with no area), beside a
+    missing page file; each cause in its own words."""
+    m = taller_reader
+    page = _missing_page(m, "docB/p1/l01")
+    _empty_outline(m, "docA/p1/l05")
+    labels = ["docA/p1/l01", "docA/p1/l05", "docB/p1/l01"]
+    code, out = _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, labels)), "--name", "rE",
+                     "--config", str(sample_setup["config"]))
+    assert code == 0, out
+    folder = sample_setup["output_root"] / "reads" / "rE"
+    rows = {r["label"]: r for r in _read_rows(folder)}
+    assert rows["docA/p1/l05"]["not_read"].startswith("picture cannot be made: an empty outline")
+    assert rows["docA/p1/l05"]["text"] is None
+    assert rows["docB/p1/l01"]["not_read"] == f"page file missing: {page}"
+    assert isinstance(rows["docA/p1/l01"]["text"], str)
+    record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
+    assert record["counts"] == {"read": 1, "not read": 2}
+
+
+@PARTS
+def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, taller_reader, tmp_path, capsys,
+                                                              monkeypatch):
+    """reading: Reads say how they were made
+
+    Added 2026-12-03 (research): no catch-all; an error of another kind while making a picture (a planted ValueError
+    from the set build's row maker on the third line, in part 2) stops the read: exit 2, read.json "stopped", part 1
+    kept."""
+    from ghtr import reading, real_rows
+
+    m = taller_reader
+    monkeypatch.setattr(reading, "PART_SIZE", 2)
+    real_make_row = real_rows.make_row
+
+    def make_row(line, *args, **kwargs):
+        if line["label"] == FIVE[2]:
+            raise ValueError("made-up: an unrelated error")
+        return real_make_row(line, *args, **kwargs)
+
+    monkeypatch.setattr(real_rows, "make_row", make_row)
+    code, out = _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, FIVE)), "--name", "rV",
+                     "--config", str(sample_setup["config"]))
+    assert code == 2 and "rV: stopped after part 1 of 3" in out and "made-up: an unrelated error" in out, out
+    folder = sample_setup["output_root"] / "reads" / "rV"
+    assert [r["label"] for r in _read_rows(folder)] == FIVE[:2]
+    record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
+    assert (record["state"], record["complete"]) == ("stopped", False)
 
 
 # --- (B) in parts ---------------------------------------------------------------------------------------------------
@@ -239,17 +306,25 @@ def test_the_page_shows_the_suggestion_saves_nothing_on_opening_and_saves_the_te
     page.button(card["id"], "Save text").click()
     page.page.wait_for_function("window.__saves.length === 1")
     [save] = page.saves()
-    assert (save["collection"], save["key"], save["fields"]) == ("answers", f"named/{line_id}",
-                                                                 {"text": SUGGESTED, "cut": card["cut"]})
+    # corrected 2026-12-03 (research: the save carries the suggestion it was shown); before: {text, cut} only
+    assert (save["collection"], save["key"], save["fields"]) == ("answers", f"named/{line_id}", {
+        "text": SUGGESTED, "cut": card["cut"], "suggested_text": SUGGESTED})
+    plain = record["cards"][f"named/{real_mix['ids']['docB/p1/l01']}"]           # a cut fix with no suggestion
+    page.button(plain["id"], "Save text").click()
+    page.page.wait_for_function("window.__saves.length === 2")
+    assert "suggested_text" not in page.saves()[1]["fields"]
 
 
 @PARTS
+@pytest.mark.parametrize("typed", [None, "made-up owner words"], ids=["as suggested", "edited"])
 def test_a_text_saved_from_the_page_is_the_lines_owner_text_on_that_cut_at_the_next_build(
-        sample_setup, real_mix, tmp_path, capsys, page_of):
+        sample_setup, real_mix, tmp_path, capsys, page_of, typed):
     """catalogue: Every piece of owner work is accounted for
 
     End to end: the page's own save record, synced through the ledger as a desk export, is the unread line's owner text
-    on the cut it was saved on at the next catalogue build (the texts' attach path), and is applied, not listed."""
+    on the cut it was saved on at the next catalogue build (the texts' attach path), and is applied, not listed.
+    Added 2026-12-03 (research): the save carries the suggestion it was shown; the catalogue takes fields.text (as
+    suggested, or as the owner edited it) and ignores suggested_text."""
     from conftest import add_saves, stamp_for
 
     from ghtr import catalogue
@@ -259,15 +334,19 @@ def test_a_text_saved_from_the_page_is_the_lines_owner_text_on_that_cut_at_the_n
     line_id = real_mix["ids"]["docA/p1/l03"]
     card = record["cards"][f"named/{line_id}"]
     page = page_of(folder)
+    if typed:
+        page.card(card["id"]).locator('input[name="text"]').fill(typed)
     page.button(card["id"], "Save text").click()
     page.page.wait_for_function("window.__saves.length === 1")
     [save] = page.saves()
+    assert save["fields"]["suggested_text"] == SUGGESTED
     add_saves(sample_setup["data_root"], real_mix["home"], save["collection"],
               [(save["key"], save["at"], save["fields"])], "page_saves")
     now = datetime.now(timezone.utc) + timedelta(minutes=1)
     (tmp_path / "again").mkdir()
     cat = catalogue.build(real_mix["cfg"], real_mix["home"], stamp_for(real_mix["home"], tmp_path / "again", now), now)
-    line = cat.lines[line_id]
-    assert line["text"] == SUGGESTED and line["current_cut"] == card["cut"]
-    assert [(t["text"], t["cut"]) for t in line["texts"]] == [(SUGGESTED, card["cut"])]
+    line, owner = cat.lines[line_id], typed or SUGGESTED
+    assert line["text"] == owner and line["current_cut"] == card["cut"]
+    assert [(t["text"], t["cut"]) for t in line["texts"]] == [(owner, card["cut"])]
+    assert all("suggested_text" not in t for t in line["texts"])
     assert not [x for x in cat.accounting["answer"]["not_applied"] if x["key"] == f"named/{line_id}"]
