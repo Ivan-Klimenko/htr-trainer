@@ -10,10 +10,6 @@ document guard works over them as over joined pairs.
 """
 import json
 
-import pytest
-
-pytestmark = pytest.mark.xfail(reason="tests-first: two readers joined by line (2026-12-03)")
-
 from test_agree_document_foreign import GEO, RUS, _agree, _catalogue, _plant, _rows
 from test_read_lines_agree import _label, _run
 from test_word_rule_language_lexicon import lexicon_setup  # noqa: F401  (the registered made-up lexicon)

@@ -1000,17 +1000,34 @@ def cmd_labels_agree(args):
         raise InputRefused("--document-foreign goes with --rule words")
     r = agree.min_agreement(args.min_agreement if args.min_agreement is not None else "1.0")
     d = agree.document_foreign(args.document_foreign) if args.document_foreign is not None else None
-    if not words and len(args.reads) > 1:
-        raise InputRefused("several --reads pairs go with --rule words")
-    pairs = []
-    for given in args.reads:
-        names = [n.strip() for n in given.split(",")]
-        if len(names) != 2 or not all(names) or names[0] == names[1]:
-            raise InputRefused(f"--reads {given}: give two different reads as A,B")
-        pairs.append([(n, existing_run(cfg, "reads", n)) for n in names])
-    reads = pairs[0] if len(pairs) == 1 else pairs
+    if args.reads and (args.reads_a or args.reads_b):
+        raise InputRefused("give --reads pairs or --reads-a / --reads-b, not both")
+    if bool(args.reads_a) != bool(args.reads_b):
+        raise InputRefused("--reads-a goes with --reads-b")
+    if args.reads_a and not words:
+        raise InputRefused("--reads-a / --reads-b go with --rule words")
+    if not args.reads and not args.reads_a:
+        raise InputRefused("give --reads A,B (or --reads-a and --reads-b)")
+    if args.reads_a:
+        side = {}
+        for key, given in (("a", args.reads_a), ("b", args.reads_b)):
+            names = [n.strip() for n in given.split(",")]
+            if not all(names) or len(set(names)) != len(names):
+                raise InputRefused(f"--reads-{key} {given}: give different reads, comma-separated")
+            side[key] = [(n, existing_run(cfg, "reads", n)) for n in names]
+        reads, first_read = side, side["a"][0]
+    else:
+        if not words and len(args.reads) > 1:
+            raise InputRefused("several --reads pairs go with --rule words")
+        pairs = []
+        for given in args.reads:
+            names = [n.strip() for n in given.split(",")]
+            if len(names) != 2 or not all(names) or names[0] == names[1]:
+                raise InputRefused(f"--reads {given}: give two different reads as A,B")
+            pairs.append([(n, existing_run(cfg, "reads", n)) for n in names])
+        reads, first_read = (pairs[0] if len(pairs) == 1 else pairs), pairs[0][0]
     check = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
-    build = agree.load_read(*pairs[0][0])[0].get("catalogue_build")
+    build = agree.load_read(*first_read)[0].get("catalogue_build")
     try:
         build_folder = existing_run(cfg, "catalogue", build) if build else None
     except InputRefused:                            # the reads' build is not in the output root: no turn split
@@ -1350,7 +1367,10 @@ def parser():
     lr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     lr.set_defaults(run=cmd_labels_register)
     ag = lb.add_parser("agree", help="keep the lines where two reads of named lines agree, as machine-label rows")
-    ag.add_argument("--reads", required=True, action="append",
+    ag.add_argument("--reads-a", help="the word rule, two readers joined by line: every read of the first reader, "
+                                      "comma-separated (with --reads-b)")
+    ag.add_argument("--reads-b", help="every read of the second reader, comma-separated (with --reads-a)")
+    ag.add_argument("--reads", action="append",
                     help="A,B: two reads of named lines (names under the reads folder); once per pair: the pairs of "
                          "one relabel joined in one run (one catalogue build, one first and one second reader, no "
                          "line twice; the word rule)")

@@ -290,10 +290,16 @@ def from_agree(cfg, run_name, items, catalogue):
     report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
     kept = {r["line"]: r for r in (json.loads(x) for x in (folder / "agree.jsonl").read_text(encoding="utf-8")
                                                            .splitlines() if x)}
-    pairs = report["reads"] if report["reads"] and not isinstance(report["reads"][0], str) else [report["reads"]]
+    given = report["reads"]
+    if isinstance(given, dict):                     # two readers joined by line (release 15): each side's reads
+        pairs = [[a, None] for a in given["a"]] + [[None, b] for b in given["b"]]
+    else:
+        pairs = given if given and not isinstance(given[0], str) else [given]
     slots = [{}, {}]                                # the first and the second reader: line id -> (read name, text)
     for pair in pairs:                              # a joined run (release 9): each line's own pair
         for slot, name in zip(slots, pair):
+            if name is None:
+                continue
             for x in (existing_run(cfg, "reads", name) / "reads.jsonl").read_text(encoding="utf-8").splitlines():
                 if x:
                     r = json.loads(x)

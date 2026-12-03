@@ -160,8 +160,55 @@ def joined(pairs):
     return names, first[2], rows_a, by_b
 
 
+def sides(side_a, side_b):
+    """Two readers joined by line (release 15): every read of the first reader on side a, every read of the second on
+    side b, of one catalogue build, each side of one model, no line twice within a side, and the two sides holding
+    exactly the same lines -> ({"a": names, "b": names}, the first read's record, a's rows, b's rows by line id,
+    line id -> [its a read, its b read])."""
+    first_name, first = None, None
+    out, rows_by, reads_of = {}, {}, {}
+    for key, side in (("a", side_a), ("b", side_b)):
+        model, seen, rows_of_side = None, {}, []
+        for name, folder in side:
+            record, rows = load_read(name, folder)
+            if first is None:
+                first_name, first = name, record
+            elif record.get("catalogue_build") != first.get("catalogue_build"):
+                raise AgreeError(f"{name} and {first_name} read different catalogue builds "
+                                 f"({record.get('catalogue_build')}, {first.get('catalogue_build')})")
+            if model is None:
+                model = (name, record.get("model_sha256"))
+            elif record.get("model_sha256") != model[1]:
+                raise AgreeError(f"{name} is not of the same model as {model[0]} (every read of side {key} is one "
+                                 "model)")
+            for row in rows:
+                if row["line_id"] in seen:
+                    raise AgreeError(f"a line twice in side {key}: {row['label']} ({seen[row['line_id']]} and {name})")
+                seen[row["line_id"]] = name
+                reads_of.setdefault(row["line_id"], [None, None])[0 if key == "a" else 1] = name
+            rows_of_side += rows
+        out[key] = [name for name, _ in side]
+        rows_by[key] = rows_of_side
+    ids_a = {r["line_id"]: r["label"] for r in rows_by["a"]}
+    ids_b = {r["line_id"]: r["label"] for r in rows_by["b"]}
+    only_a = sorted(ids_a[i] for i in ids_a.keys() - ids_b.keys())
+    only_b = sorted(ids_b[i] for i in ids_b.keys() - ids_a.keys())
+    if only_a or only_b:
+        def few(labels):
+            return f" ({', '.join(labels[:5])}{', ...' if len(labels) > 5 else ''})" if labels else ""
+        raise AgreeError(f"the two sides hold different lines: {len(only_a)} only in side a{few(only_a)}, "
+                         f"{len(only_b)} only in side b{few(only_b)}")
+    return out, first, rows_by["a"], {r["line_id"]: r for r in rows_by["b"]}, reads_of
+
+
+def is_sides(reads):
+    return isinstance(reads, dict)
+
+
 def flat(reads):
-    """Every (name, folder) of one pair or of joined pairs."""
+    """Every (name, folder) of one pair, of joined pairs, or of two sides."""
+    if is_sides(reads):
+        return list(reads["a"]) + list(reads["b"])
     return [read for pair in reads for read in pair] if is_joined(reads) else list(reads)
 
 
@@ -454,7 +501,11 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
         raise AgreeError("--rule words needs --min-agreement A: the owner's choice")
     if document_at_least is not None and kinds is None:
         raise AgreeError("the document guard needs each line's kind")
-    if is_joined(reads):
+    reads_of = None
+    if is_sides(reads):
+        names, record_a, rows_a, by_b, reads_of = sides(reads["a"], reads["b"])
+        who = f"side a {', '.join(names['a'])}; side b {', '.join(names['b'])}"
+    elif is_joined(reads):
         names, record_a, rows_a, by_b = joined(reads)
         who = "; ".join(f"{a}, {b}" for a, b in names)
     else:
@@ -490,10 +541,14 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
         tag, share = language(made["text"] if made else a)
         lines.append({"line": label, "letters": count, "class": cls, "kept": guard is None, "guard": guard,
                       "words": counts, "language": tag, "georgian_share": share})
+        if reads_of is not None:
+            lines[-1]["reads"] = reads_of[row_a["line_id"]]
         if guard is None:
             kept.append({"line": label, "cut": row_a["cut"], "method": method, "text": made["text"],
                          "agreement": round(compare(a, b)[0], 6), "doubt": made["doubt"], "rule": rule,
                          "words": counts})
+            if reads_of is not None:
+                kept[-1]["reads"] = reads_of[row_a["line_id"]]
     order = list(GUARDS) + [agreement_guard(at_least)]
     if document_at_least is not None:
         order.append(document_guard(document_at_least))
