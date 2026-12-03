@@ -20,7 +20,7 @@ from . import loader, models, oldtest, release, sealed, testset
 from .cuts import PICTURE_KIND
 from .pages_layout import page_store
 from .pictures import ENDS_RULES, OWNER_FIX_ENDS, line_picture
-from .roots import existing_run, records_home
+from .roots import InputRefused, existing_run, records_home
 
 RECORD_FIELDS = ("model_sha256", "card", "view", "picture_kind", "read_height", "model_input_height", "test_version",
                  "package")
@@ -220,7 +220,8 @@ def read(cfg, train_run, test_version, folder, read=AS_LABELLED):
               "picture_kind": version["picture_kind"], "read_height": model.read_height(),
               "model_input_height": heights[0] if len(heights) == 1 else heights, "test_version": name,
               "package": release.stamp(), "lines": len(rows), "train_run": str(train_run),
-              "opening": opening["id"] if opening else None, "read": read, "official": read == AS_LABELLED}
+              "opening": opening["id"] if opening else None, "read": read, "official": read == AS_LABELLED,
+              **config_fields(cfg, train_run)}
     if read == OWN_RULE:
         record.update({"score_name": OWN_RULE_NAME, "picture_ends": set_rule})
     else:
@@ -231,6 +232,29 @@ def read(cfg, train_run, test_version, folder, read=AS_LABELLED):
         for r, got, given, (_, rule) in zip(rows, readings, inputs, made)), encoding="utf-8")
     (folder / "read.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return record
+
+
+def config_fields(cfg, run):
+    """The configuration a read ran under (its path and sha256), and the one the model was trained under (from the
+    run's receipt; a soup's members' when they share one), so a read-out can say when they differ."""
+    import hashlib
+
+    run = Path(run)
+    trained = None
+    if (run / "receipt.json").is_file():
+        trained = json.loads((run / "receipt.json").read_text(encoding="utf-8")).get("config_sha256")
+    elif (run / "soup.json").is_file():
+        found = set()
+        for member in json.loads((run / "soup.json").read_text(encoding="utf-8"))["members"]:
+            try:
+                path = existing_run(cfg, "train", member["run"]) / "receipt.json"
+            except InputRefused:                    # a soup of runs outside the train folder: no receipt to read
+                path = None
+            found.add(json.loads(path.read_text(encoding="utf-8")).get("config_sha256") if path and path.is_file()
+                      else None)
+        trained = found.pop() if len(found) == 1 else None
+    return {"config": {"path": str(cfg.path), "sha256": hashlib.sha256(cfg.path.read_bytes()).hexdigest()},
+            "train_config_sha256": trained}
 
 
 def check_read_file(folder):

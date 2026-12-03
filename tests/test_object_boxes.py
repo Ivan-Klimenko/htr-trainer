@@ -27,9 +27,6 @@ import pytest
 from test_card_method_only import p2f_with_validation  # noqa: F401
 from test_keep_out_validation_method import _build_with, _card_with, _labels, _line
 
-OBJ = pytest.mark.xfail(strict=True,
-                        reason="tests-first: release 4 (the cutter's object boxes in their own input) (2026-12-03)")
-
 KINDS = ("stamp", "logo", "picture", "postage", "table")
 CLASSES = "row_right,row_down,row_left,row_up,print,stamp,logo,picture,postage,table"
 PAGE = {"format": "page_v1", "key": "x__p01", "size": [400, 300], "sheets": [],
@@ -64,7 +61,6 @@ def _objects_file(sample_setup, page="docA/p1"):
 
 # --- (O1) objects from a page output, into their own input --------------------------------------------------------------
 
-@OBJ
 def test_objects_are_derived_from_a_page_output_into_their_own_input(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here
 
@@ -102,7 +98,6 @@ def test_a_page_output_without_objects_gives_todays_layout(tmp_path, objects):
         "lines": {"l1": [[10, 10], [390, 12], [389, 40], [9, 38]]}, "kinds": {"l1": "handwritten"}}
 
 
-@OBJ
 def test_a_page_output_with_objects_gives_todays_layout_too(tmp_path):
     """cuts-and-views: The cutter is applied, not trained here
 
@@ -133,7 +128,6 @@ def _raw(tmp_path):
     return raw
 
 
-@OBJ
 def test_the_object_rows_of_a_raw_detector_file_are_derived_with_its_class_list(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here"""
     layout = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
@@ -151,7 +145,6 @@ def test_the_object_rows_of_a_raw_detector_file_are_derived_with_its_class_list(
     assert code != 0 and "docA/p1.png: objects are written once" in out, out
 
 
-@OBJ
 @pytest.mark.parametrize("case, message", [
     ("no classes", "docA__p1.txt is a raw detector file: give its class list (--classes)"),
     ("unknown class", "class sideways has no meaning here"),
@@ -204,7 +197,6 @@ def _catalogue(sample_setup, tmp_path, config, tag):
     return catalogue.build(load(config), home, stamp_for(home, stamp_dir, NOW - timedelta(minutes=30)), NOW)
 
 
-@OBJ
 def test_each_line_gets_its_share_inside_each_object_kind(sample_setup, tmp_path):
     """cuts-and-views: The cutter is applied, not trained here
 
@@ -235,7 +227,6 @@ def test_a_configuration_without_the_objects_input_builds_todays_catalogue(sampl
     assert not any("inside_objects" in x for x in plain.lines.values())
 
 
-@OBJ
 def test_objects_move_no_line_identity_cut_or_fingerprint(sample_setup, tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     without = _catalogue(sample_setup, tmp_path, sample_setup["config"], "without")

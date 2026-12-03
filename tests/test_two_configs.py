@@ -1,4 +1,4 @@
-"""Two configurations over one output root (release 4, 2026-12-03; tests first).
+"""Two configurations over one output root (release 4, 2026-12-03).
 
 Config A is the sample's; config B is the same file plus one more input (`objects`), the same roots. A set built and a
 run trained under B read and score under B, and the read and the read-out name the configuration they ran under and
@@ -16,9 +16,6 @@ import pytest
 
 from test_read_lines_agree import _run
 from test_train import EXPORTS, NOW, _variant
-
-CONFIGS = pytest.mark.xfail(strict=True,
-                            reason="tests-first: release 4 (two configurations over one output root) (2026-12-03)")
 
 
 def _sha(path):
@@ -61,7 +58,6 @@ def _record(s, kind, name, file):
     return json.loads((s["output_root"] / kind / name / file).read_text(encoding="utf-8"))
 
 
-@CONFIGS
 def test_a_run_trained_under_b_reads_and_scores_under_b_naming_its_configuration(two_configs, capsys):
     """release: No uncommitted code runs
 
@@ -80,7 +76,6 @@ def test_a_run_trained_under_b_reads_and_scores_under_b_naming_its_configuration
     assert record["config"] == {"path": str(s["b"]), "sha256": _sha(s["b"])}
 
 
-@CONFIGS
 def test_a_read_out_of_runs_trained_under_two_configurations_says_so(two_configs, capsys):
     """release: No uncommitted code runs"""
     s = two_configs
@@ -105,7 +100,6 @@ def test_a_set_built_under_one_configuration_is_not_trained_under_another(two_co
         train.run(s["cfg_b"], "C0001", s["out"] / "run_ab")          # the variant's set was built under A
 
 
-@CONFIGS
 def test_a_queue_step_naming_config_b_runs_under_b_whatever_the_worker_was_started_with(two_configs, tmp_path,
                                                                                          monkeypatch):
     """queue: Every GPU job goes through one queue

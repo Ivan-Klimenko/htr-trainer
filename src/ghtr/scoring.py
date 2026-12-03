@@ -8,6 +8,7 @@ signs) scored as Georgian-document content; "№", "N", "No" before a number bec
 and are not counted; a space inside a foreign phrase belongs to that foreign bucket; a ⁇ in the reference matches any
 reading there at no cost.
 """
+import hashlib
 import json
 import random
 import re
@@ -349,6 +350,10 @@ def readout(cfg, reads, name, test_version=None):
     views = {m: recs[0]["view"] for m, recs in records.items()}
     if len(set(views.values())) > 1:
         lines.append("views differ: " + ", ".join(f"{m} {v}" for m, v in views.items()))
+    trained = {m: recs[0].get("train_config_sha256") for m, recs in records.items()}
+    if len(set(trained.values())) > 1:              # said plainly: the runs did not share one configuration
+        lines.append("the runs were trained under different configurations: "
+                     + ", ".join(f"{m} {(sha or 'not recorded')[:12]}" for m, sha in trained.items()))
     rows = {m: [rows_of(cfg, f, version_rows) for f in folders] for m, folders in reads.items()}
     for m, seeds in rows.items():
         s = score([r for run in seeds for r in run])
@@ -368,7 +373,9 @@ def readout(cfg, reads, name, test_version=None):
         lines.append(breakdown(rows[names[0]][0], rows[other][0])["first"])
     text = "\n".join(lines) + "\n"
     record = {"test_version": version, "models": {m: [r["model_sha256"] for r in recs] for m, recs in records.items()},
-              "package": release.stamp()}
+              "package": release.stamp(),
+              "config": {"path": str(cfg.path), "sha256": hashlib.sha256(cfg.path.read_bytes()).hexdigest()},
+              "trained_under": trained}
     write_readout(run_folder(cfg, "scores", name), text, record)
     return {"text": text, "record": record}
 

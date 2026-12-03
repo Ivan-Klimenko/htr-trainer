@@ -3,11 +3,11 @@
 A cutter page output (format page_v1) lists each line with its id, its kind and its extent (four corners). Its layout
 keeps every line's outline and kind, names the cutter version that made them and the source file with its sha256. Which
 kind removes a line is not decided here: a kind without a decided rule keeps its lines.
-The page output's objects (stamp, logo, picture, postage, table) are kept beside the lines when it has any (release 4):
-each its id, kind, the upright box of its outline and its conf. Objects from a raw detector file (class id, 8 corner
-numbers in pixels, conf per row) are attached to a page's existing layout with the detector's class list: only the
-object rows, the row classes read past; the lines stay as they are. A catalogue line on a page with objects gets the
-largest share of its current cut inside a single box of each kind (inside_objects).
+The cutter's objects (stamp, logo, picture, postage, table) are their own input, never in a layout (release 4): one file
+per page in the data root's `objects` folder, written once from a page output's own objects or from a raw detector file
+(class id, 8 corner numbers in pixels, conf per row; the detector's class list required): each box its id, kind, upright
+corners and conf; the lines are read past in both. Where the configuration registers that input, a catalogue line on a
+page with objects gets the largest share of its current cut inside a single box of each kind (inside_objects).
 """
 import hashlib
 import json
@@ -33,13 +33,8 @@ def from_page_output(path, cutter):
             raise LayoutError(f"{path.name}: line {line['id']} twice")
         lines[line["id"]] = [list(point) for point in line["extent"]]
         kinds[line["id"]] = line.get("kind")
-    layout = {"cutter": cutter, "source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()},
-              "lines": lines, "kinds": kinds}
-    objects = [{"id": o.get("id"), "kind": o.get("kind"), "corners": upright(o.get("outline") or o.get("extent")),
-                "conf": o.get("conf")} for o in page.get("objects") or []]
-    if objects:                                     # a page output without objects keeps today's layout
-        layout["objects"] = objects
-    return layout
+    return {"cutter": cutter, "source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()},
+            "lines": lines, "kinds": kinds}
 
 
 OBJECT_KINDS = ("stamp", "logo", "picture", "postage", "table")
@@ -85,24 +80,58 @@ def detector_objects(path, classes):
     return [{"id": f"o{i}", **row} for i, (_, row) in enumerate(found, 1)]
 
 
-def attach_objects(layout, page, path, classes, cutter):
-    """The page's layout with the raw file's objects attached (once); its lines untouched."""
-    if layout.get("objects"):
-        raise LayoutError(f"{page}: objects are attached once")
-    data = Path(path).read_bytes()
-    return {**layout, "objects": detector_objects(path, classes),
-            "objects_source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest(), "cutter": cutter,
-                               "classes": list(classes)}}
+def page_output_objects(path):
+    """A page output's own objects, each as its upright box (its lines read past)."""
+    page = json.loads(Path(path).read_text(encoding="utf-8"))
+    if page.get("format") != FORMAT:
+        raise LayoutError(f"{Path(path).name}: not a cutter page output (format {page.get('format')})")
+    return [{"id": o.get("id"), "kind": o.get("kind"), "corners": upright(o.get("outline") or o.get("extent")),
+             "conf": o.get("conf")} for o in page.get("objects") or []]
 
 
-def inside_objects(lines, layouts):
+def objects_record(page, path, sha, cutter, classes=None):
+    """One page's objects record from its source: a raw detector file (.txt, its class list required) or a page output;
+    the source's sha256 must be the one listed."""
+    path = Path(path)
+    found = hashlib.sha256(path.read_bytes()).hexdigest()
+    if found != sha:
+        raise LayoutError(f"{page}: the source's sha256 is not the one listed")
+    if path.suffix == ".txt":
+        if not classes:
+            raise LayoutError(f"{path.name} is a raw detector file: give its class list (--classes)")
+        objects = detector_objects(path, check_classes(classes))
+    else:
+        objects = page_output_objects(path)
+    return {"objects": objects, "source": {"file": str(path), "sha256": found}, "cutter": cutter,
+            "classes": list(classes) if classes else None}
+
+
+def read_objects(cfg, pages):
+    """page hash -> its objects, from the registered `objects` input (one file per page name); {} when the
+    configuration does not register it."""
+    from .roots import check_input
+
+    if "objects" not in cfg.inputs:
+        return {}
+    folder = check_input(cfg, "objects", "read")
+    out = {}
+    for page_hash, page in pages.items():
+        for name in page["names"]:
+            path = folder / Path(name).with_suffix(".json")
+            if path.is_file():
+                out[page_hash] = json.loads(path.read_text(encoding="utf-8"))["objects"]
+                break
+    return out
+
+
+def inside_objects(lines, objects_by_page):
     """Each line on a page whose layout has objects: for every object kind, the largest share of its current cut's area
     inside a single box of that kind (0.0 when none)."""
     from .cuts import clockwise, corners
     from .doubles import area, intersection, outline_of
 
     for line in lines.values():
-        objects = (layouts.get(line["page"]) or {}).get("objects")
+        objects = objects_by_page.get(line["page"])
         if not objects:
             continue
         outline = outline_of(line)

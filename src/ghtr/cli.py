@@ -397,31 +397,37 @@ def cmd_layouts_geometry(args):
     return 0
 
 
-def cmd_layouts_attach_objects(args):
-    """The object rows of each listed raw detector file, attached to its page's existing layout (once); the layout's
-    lines untouched, the row classes read past. Every row is checked before anything is written."""
+def cmd_objects_derive(args):
+    """Each listed page's objects, from its source (a page output's objects, or a raw detector file with its class
+    list), into the registered `objects` input, one file per page, written once; every row checked before any is
+    written."""
     from . import layouts
     from .roots import check_input
 
     cfg = from_args(args.config)
-    folder = check_input(cfg, "layout", "read")
+    folder, layout_folder = check_input(cfg, "objects", "read"), check_input(cfg, "layout", "read")
     rows = [json.loads(x) for x in Path(args.listing).read_text(encoding="utf-8").splitlines() if x.strip()]
+    classes = [c.strip() for c in args.classes.split(",") if c.strip()] if args.classes else None
+    made = {}
     try:
-        classes = layouts.check_classes([c.strip() for c in args.classes.split(",") if c.strip()])
-        made = {}
+        if classes:
+            layouts.check_classes(classes)
         for row in rows:
-            target = folder / Path(row["name"]).with_suffix(".json")
-            if not target.is_file():
-                raise layouts.LayoutError(f"{row['name']}: no layout to attach objects to")
-            layout = json.loads(target.read_text(encoding="utf-8"))
-            made[target] = layouts.attach_objects(layout, row["name"], row["file"], classes, row.get("cutter"))
+            name = Path(row["name"]).with_suffix(".json")
+            if not (layout_folder / name).is_file():
+                raise layouts.LayoutError(f"{row['name']}: no layout for this page")
+            if (folder / name).exists() or folder / name in made:
+                raise layouts.LayoutError(f"{row['name']}: objects are written once")
+            made[folder / name] = layouts.objects_record(row["name"], row["file"], row.get("sha256"),
+                                                         row.get("cutter"), classes)
     except layouts.LayoutError as e:
-        print(f"layouts attach-objects: {e} (nothing written)")
+        print(f"objects derive: {e} (nothing written)")
         return 1
-    for target, layout in made.items():
-        target.write_text(json.dumps(layout, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for target, record in made.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     count = sum(len(x["objects"]) for x in made.values())
-    print(f"layouts attach-objects: {len(made)} page{'s' if len(made) != 1 else ''}, {count} objects attached")
+    print(f"objects derive: {len(made)} page{'s' if len(made) != 1 else ''}, {count} objects")
     return 0
 
 
@@ -1119,14 +1125,18 @@ def parser():
     ld.add_argument("--report", required=True, help="a new folder for conflicts.jsonl and not_used.jsonl")
     ld.add_argument("--config")
     ld.set_defaults(run=cmd_layouts_derive)
-    lob = ly.add_parser("attach-objects", help="attach a raw detector file's object boxes to each page's existing layout")
-    lob.add_argument("listing", help="a JSON-lines file: name (the page), file (the raw detector file), cutter")
-    lob.add_argument("--classes", required=True, help="the detector's class names in its id order, comma-separated")
-    lob.add_argument("--config")
-    lob.set_defaults(run=cmd_layouts_attach_objects)
     lgeo = ly.add_parser("geometry", help="the cutter's baseline and body per line, beside each layout (written once)")
     lgeo.add_argument("--config")
     lgeo.set_defaults(run=cmd_layouts_geometry)
+    ob = sub.add_parser("objects", help="the cutter's object boxes, their own input").add_subparsers(
+        dest="objects_command", required=True)
+    od = ob.add_parser("derive", help="each listed page's objects from its source, one file per page, written once")
+    od.add_argument("listing", help="a JSON-lines file: name (the page), file (a page output or a raw detector file), "
+                                    "sha256 (of the file), cutter")
+    od.add_argument("--classes", help="a raw detector file's class names in its id order, comma-separated (required "
+                                      "for that form)")
+    od.add_argument("--config")
+    od.set_defaults(run=cmd_objects_derive)
     bs = sub.add_parser("base", help="the real model's base").add_subparsers(dest="base_command", required=True)
     br = bs.add_parser("register", help="hash a base once and register it by name under the model root")
     br.add_argument("name")
