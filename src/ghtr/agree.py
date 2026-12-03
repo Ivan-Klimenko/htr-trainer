@@ -7,9 +7,15 @@ and the spans where the reads differ, widened to whole words, are its doubt (mas
 give them: [start, end)). A line where one read is empty, or a line a read could not picture, is never kept. The report gives each line's agreement and
 length in letters (characters other than spaces, of the first read), the kept and dropped counts and why, and a table
 for R 1.0 / 0.95 / 0.9 / 0.8 by length band and, with a check set (line -> class), by class.
+The word rule (`agree_words`) aligns the reads over tokens (Georgian-letter runs, digit runs, single other characters);
+a registered lexicon decides a 1:1 place of two Georgian words when exactly one of them is in it (count >= the floor);
+every other differing place is undecided, masked as doubt or left as the first read's by the owner's choice; guarded
+lines (an empty read, foreign letters, a repeat loop, the length ratio, too many differences) are left out. Every line
+is tagged by its share of Georgian letters (GEORGIAN_AT_LEAST, MIXED_AT_LEAST), never removed.
 """
 import difflib
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -102,8 +108,9 @@ def _add(cell, count, spans, text):
     cell["masked"] += sum(letters(text[s:e]) for s, e in spans)
 
 
-def agree(reads, method, r=1.0, check=None):
-    """reads: [(name, folder), (name, folder)] -> (the kept rows, the report). `check`: line label -> class."""
+def paired(reads):
+    """Two reads of named lines of one catalogue build, of the same lines -> (names, A's record, A's rows, B's rows by
+    line id)."""
     (name_a, folder_a), (name_b, folder_b) = reads
     record_a, rows_a = load_read(name_a, folder_a)
     record_b, rows_b = load_read(name_b, folder_b)
@@ -113,6 +120,41 @@ def agree(reads, method, r=1.0, check=None):
     by_b = {row["line_id"]: row for row in rows_b}
     if sorted(by_b) != sorted(row["line_id"] for row in rows_a):
         raise AgreeError(f"{name_a} and {name_b} read different lines")
+    return (name_a, name_b), record_a, rows_a, by_b
+
+
+# --- the language check -----------------------------------------------------------------------------------------------
+
+GEORGIAN_AT_LEAST = 0.9                 # share of Georgian letters for "georgian"
+MIXED_AT_LEAST = 0.5                    # ... for "mixed"; under it "not georgian"
+LANGUAGE_TAGS = ("georgian", "mixed", "not georgian", "no letters")
+GEORGIAN_LETTERS = "\u10a0-\u10ff\u1c90-\u1cbf\u2d00-\u2d2f"   # Asomtavruli, Mkhedruli, Mtavruli, Nuskhuri
+_GEORGIAN = re.compile(f"[{GEORGIAN_LETTERS}]")
+
+
+def language(text):
+    """(tag, share of Georgian letters among all letters, None when there are none)."""
+    found = [ch for ch in text if ch.isalpha()]
+    if not found:
+        return "no letters", None
+    share = sum(1 for ch in found if _GEORGIAN.match(ch)) / len(found)
+    tag = "georgian" if share >= GEORGIAN_AT_LEAST else "mixed" if share >= MIXED_AT_LEAST else "not georgian"
+    return tag, round(share, 6)
+
+
+def language_report(lines):
+    counts = {tag: 0 for tag in LANGUAGE_TAGS}
+    for line in lines:
+        counts[line["language"]] += 1
+    return {"thresholds": {"georgian": GEORGIAN_AT_LEAST, "mixed": MIXED_AT_LEAST},
+            "letters": "str.isalpha; Georgian: Asomtavruli, Mkhedruli, Mtavruli, Nuskhuri",
+            "of": "the kept text, else the first read's", "counts": counts,
+            "never": "a tag never removes a line"}
+
+
+def agree(reads, method, r=1.0, check=None):
+    """reads: [(name, folder), (name, folder)] -> (the kept rows, the report). `check`: line label -> class."""
+    (name_a, name_b), record_a, rows_a, by_b = paired(reads)
     rule = rule_of(r, (name_a, name_b))
     kept, lines, why = [], [], {}
     table = {str(t): {"all": _cell(), **{b: _cell() for b in BANDS}} for t in THRESHOLDS}
@@ -138,7 +180,9 @@ def agree(reads, method, r=1.0, check=None):
                 _add(table[key][band(count)], count, spans, a)
                 if cls is not None:
                     _add(by_class_table[key][cls], count, spans, a)
-        lines.append({"line": label, "agreement": round(ratio, 6), "letters": count, "class": cls})
+        tag, share = language(a)
+        lines.append({"line": label, "agreement": round(ratio, 6), "letters": count, "class": cls,
+                      "language": tag, "georgian_share": share})
         if row_a.get("not_read") or row_b.get("not_read"):
             reason = NOT_READ
         elif not a or not b:
@@ -161,10 +205,156 @@ def agree(reads, method, r=1.0, check=None):
               "min_agreement": r, "alignment": "difflib.SequenceMatcher on the NFC texts, autojunk off; agreement = "
               "matched characters / the longer text's length; doubt = the differing spans in the first read's text, "
               "widened to whole words", "letters": "characters other than spaces, of the first read",
-              "kept": len(kept), "dropped": len(rows_a) - len(kept), "why": why, "lines": lines, "table": table}
+              "kept": len(kept), "dropped": len(rows_a) - len(kept), "why": why, "lines": lines, "table": table,
+              "language": language_report(lines)}
     if check:
         report["by_class"] = by_class
         report["table_by_class"] = by_class_table
+    return kept, report
+
+
+# --- the word rule ----------------------------------------------------------------------------------------------------
+
+TOKEN = re.compile(f"(?P<word>[{GEORGIAN_LETTERS}]+)|(?P<digits>[0-9]+)|(?P<other>\\S)")
+FOREIGN = re.compile("[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0400-\u04ff]")   # Latin and Cyrillic letters
+LOOP = re.compile(r"(.{2,}?)\1{3,}")
+RATIO = (0.67, 1.5)                     # the first read's length over the second's
+MAX_PLACES = 10                         # this many differing places or more: out
+MAX_SHARE = 0.4                         # more than this share of the first read's letters in differing tokens: out
+GUARDS = ("an empty read", "foreign letters", "repeat loop", "length ratio", "too many differences")
+UNDECIDED = ("mask", "first")
+WORDS_ALIGNMENT = ("tokens: a run of Georgian letters, a run of digits, or one other character that is not a space; "
+                   "aligned by difflib.SequenceMatcher (autojunk off); a 1:1 place of two Georgian words is decided "
+                   "by the lexicon when exactly one of them is in it; every other differing place is undecided (an "
+                   "unequal block: one per token of the first read; an insertion: one, its doubt on the first read's "
+                   "token before it, or after it at the line's start)")
+
+
+def tokens(text):
+    return [(m.group(), m.start(), m.end(), m.lastgroup) for m in TOKEN.finditer(text)]
+
+
+def guard_of(a, b, places, differing_letters):
+    if not a.strip() or not b.strip():
+        return GUARDS[0]
+    if FOREIGN.search(a) or FOREIGN.search(b):
+        return GUARDS[1]
+    if LOOP.search(a) or LOOP.search(b):
+        return GUARDS[2]
+    if not RATIO[0] <= len(a) / len(b) <= RATIO[1]:
+        return GUARDS[3]
+    if places is not None and (places >= MAX_PLACES or differing_letters > MAX_SHARE * letters(a)):
+        return GUARDS[4]
+    return None
+
+
+def by_words(a, b, words, floor, undecided):
+    """-> (guard, None) or (None, {text, doubt, words: {decided, undecided, masked}}) for two NFC reads."""
+    early = guard_of(a, b, None, 0)
+    if early:
+        return early, None
+    ta, tb = tokens(a), tokens(b)
+    matcher = difflib.SequenceMatcher(None, [t[0] for t in ta], [t[0] for t in tb], autojunk=False)
+    decided, open_places, spans, edits, differing = 0, 0, [], [], 0
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "replace" and i2 - i1 == j2 - j1:
+            for x, y in zip(ta[i1:i2], tb[j1:j2]):
+                differing += letters(x[0])
+                if x[3] == y[3] == "word" and (words.get(x[0], 0) >= floor) != (words.get(y[0], 0) >= floor):
+                    decided += 1
+                    if words.get(y[0], 0) >= floor:
+                        edits.append((x[1], x[2], y[0]))
+                else:
+                    open_places += 1
+                    spans.append([x[1], x[2]])
+        elif tag in ("replace", "delete"):
+            open_places += i2 - i1
+            differing += sum(letters(x[0]) for x in ta[i1:i2])
+            spans.append([ta[i1][1], ta[i2 - 1][2]])
+        else:                                       # an insertion: the first read's token before it (after: at start)
+            anchor = ta[i1 - 1] if i1 > 0 else ta[i1]
+            open_places += 1
+            spans.append([anchor[1], anchor[2]])
+    late = guard_of(a, b, decided + open_places, differing)
+    if late:
+        return late, None
+    text = a
+    for start, end, word in sorted(edits, reverse=True):
+        delta = len(word) - (end - start)
+        text = text[:start] + word + text[end:]
+        spans = [[s + delta, e + delta] if s >= end else [s, e + delta] if e >= end else [s, e] for s, e in spans]
+    merged = []
+    for s, e in sorted(spans):
+        if merged and s < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    mask = undecided == "mask"
+    return None, {"text": unicodedata.normalize("NFC", text), "doubt": merged if mask else [],
+                  "words": {"decided": decided, "undecided": open_places, "masked": open_places if mask else 0}}
+
+
+def _words_cell():
+    return {"kept": 0, "guarded": {}, "decided": 0, "undecided": 0, "masked": 0}
+
+
+def _words_add(cell, guard, counts):
+    if guard:
+        cell["guarded"][guard] = cell["guarded"].get(guard, 0) + 1
+        return
+    cell["kept"] += 1
+    for key in ("decided", "undecided", "masked"):
+        cell[key] += counts[key]
+
+
+def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None):
+    """The word rule: reads [(name, folder), (name, folder)], the lexicon's words and record, "mask" or "first" ->
+    (the kept rows, the report). A guarded line is out: an unread line has no base label to fall back to."""
+    from .lexicon import FLOOR
+
+    floor = FLOOR if floor is None else floor
+    if undecided not in UNDECIDED:
+        raise AgreeError(f"--undecided {undecided}: give mask or first")
+    (name_a, name_b), record_a, rows_a, by_b = paired(reads)
+    how = "masked" if undecided == "mask" else "as the first read"
+    rule = f"words by lexicon {lexicon_record['name']} (count >= {floor}); undecided places {how} ({name_a}, {name_b})"
+    kept, lines, total = [], [], _words_cell()
+    by_class, by_band = {}, {b: _words_cell() for b in BANDS}
+    for row_a in rows_a:
+        row_b = by_b[row_a["line_id"]]
+        a = unicodedata.normalize("NFC", row_a["text"] or "")
+        b = unicodedata.normalize("NFC", row_b["text"] or "")
+        label, count = row_a["label"], letters(a)
+        guard, made = by_words(a, b, words, floor, undecided)
+        if guard is None and row_a["cut"] != row_b["cut"]:
+            guard = OTHER_CUTS
+        cls = (check or {}).get(label, "not in the check set") if check else None
+        counts = made["words"] if made else None
+        _words_add(total, guard, counts)
+        _words_add(by_band[band(count)], guard, counts)
+        if cls is not None:
+            _words_add(by_class.setdefault(cls, _words_cell()), guard, counts)
+        tag, share = language(made["text"] if made else a)
+        lines.append({"line": label, "letters": count, "class": cls, "kept": guard is None, "guard": guard,
+                      "words": counts, "language": tag, "georgian_share": share})
+        if guard is None:
+            kept.append({"line": label, "cut": row_a["cut"], "method": method, "text": made["text"],
+                         "agreement": round(compare(a, b)[0], 6), "doubt": made["doubt"], "rule": rule,
+                         "words": counts})
+    report = {"reads": [name_a, name_b], "catalogue_build": record_a.get("catalogue_build"), "rule": rule,
+              "undecided": undecided, "alignment": WORDS_ALIGNMENT, "lexicon": lexicon_record, "lexicon_floor": floor,
+              "guards": {"order": list(GUARDS), "length ratio": list(RATIO), "too many differences":
+                         f">= {MAX_PLACES} differing places, or > {MAX_SHARE:.0%} of the first read's letters",
+                         "repeat loop": LOOP.pattern, "out": "a guarded line is left out: an unread line has no "
+                                                             "base label to fall back to"},
+              "letters": "characters other than spaces, of the first read",
+              "kept": total["kept"], "dropped": len(rows_a) - total["kept"], "guarded": total["guarded"],
+              "words": {k: total[k] for k in ("decided", "undecided", "masked")}, "by_band": by_band,
+              "lines": lines, "language": language_report(lines)}
+    if check:
+        report["by_class"] = by_class
     return kept, report
 
 

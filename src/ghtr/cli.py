@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agree import AgreeError
+from .lexicon import LexiconError
 from .models import ModelError
 from .named_desk import NamedDeskError
 from .owner_records import RecordsError
@@ -20,7 +21,7 @@ from .stops import BuildStopped
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError)
+            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError, LexiconError)
 
 
 def file_in(cfg, folder, name):
@@ -833,16 +834,33 @@ def read_named_lines(cfg, args):
 def cmd_labels_agree(args):
     from . import agree
 
+    from . import lexicon
+
     cfg = from_args(args.config)
-    r = agree.min_agreement(args.min_agreement)
+    words = args.rule == "words"
+    if words and not args.lexicon:
+        raise InputRefused("--rule words needs --lexicon NAME")
+    if words and not args.undecided:
+        raise InputRefused("--rule words needs --undecided mask|first: the owner's choice")
+    if not words and (args.lexicon or args.undecided):
+        raise InputRefused(f"{'--lexicon' if args.lexicon else '--undecided'} goes with --rule words")
+    if words and args.min_agreement is not None:
+        raise InputRefused("--min-agreement goes with the character rule, not --rule words")
+    r = agree.min_agreement(args.min_agreement if args.min_agreement is not None else "1.0")
     names = [n.strip() for n in args.reads.split(",")]
     if len(names) != 2 or not all(names) or names[0] == names[1]:
         raise InputRefused(f"--reads {args.reads}: give two different reads as A,B")
     check = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
-    kept, report = agree.agree([(n, existing_run(cfg, "reads", n)) for n in names], args.name, r, check)
+    reads = [(n, existing_run(cfg, "reads", n)) for n in names]
+    if words:
+        listed, record = lexicon.load(cfg, args.lexicon)
+        kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check)
+    else:
+        kept, report = agree.agree(reads, args.name, r, check)
     folder = run_folder(cfg, "labels-agree", args.name)
     agree.write(folder, kept, report)
-    why = "; ".join(f"{k} {v}" for k, v in sorted(report["why"].items())) or "none"
+    why = "; ".join(f"{k} {v}" for k, v in sorted((report.get("why") or report.get("guarded") or {}).items())) \
+        or "none"
     print(f"labels agree {args.name}: kept {report['kept']}, dropped {report['dropped']} ({why}); {report['rule']}")
     return 0
 
@@ -1103,9 +1121,15 @@ def parser():
     ag.add_argument("--reads", required=True, help="A,B: two reads of named lines (names under the reads folder)")
     ag.add_argument("--name", required=True, help="the filter's name under the output root's labels-agree folder "
                                                   "(also the rows' method)")
-    ag.add_argument("--min-agreement", default="1.0", help="R in (0, 1]: kept where the aligned character agreement "
-                                                           "is at least R, the differing words as doubt (default 1.0: "
-                                                           "exact after NFC)")
+    ag.add_argument("--min-agreement", help="R in (0, 1]: kept where the aligned character agreement is at least R, "
+                                            "the differing words as doubt (default 1.0: exact after NFC)")
+    ag.add_argument("--rule", choices=["characters", "words"], default="characters",
+                    help="characters (the default: exact, or --min-agreement) or words (the lexicon decides differing "
+                         "words; needs --lexicon and --undecided)")
+    ag.add_argument("--lexicon", help="the registered lexicon (records lexicons.toml) the word rule decides by")
+    ag.add_argument("--undecided", choices=["mask", "first"],
+                    help="the word rule's undecided places: mask (written as doubt) or first (the first read's, "
+                         "unmasked); no default: the owner's choice")
     ag.add_argument("--check", help="a JSON file: line label -> class (e.g. handwriting / junk / print); the report "
                                     "counts each class")
     ag.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

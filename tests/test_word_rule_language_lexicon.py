@@ -1,4 +1,4 @@
-"""The word rule, the language check and the lexicon input of the agreement filter (2026-12-03; tests first).
+"""The word rule, the language check and the lexicon input of the agreement filter (2026-12-03).
 
 (1) The lexicon input: a word list is a registered data input. The data root's `lexicons` folder is listed in the
 configuration, and the records file `lexicons.toml` lists each lexicon by name: its file, the file's sha256 and its
@@ -60,9 +60,6 @@ def M(text):
     """Mtavruli (Georgian capitals: Mkhedruli + 0xBC0)."""
     return "".join(chr(ord(ch) + 0xBC0) if "\u10d0" <= ch <= "\u10ff" else ch for ch in g(text))
 
-
-WORDS = pytest.mark.xfail(strict=True,
-                          reason="tests-first: the word rule, the language check, the lexicon input (2026-12-03)")
 
 LEXICON = {g("saxli"): 50, g("Werili"): 20, g("deda"): 30, g("mama"): 30, g("Wqali"): 8, g("kalaki"): 3, g("sopeli"): 7}
 LICENCE = "made-up: a word list written for the tests"
@@ -152,7 +149,6 @@ def _agree_run(setup, capsys, name, undecided, tmp_path):
     return code, out, kept, json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
-@WORDS
 def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wm", "mask", tmp_path)
@@ -190,7 +186,6 @@ def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_se
     assert guarded[_label("w:g4")] == "length ratio" and guarded[_label("w:g6")] == "too many differences"
 
 
-@WORDS
 def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wf", "first", tmp_path)
@@ -212,7 +207,6 @@ def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup
 OUTSIDE = {"w:w7": [[7, 11]], "w:w8": [[4, 5]], "w:w9": [[5, 7]], "w:w10": [[0, 4]]}
 
 
-@WORDS
 @pytest.mark.parametrize("mode", ["mask", "first"])
 def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lexicon_setup, tmp_path, capsys, mode):
     """labels: Doubtful parts of machine labels
@@ -230,7 +224,6 @@ def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lex
         assert row["words"] == {"decided": 0, "undecided": 1, "masked": 1 if mode == "mask" else 0}, line
 
 
-@WORDS
 def test_the_lexicon_lookup_is_exact_never_case_mapped(lexicon_setup, tmp_path, capsys):
     """labels: Labels are NFC and never case-mapped
 
@@ -242,7 +235,6 @@ def test_the_lexicon_lookup_is_exact_never_case_mapped(lexicon_setup, tmp_path, 
     assert row["words"] == {"decided": 0, "undecided": 1, "masked": 1} and row["text"].startswith(M("deda"))
 
 
-@WORDS
 def test_the_word_rule_needs_a_lexicon(lexicon_setup, capsys):
     """labels: Doubtful parts of machine labels"""
     _planted_read(lexicon_setup, "A", 0, PAIRS)
@@ -262,7 +254,6 @@ def test_the_word_rule_needs_a_lexicon(lexicon_setup, capsys):
 
 # --- (1) the lexicon input ------------------------------------------------------------------------------------------
 
-@WORDS
 def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     code, out, _, report = _agree_run(lexicon_setup, capsys, "wl", "mask", tmp_path)
@@ -272,7 +263,6 @@ def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup,
                                  "sha256": lexicon_setup["sha256"], "licence": LICENCE, "source": SOURCE}
 
 
-@WORDS
 @pytest.mark.parametrize("case, message", [
     ("not listed", "lexicon other-words: not listed in lexicons.toml"),
     ("not registered", "lexicons: not registered in"),
@@ -332,7 +322,6 @@ LANGUAGE = [  # (line, class, read A, read B): the reads agree, so every line is
 ]
 
 
-@WORDS
 def test_every_line_is_tagged_by_its_share_of_georgian_letters_and_never_removed(sample_setup, capsys):
     """labels: Labels are NFC and never case-mapped"""
     from ghtr import agree
