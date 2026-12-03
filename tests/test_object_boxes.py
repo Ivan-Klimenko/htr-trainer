@@ -3,13 +3,14 @@
 (O1) A layout keeps the page output's objects (each: id, kind, corners, conf) beside its lines: layout["objects"], the
 corners the upright box of the object's outline (as the cutter's own box rule, obbfmt.object_box). A page output with
 no objects (absent or empty) gives exactly the layout it gives today (no "objects" key).
-(O2) A raw detector file (one box per row: class id, 8 corner numbers in pixels, conf; the old pred/*.txt form) is
-imported only with its class list (`layouts derive ... --classes row_right,row_down,...`, the detector's own names):
-row_right / row_down / row_left / row_up become handwritten lines whose corners run top-start, top-end, bottom-end,
-bottom-start along the reading direction (so the catalogue's `turned` reads 0 / 90 / 180 / 270, as pictures.turned derives
-it from the corner order); print becomes a printed line; stamp, logo, picture, postage, table become objects. Without
-the class list it is refused; a name without a meaning here is refused. Rows and objects are numbered l1.. / o1.. in
-reading order (by the box's centre: 20-pixel bands of y, then x), as the cutter's adapter numbers them.
+(O2) Objects from a raw detector file (one box per row: class id, 8 corner numbers in pixels, conf; the old pred/*.txt
+form) are attached to the page's EXISTING layout by `ghtr layouts attach-objects LISTING --classes ...` (the class names
+the detector's own, required): only the rows of the object classes (stamp, logo, picture, postage, table) are taken, as
+their upright boxes with their conf, numbered o1.. in reading order (the box's centre: 20-pixel bands of y, then x); the
+row classes (row_*, print) are read past, never made into lines; the layout's lines stay byte for byte; the file, its
+sha256, the cutter and the class list are recorded (objects_source); attached once. Refused without the class list,
+with a class name of no meaning here, or for a page without a layout (corrected 2026-12-03, research narrowed O2;
+before: rows became lines).
 (O3) A catalogue line on a page whose layout has objects gets `inside_objects`: for every object kind (stamp, logo,
 picture, postage, table), the largest share of the line's current-cut area inside a single box of that kind (0.0 when
 none). Lines on pages without objects get no such field, and adding objects to a layout moves no line identity, cut or
@@ -67,64 +68,65 @@ def test_a_page_output_without_objects_gives_todays_layout(tmp_path, objects):
         "lines": {"l1": [[10, 10], [390, 12], [389, 40], [9, 38]]}, "kinds": {"l1": "handwritten"}}
 
 
-# --- (O2) a raw detector file, with its class list -----------------------------------------------------------------------
+# --- (O2) objects from a raw detector file, attached to the page's existing layout --------------------------------
+# corrected 2026-12-03 (research narrowed O2): only the object rows are taken and attached to the page's existing
+# layout; the row classes are read past, never made into lines. before: rows became lines with derived turns.
 
 RAW = "\n".join([
-    "0 10 10 390 10 390 40 10 40 0.95",          # row_right, given top-start first
-    "2 390 100 10 100 10 70 390 70 0.90",        # row_left: written right to left (upside down)
-    "1 360 120 390 120 390 290 360 290 0.80",    # row_down: corners given from the top-left
-    "3 20 290 50 290 50 120 20 120 0.85",        # row_up
-    "4 100 200 300 200 300 230 100 230 0.70",    # print
-    "5 200 240 260 240 260 290 200 290 0.60",    # stamp
+    "0 10 10 390 10 390 40 10 40 0.95",          # row_right: read past
+    "2 390 100 10 100 10 70 390 70 0.90",        # row_left: read past
+    "4 100 200 300 200 300 230 100 230 0.70",    # print: read past
     "6 300 250 340 250 340 280 300 280 0.50",    # logo
+    "5 210 240 260 245 255 290 205 285 0.60",    # stamp, a turned box: its upright box is kept
 ]) + "\n"
 
 
-def _derive(tmp_path, capsys, sample_setup, *extra):
+def _attach(tmp_path, capsys, sample_setup, *extra, page="docA/p1.png"):
     from test_read_lines_agree import _run
 
-    raw = tmp_path / "pred" / "docZ__p1.txt"
-    raw.parent.mkdir()
+    raw = tmp_path / "pred" / "docA__p1.txt"
+    raw.parent.mkdir(exist_ok=True)
     raw.write_text(RAW, encoding="utf-8")
-    listing = tmp_path / "listing.jsonl"
-    listing.write_text(json.dumps({"name": "docZ/p1.png", "named": ["obb"], "outputs": {"obb": str(raw)},
-                                   "cutters": {"obb": "made-up detector s1"}}) + "\n", encoding="utf-8")
-    code, out = _run(capsys, "layouts", "derive", str(listing), "--report", str(tmp_path / "report"), *extra,
-                     "--config", str(sample_setup["config"]))
-    target = sample_setup["data_root"] / "layout" / "docZ" / "p1.json"
-    return code, out, json.loads(target.read_text(encoding="utf-8")) if target.is_file() else None
+    listing = tmp_path / "objects.jsonl"
+    listing.write_text(json.dumps({"name": page, "file": str(raw), "cutter": "made-up detector s1"}) + "\n",
+                       encoding="utf-8")
+    return _run(capsys, "layouts", "attach-objects", str(listing), *extra, "--config", str(sample_setup["config"]))
 
 
 @OBJECTS
-def test_a_raw_detector_file_is_imported_with_its_class_list(sample_setup, tmp_path, capsys):
+def test_object_rows_of_a_raw_detector_file_are_attached_to_the_existing_layout(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here"""
-    from ghtr.pictures import turned
-
-    code, out, layout = _derive(tmp_path, capsys, sample_setup, "--classes", CLASSES)
+    path = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
+    before = json.loads(path.read_text(encoding="utf-8"))
+    code, out = _attach(tmp_path, capsys, sample_setup, "--classes", CLASSES)
     assert code == 0, out
-    assert layout["cutter"] == "made-up detector s1" and layout["source"]["file"].endswith("docZ__p1.txt")
-    assert layout["kinds"] == {"l1": "handwritten", "l2": "handwritten", "l3": "handwritten", "l4": "handwritten",
-                               "l5": "printed"}
-    turns = {name: turned(outline) for name, outline in layout["lines"].items()}
-    assert turns == {"l1": 0, "l2": 180, "l3": 270, "l4": 90, "l5": 0}
-    assert layout["lines"]["l1"] == [[10, 10], [390, 10], [390, 40], [10, 40]]
-    assert layout["lines"]["l2"] == [[390, 100], [10, 100], [10, 70], [390, 70]]       # top-start is the right end
-    assert [(o["id"], o["kind"], o["conf"]) for o in layout["objects"]] == [("o1", "stamp", 0.6), ("o2", "logo", 0.5)]
-    assert layout["classes"] == CLASSES.split(",")
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert {k: v for k, v in after.items() if k not in ("objects", "objects_source")} == before   # lines as before
+    assert after["objects"] == [
+        {"id": "o1", "kind": "stamp", "corners": [[205, 240], [260, 240], [260, 290], [205, 290]], "conf": 0.6},
+        {"id": "o2", "kind": "logo", "corners": [[300, 250], [340, 250], [340, 280], [300, 280]], "conf": 0.5}]
+    assert after["objects_source"]["classes"] == CLASSES.split(",")
+    assert after["objects_source"]["file"].endswith("docA__p1.txt") and after["objects_source"]["cutter"] == \
+        "made-up detector s1"
+    code, out = _attach(tmp_path, capsys, sample_setup, "--classes", CLASSES)
+    assert code != 0 and "docA/p1.png: objects are attached once" in out, out
 
 
 @OBJECTS
-@pytest.mark.parametrize("extra, message", [
-    ([], "docZ__p1.txt is a raw detector file: give its class list (--classes)"),
-    (["--classes", "row_right,row_down,row_left,row_up,print,stamp,logo,picture,postage,sideways"],
+@pytest.mark.parametrize("extra, page, message", [
+    ([], "docA/p1.png", "the following arguments are required: --classes"),
+    (["--classes", "row_right,row_down,row_left,row_up,print,stamp,logo,picture,postage,sideways"], "docA/p1.png",
      "class sideways has no meaning here"),
+    (["--classes", CLASSES], "docZ/p1.png", "docZ/p1.png: no layout to attach objects to"),
 ])
-def test_a_raw_detector_file_without_a_meaningful_class_list_is_refused(sample_setup, tmp_path, capsys, extra,
-                                                                         message):
+def test_attaching_objects_is_refused_without_a_meaningful_class_list_or_a_layout(sample_setup, tmp_path, capsys,
+                                                                                   extra, page, message):
     """cuts-and-views: The cutter is applied, not trained here"""
-    code, out, layout = _derive(tmp_path, capsys, sample_setup, *extra)
+    path = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
+    before = path.read_bytes()
+    code, out = _attach(tmp_path, capsys, sample_setup, *extra, page=page)
     assert code != 0 and message in out, out
-    assert layout is None
+    assert path.read_bytes() == before
 
 
 # --- (O3) the share of each line inside each object kind --------------------------------------------------------------
