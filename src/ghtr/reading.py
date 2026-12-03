@@ -270,3 +270,105 @@ def check_model_inputs(cfg, folder):
         if made["sha256"] != got["model_input_sha256"]:
             raise ReadError(f"{got['label']}: the model input differs from the trainer's")
 
+
+
+NAMED_LINES = "named lines"
+RULE_FROM = "the run's receipt and its training set's plan"
+
+
+def read_ids(path):
+    """The line ids a lines file names, one per row (blank rows skipped), each once."""
+    ids, seen = [], set()
+    for text in Path(path).read_text(encoding="utf-8").splitlines():
+        line_id = text.strip()
+        if not line_id:
+            continue
+        if line_id in seen:
+            raise ReadError(f"{line_id}: named twice in {Path(path).name}")
+        seen.add(line_id)
+        ids.append(line_id)
+    if not ids:
+        raise ReadError(f"{Path(path).name}: names no line")
+    return ids
+
+
+def run_rule(cfg, train_run):
+    """A training run's picture rule as run, from its receipt and the plan of the set it trained on (the plan's sha256
+    must be the receipt's): (plan, the set's params, its picture kind, its end rule)."""
+    import hashlib
+
+    from .pictures import ends_named
+
+    run = Path(train_run)
+    if (run / "soup.json").is_file():
+        raise ReadError(f"{run.name}: a soup has no receipt; a read of named lines takes its picture rule from the "
+                        "run's receipt")
+    if not (run / "receipt.json").is_file():
+        raise ReadError(f"{run.name}: no receipt; a read of named lines takes its picture rule from the run's receipt")
+    receipt = json.loads((run / "receipt.json").read_text(encoding="utf-8"))
+    result, _ = trained_with(cfg, run)
+    if receipt.get("trainset") != result["inputs"]["trainset"]:
+        raise ReadError(f"{run.name}: its receipt names training set {receipt.get('trainset')}, its result "
+                        f"{result['inputs']['trainset']}")
+    plan_path = existing_run(cfg, "trainsets", receipt["trainset"]) / "plan.json"
+    found = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+    if found != receipt["files"]["plan.json"]:
+        raise ReadError(f"{run.name}: the plan of training set {receipt['trainset']} is not the one its receipt "
+                        "recorded")
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    if not plan.get("picture_kind"):
+        raise ReadError("the model's training set states no picture kind; there is no default")
+    return plan, plan["params"], plan["picture_kind"], ends_named(plan["params"])
+
+
+def trainer_row(line, params, kind, ends, pages):
+    """(the row the set build would make for the line, its picture): real_rows.make_row's for a line with the owner's
+    text, machine_rows.make_machine_row's (the current cut) for a line without."""
+    from .machine_rows import make_machine_row
+    from .real_rows import make_row, owner_typed
+
+    if owner_typed(line):
+        return make_row(line, params["weights"], pages, kind, ends_rule=ends)
+    stand_in = {"method": None, "kind": NAMED_LINES, "text": "", "writer": None, "doubt": []}
+    return make_machine_row(line, stand_in, {**params, "picture_kind": kind, "arbiter_masks": False,
+                                             "weights": {"machine": 0}}, pages)
+
+
+def read_lines(cfg, train_run, catalogue_folder, ids, make_folder):
+    """Read named catalogue lines with a training run's official model (its model.pt), each from the cut and picture
+    its set build would make, by the run's own rule as run (receipt and plan; never one given here); `make_folder()`
+    gives the read's new folder once all is read -> the read record."""
+    from .catalogue import read_build
+
+    run = Path(train_run)
+    plan, params, kind, ends = run_rule(cfg, run)
+    build = Path(catalogue_folder).name
+    lines = read_build(catalogue_folder).lines
+    missing = [i for i in ids if i not in lines]
+    if missing:
+        raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
+    model, view, _, extra = model_of(cfg, run)
+    pages = page_store(cfg)
+    rows, pictures = [], []
+    for line_id in ids:
+        row, data = trainer_row(lines[line_id], params, kind, ends, pages)
+        rows.append(row)
+        pictures.append(loader.picture_of_bytes(data, row))
+    readings = model.read(pictures)
+    inputs = [model.reader_input(picture) for picture in pictures]
+    heights = sorted({i["height"] for i in inputs})
+    folder = Path(make_folder())
+    result, _ = trained_with(cfg, run)
+    record = {"kind": NAMED_LINES, "read": NAMED_LINES, "official": False, "train_run": run.name,
+              "model_sha256": model.hash(), "model": model.name, **extra, "view": view, "picture_kind": kind,
+              "read_height": model.read_height(), "model_input_height": heights[0] if len(heights) == 1 else heights,
+              "test_version": None, "catalogue_build": build, "trainset": result["inputs"]["trainset"],
+              "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(), "from": RULE_FROM},
+              "package": release.stamp(), "lines": len(rows)}
+    (folder / "reads.jsonl").write_text("".join(
+        json.dumps({"line_id": r["id"], "label": r["label"], "cut": r["cut"], "text": got,
+                    "picture_sha256": r["picture_sha256"], "picture_ends": r.get("picture_ends"),
+                    "model_input_sha256": given["sha256"]}, ensure_ascii=False) + "\n"
+        for r, got, given in zip(rows, readings, inputs)), encoding="utf-8")
+    (folder / "read.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return record

@@ -1,4 +1,4 @@
-"""Reading named catalogue lines, and the agreement filter over two reads (2026-12-03; tests first).
+"""Reading named catalogue lines, and the agreement filter over two reads (2026-12-03).
 
 (a) `ghtr read --train RUN --lines FILE --name NAME` reads the catalogue lines a file names (one line id per row) with a
 named training run's model. The picture rule is the run's own, as run: its view, end rule and height taken from the
@@ -25,8 +25,6 @@ from pathlib import Path
 import pytest
 
 from test_official_read_kinds import NOW, _catalogue, _setup
-
-READ = pytest.mark.xfail(strict=True, reason="tests-first: reading named lines and the agreement filter (2026-12-03)")
 
 
 def _run(capsys, *argv):
@@ -94,7 +92,6 @@ def taller_reader(sample_setup, tmp_path, request):
 
 # --- (a) reading named lines with the run's own rule -----------------------------------------------------------------
 
-@READ
 @pytest.mark.parametrize("taller_reader", [None, "1 body"], indirect=True, ids=["legacy set", "1 body"])
 def test_named_lines_are_read_with_the_runs_own_set_rule(sample_setup, taller_reader, capsys, monkeypatch):
     """reading: Read the way the model trained
@@ -143,7 +140,6 @@ def test_named_lines_are_read_with_the_runs_own_set_rule(sample_setup, taller_re
         assert r["cut"] == line["current_cut"] and isinstance(r["text"], str)
 
 
-@READ
 def test_the_picture_rule_cannot_be_typed_on_the_command_line(sample_setup, taller_reader, capsys):
     """reading: No picture kind by default"""
     m = taller_reader
@@ -157,7 +153,6 @@ def test_the_picture_rule_cannot_be_typed_on_the_command_line(sample_setup, tall
     assert code == 0, out                                                          # the run's rule alone
 
 
-@READ
 @pytest.mark.parametrize("case, message", [
     ("unknown line", "{bad}: not a line of catalogue build 20260109T120000Z"),
     ("no receipt", "m1: no receipt; a read of named lines takes its picture rule from the run's receipt"),
@@ -196,7 +191,6 @@ def _spy_pictures(monkeypatch):
     return seen
 
 
-@READ
 @pytest.mark.parametrize("taller_reader", [None, "1 body"], indirect=True, ids=["legacy set", "1 body"])
 def test_the_cut_read_is_the_one_the_set_build_would_use(sample_setup, taller_reader, tmp_path, capsys, monkeypatch):
     """reading: Read the way the model trained
@@ -237,7 +231,6 @@ def test_the_cut_read_is_the_one_the_set_build_would_use(sample_setup, taller_re
     assert m["cat"].lines[m["ids"]["docA/p1/l03"]]["text"] is None              # the planted line without a text
 
 
-@READ
 def test_the_model_that_reads_named_lines_is_the_runs_official_model(sample_setup, taller_reader, capsys,
                                                                        monkeypatch):
     """reading: Read the way the model trained
@@ -310,7 +303,6 @@ def _planted_read(sample_setup, name, column, check=CHECK):
                                         encoding="utf-8")
 
 
-@READ
 def test_the_agreement_filter_keeps_lines_where_two_reads_agree_and_reports_each_class(sample_setup, tmp_path, capsys):
     """labels: Weak-agreement lines
 
@@ -337,7 +329,6 @@ def test_the_agreement_filter_keeps_lines_where_two_reads_agree_and_reports_each
                                   "print": {"kept": 2, "dropped": 1}}
 
 
-@READ
 def test_the_agreement_filter_refuses_reads_of_different_catalogue_builds(sample_setup, tmp_path, capsys):
     """labels: Weak-agreement lines"""
     _planted_read(sample_setup, "A", 0)
@@ -366,8 +357,9 @@ CHECK2 = [
 
 
 def _agree(sample_setup, tmp_path, capsys, name, *extra, check=True):
-    _planted_read(sample_setup, "A", 0, CHECK2)
-    _planted_read(sample_setup, "B", 1, CHECK2)
+    if not (sample_setup["output_root"] / "reads" / "A").exists():   # corrected 2026-12-03: planted once per test
+        _planted_read(sample_setup, "A", 0, CHECK2)                   # (_agree runs three times in one); before: each
+        _planted_read(sample_setup, "B", 1, CHECK2)                   # call planted and the second one hit the folder
     argv = ["labels", "agree", "--reads", "A,B", "--name", name, *extra]
     if check:
         path = tmp_path / "check2.json"
@@ -381,7 +373,6 @@ def _agree(sample_setup, tmp_path, capsys, name, *extra, check=True):
     return rows, json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
-@READ
 def test_a_minimum_agreement_keeps_one_differing_word_as_doubt(sample_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels
 
@@ -406,7 +397,6 @@ def test_a_minimum_agreement_keeps_one_differing_word_as_doubt(sample_setup, tmp
     assert _label("q:h4") not in rows and _label("q:p2") not in rows               # an empty read: never kept
 
 
-@READ
 def test_the_agreement_report_gives_each_line_and_a_table_of_thresholds(sample_setup, tmp_path, capsys):
     """labels: Weak-agreement lines
 
@@ -439,7 +429,6 @@ def test_the_agreement_report_gives_each_line_and_a_table_of_thresholds(sample_s
         "0.8": {"handwriting": cell(4, 95, 21), "junk": cell(1, 11, 0), "print": cell(1, 14, 3)}}
 
 
-@READ
 @pytest.mark.parametrize("value", ["0", "1.5", "-0.1", "most"])
 def test_a_minimum_agreement_outside_its_range_is_refused(sample_setup, capsys, value):
     """labels: Weak-agreement lines"""

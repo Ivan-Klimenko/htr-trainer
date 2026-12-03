@@ -5,6 +5,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .agree import AgreeError
 from .models import ModelError
 from .named_desk import NamedDeskError
 from .owner_records import RecordsError
@@ -19,7 +20,7 @@ from .stops import BuildStopped
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError)
+            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError)
 
 
 def file_in(cfg, folder, name):
@@ -788,13 +789,60 @@ def cmd_train(args):
 
 def cmd_read(args):
     cfg = from_args(args.config)
+    if args.lines:
+        return read_named_lines(cfg, args)
+    if not args.test:
+        raise InputRefused("read: give --test VERSION (or --lines FILE with --train RUN)")
     if bool(args.train) == bool(args.soup):
         raise SystemExit("read: give one of --train RUN or --soup SOUP")
     run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
-    record = reading.read(cfg, run, args.test, run_folder(cfg, "reads", args.name), read=args.read)
+    record = reading.read(cfg, run, args.test, run_folder(cfg, "reads", args.name),
+                          read=args.read or reading.AS_LABELLED)
     by = f"model {args.train}" if args.train else f"soup {args.soup}"
     print(f"read {args.name}: {record['lines']} lines of {record['test_version']} by {by} "
           f"(view {record['view']}, height {record['read_height']})")
+    return 0
+
+
+def read_named_lines(cfg, args):
+    """`read --lines`: named catalogue lines by a training run, its own rule as run; nothing else on the line."""
+    given = [name for name, value in (("--test", args.test), ("--soup", args.soup), ("--read", args.read)) if value]
+    if given or not args.train:
+        raise InputRefused(f"read --lines: {', '.join(given) or 'no --train'}: a read of named lines takes one training "
+                           "run (--train) and its own rule as run, nothing else")
+    run = existing_run(cfg, "train", args.train)
+    try:
+        existing_run(cfg, "reads", args.name)
+    except InputRefused:
+        pass
+    else:
+        raise RunNameUsed(f"run name already used: reads/{args.name}")
+    last = latest_run(cfg, "catalogue")
+    if last is None:
+        raise InputRefused("read --lines: no catalogue build to read the lines from")
+    record = reading.read_lines(cfg, run, last, reading.read_ids(args.lines),
+                                lambda: run_folder(cfg, "reads", args.name))
+    rule = record["rule"]
+    print(f"read {args.name}: {record['lines']} lines of catalogue build {record['catalogue_build']} by model "
+          f"{args.train} (its rule as run: {rule['picture_kind']}, ends {rule['ends'] or 'as FC1b'}, "
+          f"height {rule['read_height']})")
+    return 0
+
+
+def cmd_labels_agree(args):
+    from . import agree
+
+    cfg = from_args(args.config)
+    r = agree.min_agreement(args.min_agreement)
+    names = [n.strip() for n in args.reads.split(",")]
+    if len(names) != 2 or not all(names) or names[0] == names[1]:
+        raise InputRefused(f"--reads {args.reads}: give two different reads as A,B")
+    check = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
+    kept, report = agree.agree([(n, existing_run(cfg, "reads", n)) for n in names], args.name, r, check)
+    folder = run_folder(cfg, "labels-agree", args.name)
+    agree.write(folder, kept, report)
+    why = "; ".join(f"{k} {v}" for k, v in sorted(report["why"].items())) or "none"
+    print(f"labels agree {args.name}: kept {report['kept']}, dropped {report['dropped']} ({why}); {report['rule']}")
     return 0
 
 
@@ -1036,15 +1084,31 @@ def parser():
     tr2.add_argument("--name", required=True, help="the run's name under the output root's train folder")
     tr2.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tr2.set_defaults(run=cmd_train)
-    rd = sub.add_parser("read", help="read a test version with a trained model, the way it trained")
+    rd = sub.add_parser("read", help="read a test version (or named catalogue lines) with a trained model, the way "
+                                     "it trained")
     rd.add_argument("--train", help="the training run's name")
     rd.add_argument("--soup", help="a soup run's name (read in its own view)")
-    rd.add_argument("--test", required=True, help="a test version's name, or current")
+    rd.add_argument("--test", help="a test version's name, or current")
+    rd.add_argument("--lines", help="a file of catalogue line ids, one per row: read with the training run's own rule "
+                                    "as run (its receipt and plan; no option sets it), on the latest catalogue build")
     rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
-    rd.add_argument("--read", choices=list(reading.READS), default=reading.AS_LABELLED,
-                    help="as labelled (the official read) or own rule (the model's own picture rule; never official)")
+    rd.add_argument("--read", choices=list(reading.READS),
+                    help="as labelled (the official read, the default) or own rule (the model's own picture rule; "
+                         "never official); a test version's read only")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rd.set_defaults(run=cmd_read)
+    lb = sub.add_parser("labels", help="machine labels from reads").add_subparsers(dest="labels_command", required=True)
+    ag = lb.add_parser("agree", help="keep the lines where two reads of named lines agree, as machine-label rows")
+    ag.add_argument("--reads", required=True, help="A,B: two reads of named lines (names under the reads folder)")
+    ag.add_argument("--name", required=True, help="the filter's name under the output root's labels-agree folder "
+                                                  "(also the rows' method)")
+    ag.add_argument("--min-agreement", default="1.0", help="R in (0, 1]: kept where the aligned character agreement "
+                                                           "is at least R, the differing words as doubt (default 1.0: "
+                                                           "exact after NFC)")
+    ag.add_argument("--check", help="a JSON file: line label -> class (e.g. handwriting / junk / print); the report "
+                                    "counts each class")
+    ag.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    ag.set_defaults(run=cmd_labels_agree)
     sc = sub.add_parser("score", help="the one scorer: a read-out of reads on one test version")
     sc.add_argument("--read", action="append", required=True, help="MODEL=READ_NAME, once per read (seeds: repeat)")
     sc.add_argument("--name", required=True, help="the read-out's name under the output root's scores folder")

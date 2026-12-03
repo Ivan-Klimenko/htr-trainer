@@ -17,8 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_acceptance_summary.py": "0.2.24 summary",
             "test_cut_marks.py": "cut marks (card A, 2026-12-02)",
-            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)",
-            "test_read_lines_agree.py": "reading named lines, the agreement filter (2026-12-03)"}    # tests-first files of the step in progress
+            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
