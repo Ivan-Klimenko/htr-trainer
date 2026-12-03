@@ -12,10 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
-CLEAN = pytest.mark.xfail(strict=True, reason="tests-first: the rehearsal's report is ignored by git (2026-12-03)")
 
 
 def _env(**extra):
@@ -30,7 +27,6 @@ def _git(folder, *argv):
     return done.stdout
 
 
-@CLEAN
 def test_a_rehearsal_run_in_a_clone_leaves_it_clean(tmp_path):
     """rehearsal: One rehearsal command, two levels"""
     clone = tmp_path / "clone"
