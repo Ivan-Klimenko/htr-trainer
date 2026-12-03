@@ -140,9 +140,16 @@
     };
     if (card.kind === "cut fix") {
       if (card.corners) cutControls(card, form, draw, said);
-      const text = el("input", { name: "text", value: card.text || "" });
+      // a suggested text (a machine's reading) only fills the field; it is the owner's text once they press Save text,
+      // and the save keeps the suggestion it was shown apart from what was saved
+      const suggested = card.suggested_text === undefined ? null : card.suggested_text;
+      const text = el("input", { name: "text", value: suggested !== null ? suggested : (card.text || "") });
       form.appendChild(text);
-      button("Save text", "answers", () => ({ text: text.value, cut: card.cut }));
+      button("Save text", "answers", () => {
+        const f = { text: text.value, cut: card.cut };
+        if (suggested !== null) f.suggested_text = suggested;
+        return f;
+      });
     } else {
       for (const option of card.options) {
         button(option.name, "choices", () => {

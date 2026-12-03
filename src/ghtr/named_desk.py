@@ -7,9 +7,13 @@ named options, each option's meaning stated here and in the build's record, appl
 A save's key is "named/<line id>"; the cut a save was made on rides in its fields (`cut` for a text, `on_cut` for a cut
 fix or a choice), so a save made before a re-cut is held and asked again. Each card's picture is a crop of the line with
 page around it, downsized for a screen, never the whole page; a build over its budget is refused, nothing written.
+A cut fix may carry a suggested text (NFC; never on a choice): the page fills the text field with it, the card keeps it
+apart from the line's own text, and it becomes the owner's text only when the owner presses Save text (the save keeps
+the suggestion it was shown as fields.suggested_text; the catalogue takes fields.text).
 """
 import io
 import json
+import unicodedata
 from datetime import timezone
 from pathlib import Path
 
@@ -255,6 +259,12 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
         line, kind = catalogue.lines[line_id], item.get("card")
         if kind not in (CUT_FIX, CHOICE):
             raise NamedDeskError(f"{line_id}: no card kind {kind!r} ({CUT_FIX}, {CHOICE})")
+        suggested = item.get("suggested_text")
+        if suggested is not None:
+            if kind != CUT_FIX:
+                raise NamedDeskError(f"{line_id}: a suggested text goes on a cut fix card only")
+            if not isinstance(suggested, str) or unicodedata.normalize("NFC", suggested) != suggested:
+                raise NamedDeskError(f"{line_id}: suggested_text is not NFC")
         if kind == CHOICE and item.get("question") not in QUESTIONS:
             raise NamedDeskError(f"{line_id}: no question {item.get('question')!r} (known: "
                                  f"{', '.join(QUESTIONS)})")
@@ -266,6 +276,8 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
                 "kind": kind, "reason": item.get("reason", ""), "on_save": on_save(kind, line), "picture": picture,
                 "page": line["page_names"][0], "corners": frame_corners(line, frame), "frame": frame,
                 "cut": line["current_cut"], "text": line.get("text")}
+        if suggested is not None:                   # shown in the text field; never the line's text until saved
+            card["suggested_text"] = suggested
         if recut:                                   # the old picture and the picture the owner's cut makes
             cut_picture = f"pictures/{i:03d}_your_cut.png"
             pictures[cut_picture] = your_cut_picture(line, pages)

@@ -1,4 +1,4 @@
-"""A named read in parts, and the suggested text on the named desk (2026-12-03; tests first).
+"""A named read in parts, and the suggested text on the named desk (2026-12-03).
 
 (A) `ghtr read --lines` goes on past a line whose picture cannot be made (here: its page is missing from the page
 store): that line is written to reads.jsonl as {"line_id", "label", "cut", "text": null, "not_read": <why>}, and
@@ -23,8 +23,6 @@ import pytest
 from test_named_desk import _desk, real_mix  # noqa: F401  (the sample shaped like the real desk)
 from test_named_desk_tool import page_of  # noqa: F401  (the built page in the headless browser)
 from test_read_lines_agree import _run, taller_reader  # noqa: F401  (run m1, the V2/2 model, and its catalogue)
-
-PARTS = pytest.mark.xfail(strict=True, reason="tests-first: a named read in parts, the suggested text (2026-12-03)")
 
 FIVE = ["docA/p1/l01", "docA/p1/l02", "docA/p1/l03", "docA/p1/l05", "docB/p1/l01"]
 
@@ -51,7 +49,6 @@ def _missing_page(m, label):
 
 # --- (A) a line whose picture cannot be made ------------------------------------------------------------------------
 
-@PARTS
 def test_a_line_whose_picture_cannot_be_made_is_written_not_read_and_the_rest_are_read(sample_setup, taller_reader,
                                                                                      tmp_path, capsys):
     """reading: Reads say how they were made"""
@@ -75,7 +72,6 @@ def test_a_line_whose_picture_cannot_be_made_is_written_not_read_and_the_rest_ar
     assert record["counts"] == {"read": 2, "not read": 1} and record["lines"] == 3
 
 
-@PARTS
 def test_a_read_where_no_line_could_be_pictured_is_refused(sample_setup, taller_reader, tmp_path, capsys):
     """reading: Reads say how they were made"""
     m = taller_reader
@@ -100,7 +96,6 @@ def _empty_outline(m, label):
     path.write_text("".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines), encoding="utf-8")
 
 
-@PARTS
 def test_an_outline_with_no_area_is_written_not_read_in_its_own_words(sample_setup, taller_reader, tmp_path, capsys):
     """reading: Reads say how they were made
 
@@ -123,7 +118,6 @@ def test_an_outline_with_no_area_is_written_not_read_in_its_own_words(sample_set
     assert record["counts"] == {"read": 1, "not read": 2}
 
 
-@PARTS
 def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, taller_reader, tmp_path, capsys,
                                                               monkeypatch):
     """reading: Reads say how they were made
@@ -189,7 +183,6 @@ def _watch(monkeypatch, folder, stop_at=None):
     return events, seen_at_read
 
 
-@PARTS
 def test_a_named_read_goes_part_by_part_holding_one_parts_pictures(sample_setup, taller_reader, tmp_path, capsys,
                                                                   monkeypatch):
     """reading: Reads say how they were made"""
@@ -211,7 +204,6 @@ def test_a_named_read_goes_part_by_part_holding_one_parts_pictures(sample_setup,
     assert record["counts"] == {"read": 5, "not read": 0}
 
 
-@PARTS
 def test_a_stopped_read_keeps_its_parts_and_its_name_and_the_rest_is_read_under_a_new_name(
         sample_setup, taller_reader, tmp_path, capsys, monkeypatch):
     """reading: Reads say how they were made"""
@@ -262,7 +254,6 @@ def _build(sample_setup, capsys, lines, name="s1"):
                 "--config", str(sample_setup["config"]))
 
 
-@PARTS
 def test_a_suggested_text_rides_on_the_card_apart_from_the_lines_own_text(sample_setup, real_mix, tmp_path, capsys):
     """desk: The agents never type a reading of handwriting into a label"""
     code, out = _build(sample_setup, capsys, _with_suggestions(real_mix, tmp_path))
@@ -276,7 +267,6 @@ def test_a_suggested_text_rides_on_the_card_apart_from_the_lines_own_text(sample
                if c["line_id"] not in (unread["line_id"], read["line_id"]))
 
 
-@PARTS
 @pytest.mark.parametrize("change, message", [
     ({"suggested_text": "cafe\u0301"}, "{line}: suggested_text is not NFC"),
     ({"card": "choice", "question": "turned line"}, "{line}: a suggested text goes on a cut fix card only"),
@@ -289,7 +279,6 @@ def test_a_suggested_text_not_nfc_or_on_a_choice_card_is_refused(sample_setup, r
     assert not (sample_setup["output_root"] / "desk-named" / "s1").exists()
 
 
-@PARTS
 def test_the_page_shows_the_suggestion_saves_nothing_on_opening_and_saves_the_text_on_save_text(
         sample_setup, real_mix, tmp_path, capsys, page_of):
     """desk: The page is rewritten last, with render tests
@@ -317,7 +306,6 @@ def test_the_page_shows_the_suggestion_saves_nothing_on_opening_and_saves_the_te
     assert "suggested_text" not in page.saves()[1]["fields"]
 
 
-@PARTS
 @pytest.mark.parametrize("typed", [None, "made-up owner words"], ids=["as suggested", "edited"])
 def test_a_text_saved_from_the_page_is_the_lines_owner_text_on_that_cut_at_the_next_build(
         sample_setup, real_mix, tmp_path, capsys, page_of, typed):

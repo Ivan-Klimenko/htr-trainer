@@ -821,9 +821,10 @@ def read_named_lines(cfg, args):
     if last is None:
         raise InputRefused("read --lines: no catalogue build to read the lines from")
     record = reading.read_lines(cfg, run, last, reading.read_ids(args.lines),
-                                lambda: run_folder(cfg, "reads", args.name))
+                                lambda: run_folder(cfg, "reads", args.name), name=args.name)
     rule = record["rule"]
-    print(f"read {args.name}: {record['lines']} lines of catalogue build {record['catalogue_build']} by model "
+    print(f"read {args.name}: {record['counts']['read']} of {record['lines']} lines read "
+          f"({record['counts']['not read']} not read) of catalogue build {record['catalogue_build']} by model "
           f"{args.train} (its rule as run: {rule['picture_kind']}, ends {rule['ends'] or 'as FC1b'}, "
           f"height {rule['read_height']})")
     return 0

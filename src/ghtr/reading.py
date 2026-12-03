@@ -9,6 +9,9 @@ from its cut exactly as saved, nothing added (no end padding, no extra height; a
 marked plain so it reaches the model by the plain-view sizing whatever view the model trained on. A scored headline line
 on a cut the owner did not make (and not frozen) has no labelled cut: the official read refuses it by name. A read by
 the model's own picture rule (its training set's end rule, its view) is a second, named read, never official.
+A read of named catalogue lines (`read_lines`) uses the training run's rule as run and the set build's cut and picture
+for each line, in parts (PART_SIZE); a line whose page file is missing or whose picture cannot be made is written not
+read, any other error stops the read (read.json "stopped"; the name stays used).
 """
 import json
 from pathlib import Path
@@ -334,13 +337,61 @@ def trainer_row(line, params, kind, ends, pages):
                                              "weights": {"machine": 0}}, pages)
 
 
-def read_lines(cfg, train_run, catalogue_folder, ids, make_folder):
+PART_SIZE = 50                          # lines a named read pictures and reads at a time (stated in read.json)
+
+
+def trainer_cut(line):
+    """The cut the set build would use for a line (as real_rows.make_row / machine_rows.make_machine_row pick it)."""
+    if line["text"] is None and line["starting_text"] is not None:
+        return line["starting_text"]["cut"]
+    return line["current_cut"]
+
+
+def page_file_missing(pages, page):
+    """Whether the page store has no file for a page: not in the pages manifest, or its listed file gone (a folder
+    store: no such file)."""
+    from .stops import BuildStopped
+
+    try:
+        entry = pages / page
+    except BuildStopped:                            # not in the pages manifest
+        return True
+    path = entry if isinstance(entry, Path) else Path(entry.row["path"])
+    return not path.is_file()
+
+
+def named_picture(line, params, kind, ends, pages):
+    """(the set build's row and picture, None), or (None, why) for a named cause only: a page file missing from the
+    page store, or a picture that cannot be made (an outline with no area, off the page). Any other error stops the
+    read."""
+    from .pictures import PictureError
+
+    page = line["page_names"][0]
+    if page_file_missing(pages, page):
+        return None, f"page file missing: {page}"
+    try:
+        return trainer_row(line, params, kind, ends, pages), None
+    except PictureError as e:
+        return None, f"picture cannot be made: {e}"
+
+
+def _write_record(folder, record):
+    temporary = folder / "read.json.part"
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    temporary.replace(folder / "read.json")
+
+
+def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, say=print):
     """Read named catalogue lines with a training run's official model (its model.pt), each from the cut and picture
-    its set build would make, by the run's own rule as run (receipt and plan; never one given here); `make_folder()`
-    gives the read's new folder once all is read -> the read record."""
+    its set build would make, by the run's own rule as run (receipt and plan; never one given here), in parts of
+    PART_SIZE lines: a part's pictures are made, read and appended to reads.jsonl before the next part's are made.
+    `make_folder()` gives the read's new folder just before the first model read (read.json, state "reading"); a line
+    whose picture cannot be made for a named cause is written not read; a read where no line could be pictured is
+    refused and writes nothing; any other error stops the read, read.json saying "stopped" -> the read record."""
     from .catalogue import read_build
 
     run = Path(train_run)
+    name = name or run.name
     plan, params, kind, ends = run_rule(cfg, run)
     build = Path(catalogue_folder).name
     lines = read_build(catalogue_folder).lines
@@ -348,27 +399,67 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder):
     if missing:
         raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
     model, view, _, extra = model_of(cfg, run)
-    pages = page_store(cfg)
-    rows, pictures = [], []
-    for line_id in ids:
-        row, data = trainer_row(lines[line_id], params, kind, ends, pages)
-        rows.append(row)
-        pictures.append(loader.picture_of_bytes(data, row))
-    readings = model.read(pictures)
-    inputs = [model.reader_input(picture) for picture in pictures]
-    heights = sorted({i["height"] for i in inputs})
-    folder = Path(make_folder())
     result, _ = trained_with(cfg, run)
+    pages = page_store(cfg)
+    parts = [ids[i:i + PART_SIZE] for i in range(0, len(ids), PART_SIZE)]
     record = {"kind": NAMED_LINES, "read": NAMED_LINES, "official": False, "train_run": run.name,
               "model_sha256": model.hash(), "model": model.name, **extra, "view": view, "picture_kind": kind,
-              "read_height": model.read_height(), "model_input_height": heights[0] if len(heights) == 1 else heights,
-              "test_version": None, "catalogue_build": build, "trainset": result["inputs"]["trainset"],
+              "read_height": model.read_height(), "model_input_height": None, "test_version": None,
+              "catalogue_build": build, "trainset": result["inputs"]["trainset"],
               "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(), "from": RULE_FROM},
-              "package": release.stamp(), "lines": len(rows)}
-    (folder / "reads.jsonl").write_text("".join(
-        json.dumps({"line_id": r["id"], "label": r["label"], "cut": r["cut"], "text": got,
-                    "picture_sha256": r["picture_sha256"], "picture_ends": r.get("picture_ends"),
-                    "model_input_sha256": given["sha256"]}, ensure_ascii=False) + "\n"
-        for r, got, given in zip(rows, readings, inputs)), encoding="utf-8")
-    (folder / "read.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+              "package": release.stamp(), "lines": len(ids), "part_size": PART_SIZE, "parts": len(parts),
+              "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0}}
+    folder, waiting, heights = None, [], set()
+    try:
+        for k, part in enumerate(parts, 1):
+            made, out = [], []
+            for line_id in part:
+                line = lines[line_id]
+                got, why = named_picture(line, params, kind, ends, pages)
+                if why:
+                    out.append({"line_id": line["id"], "label": line["label"], "cut": trainer_cut(line), "text": None,
+                                "not_read": why})
+                    continue
+                row, data = got
+                made.append((row, loader.picture_of_bytes(data, row)))
+                out.append(None)
+            if made and folder is None:
+                folder = Path(make_folder())
+                _write_record(folder, record)
+            pictures = [picture for _, picture in made]
+            readings = model.read(pictures) if pictures else []
+            inputs = [model.reader_input(picture) for picture in pictures]
+            heights.update(i["height"] for i in inputs)
+            read_rows = iter({"line_id": r["id"], "label": r["label"], "cut": r["cut"], "text": got,
+                              "picture_sha256": r["picture_sha256"], "picture_ends": r.get("picture_ends"),
+                              "model_input_sha256": given["sha256"]}
+                             for (r, _), got, given in zip(made, readings, inputs))
+            out = [x if x is not None else next(read_rows) for x in out]
+            record["counts"]["read"] += len(made)
+            record["counts"]["not read"] += len(part) - len(made)
+            waiting += out
+            if folder is not None:
+                with (folder / "reads.jsonl").open("a", encoding="utf-8") as f:
+                    f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in waiting))
+                waiting = []
+                record["parts_done"] = k
+                _write_record(folder, record)
+            say(f"{name}: part {k} of {len(parts)} read ({len(made)} lines read, {len(part) - len(made)} not read)",
+                flush=True)
+    except BaseException as e:
+        if folder is not None:
+            record.update({"state": "stopped", "complete": False, "stopped_by": f"{type(e).__name__}: {e}"})
+            _write_record(folder, record)
+        if isinstance(e, Exception) and not isinstance(e, ReadError):
+            raise ReadError(f"{name}: stopped after part {record['parts_done']} of {len(parts)} ({e}); parts "
+                            f"1..{record['parts_done']} kept; the name stays used: read the rest under a new name") \
+                from e
+        raise
+    if folder is None:
+        raise ReadError(f"{name}: no line could be pictured ({record['counts']['not read']} lines; "
+                        f"{waiting[0]['not_read']} ...); nothing written")
+    heights = sorted(heights)
+    record.update({"state": "complete", "complete": True,
+                   "model_input_height": heights[0] if len(heights) == 1 else heights})
+    _write_record(folder, record)
     return record

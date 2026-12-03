@@ -4,7 +4,7 @@ A line is kept where the two reads agree: exactly after NFC (the default, R 1.0)
 where the aligned character agreement is at least R. The alignment is difflib.SequenceMatcher on the two NFC texts
 (autojunk off); the agreement is the matched characters over the longer text's length. The first read's text is kept,
 and the spans where the reads differ, widened to whole words, are its doubt (masked in the loss, as machine_labels rows
-give them: [start, end)). A line where one read is empty is never kept. The report gives each line's agreement and
+give them: [start, end)). A line where one read is empty, or a line a read could not picture, is never kept. The report gives each line's agreement and
 length in letters (characters other than spaces, of the first read), the kept and dropped counts and why, and a table
 for R 1.0 / 0.95 / 0.9 / 0.8 by length band and, with a check set (line -> class), by class.
 """
@@ -18,6 +18,7 @@ from .reading import NAMED_LINES
 THRESHOLDS = (1.0, 0.95, 0.9, 0.8)
 BANDS = ("under 15", "15 to 40", "over 40")
 EMPTY = "a read is empty"
+NOT_READ = "a line not read (no picture)"
 OTHER_CUTS = "the reads are on different cuts"
 DIFFER = "the two reads differ"
 
@@ -138,7 +139,9 @@ def agree(reads, method, r=1.0, check=None):
                 if cls is not None:
                     _add(by_class_table[key][cls], count, spans, a)
         lines.append({"line": label, "agreement": round(ratio, 6), "letters": count, "class": cls})
-        if not a or not b:
+        if row_a.get("not_read") or row_b.get("not_read"):
+            reason = NOT_READ
+        elif not a or not b:
             reason = EMPTY
         elif not same_cut:
             reason = OTHER_CUTS
