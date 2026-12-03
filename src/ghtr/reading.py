@@ -450,12 +450,27 @@ def page_file_missing(pages, page):
     return not path.is_file()
 
 
-def named_picture(line, params, kind, ends, pages):
+FROZEN_PICTURE = "frozen, as the old test read it"
+
+
+def frozen_row(cfg, line):
+    """(a frozen old-test line's row and picture): its registered crop, as the official read reads it (release 10)."""
+    data = _frozen_crop(cfg, {"label": line["label"]})
+    import hashlib
+
+    row = {"id": line["id"], "label": line["label"], "cut": oldtest.FROZEN_CUT, "frozen_picture": FROZEN_PICTURE,
+           "picture_sha256": hashlib.sha256(data).hexdigest()}
+    return row, data
+
+
+def named_picture(line, params, kind, ends, pages, cfg=None):
     """(the set build's row and picture, None), or (None, why) for a named cause only: a page file missing from the
-    page store, or a picture that cannot be made (an outline with no area, off the page). Any other error stops the
-    read."""
+    page store, or a picture that cannot be made (an outline with no area, off the page). A frozen old-test line is its
+    frozen picture, never the set build's row. Any other error is the pre-flight's to name."""
     from .pictures import PictureError
 
+    if oldtest.frozen(line):
+        return frozen_row(cfg, line), None
     page = line["page_names"][0]
     if page_file_missing(pages, page):
         return None, f"page file missing: {page}"
@@ -463,6 +478,22 @@ def named_picture(line, params, kind, ends, pages):
         return trainer_row(line, params, kind, ends, pages), None
     except PictureError as e:
         return None, f"picture cannot be made: {e}"
+
+
+def preflight(cfg, name, lines, params, kind, ends):
+    """Before any model read: every line's picture made (and dropped; each part makes its own again), every line whose
+    picture cannot be made for a cause other than the named ones listed by label; the read is refused with the whole
+    list, nothing written (release 10: no unnamed error ever stops a read)."""
+    pages = page_store(cfg)
+    refused = []
+    for line in lines:
+        try:
+            named_picture(line, params, kind, ends, pages, cfg)
+        except Exception as e:                      # named here, by line, never an unnamed stop
+            refused.append(f"{line['label']}: cannot make its picture: {e}")
+    if refused:
+        raise ReadError(f"{name}: {len(refused)} line{'s' if len(refused) != 1 else ''} whose picture cannot be "
+                        "made; nothing read or written:\n  " + "\n  ".join(refused))
 
 
 def _write_record(folder, record):
@@ -498,6 +529,7 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
     missing = [i for i in ids if i not in lines]
     if missing:
         raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
+    preflight(cfg, name, [lines[i] for i in ids], params, kind, ends)
     model, view, _, extra = model_of(cfg, run)
     if soup is not None:
         extra = {**extra, "soup": {**extra["soup"], "members": soup["members"]}}
@@ -523,7 +555,7 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
             made, out = [], []
             for line_id in part:
                 line = lines[line_id]
-                got, why = named_picture(line, params, kind, ends, pages)
+                got, why = named_picture(line, params, kind, ends, pages, cfg)
                 if why:
                     out.append({"line_id": line["id"], "label": line["label"], "cut": trainer_cut(line), "text": None,
                                 "not_read": why})
@@ -540,7 +572,8 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
             heights.update(i["height"] for i in inputs)
             read_rows = iter({"line_id": r["id"], "label": r["label"], "cut": r["cut"], "text": got,
                               "picture_sha256": r["picture_sha256"], "picture_ends": r.get("picture_ends"),
-                              "model_input_sha256": given["sha256"]}
+                              "model_input_sha256": given["sha256"],
+                              **({"picture": r["frozen_picture"]} if r.get("frozen_picture") else {})}
                              for (r, _), got, given in zip(made, readings, inputs))
             out = [x if x is not None else next(read_rows) for x in out]
             record["counts"]["read"] += len(made)

@@ -62,8 +62,11 @@ def check_members(found):
         raise SoupError("a soup needs at least two members")
     real = any(m["model"] == models.REAL for m in found)
     first = ("base", "train on different bases") if real else ("start", "start from different models")
-    for key, what in (first, ("model", "are different models"),
-                      ("charset", "have different character sets"), ("processor", "see pictures differently")):
+    keys = [first, ("model", "are different models")]
+    if not real:                                    # the real model's reader never uses the character set (release 10)
+        keys.append(("charset", "have different character sets"))
+    keys.append(("processor", "see pictures differently"))
+    for key, what in keys:
         if len({json.dumps(m[key], sort_keys=True) for m in found}) > 1:
             named = ", ".join(f"{m['run']} ({key} {str(m[key])[:12]})" for m in found)
             raise SoupError(f"members {what}: {named}")
@@ -98,8 +101,8 @@ def make(cfg, name, members, stated_view=None):
               "model_sha256": digest, "package": release.stamp()}
     if first["model"] == models.REAL:               # the shared base and each member's own LoRA initialisation
         record.update({"start": None, "base_sha256": first["base"],
-                       "members": [{"run": m["run"], "model_sha256": m["model_sha256"], "init": m["start"]}
-                                   for m in found]})
+                       "members": [{"run": m["run"], "model_sha256": m["model_sha256"], "init": m["start"],
+                                    "charset": m["charset"]} for m in found]})
     if any(m["picture_ends"] for m in found):        # named rules; a soup of legacy sets keeps its record as it was
         record["member_picture_ends"] = [m["picture_ends"] for m in found]
     (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -1,4 +1,4 @@
-"""A real soup's members may differ in character set; a named read at batch 1 (2026-12-03; tests first).
+"""A real soup's members may differ in character set; a named read at batch 1 (2026-12-03).
 
 (C) On the server `ghtr soup make` refused A+B soups, "members have different character sets": A's training set had a
 Latin "L", B's had none. The real model's reader never uses the character set (only the tiny CRNN's output layer is
@@ -18,9 +18,6 @@ import pytest
 
 from test_soup_real_base import BASE_A, _member, _stand_in_average
 
-CHARSET = pytest.mark.xfail(strict=True,
-                            reason="tests-first: real soups ignore the character set; a read at batch 1 (2026-12-03)")
-
 
 def _charset(folder, charset):
     path = folder / "receipt.json"
@@ -28,7 +25,6 @@ def _charset(folder, charset):
     path.write_text(json.dumps({**receipt, "charset": charset}), encoding="utf-8")
 
 
-@CHARSET
 def test_real_members_with_different_character_sets_make_a_soup(sample_setup, monkeypatch):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups
@@ -55,7 +51,6 @@ def test_tiny_members_with_different_character_sets_are_still_refused():
         soups.check_members(found)
 
 
-@CHARSET
 def test_real_members_seeing_pictures_differently_are_still_refused(sample_setup, monkeypatch):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups

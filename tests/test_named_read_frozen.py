@@ -1,4 +1,4 @@
-"""Frozen lines in a named read, and the named pre-flight (release 10, 2026-12-03; tests first).
+"""Frozen lines in a named read, and the named pre-flight (release 10, 2026-12-03).
 
 The "batch 1" failure on the server was not the batch: 20 of the 144 catalogue test lines are frozen old-test lines
 (current_cut "frozen", no outline), and `read --lines` died on them, "object of type 'NoneType' has no len()", before
@@ -18,9 +18,6 @@ import pytest
 
 from test_read_lines_agree import _run, taller_reader  # noqa: F401  (run m1, the V2/2 model; docU/p1/o2 is frozen)
 
-FROZEN = pytest.mark.xfail(strict=True,
-                           reason="tests-first: frozen lines in a named read; a named pre-flight (2026-12-03)")
-
 
 def _lines(m, tmp_path, labels):
     path = tmp_path / "named.txt"
@@ -33,7 +30,6 @@ def _rows(sample_setup, name):
             .read_text(encoding="utf-8").splitlines()]
 
 
-@FROZEN
 def test_a_frozen_line_is_read_from_its_frozen_picture(sample_setup, taller_reader, tmp_path, capsys, monkeypatch):
     """reading: Read the way the model trained"""
     from ghtr import loader, reading
@@ -74,7 +70,6 @@ def test_a_frozen_line_never_enters_a_training_set(taller_reader):
     assert not {r["label"] for r in ts.rows + ts.validation} & {"docU/p1/o1", "docU/p1/o2"}
 
 
-@FROZEN
 def test_the_pre_flight_names_every_line_it_cannot_make_and_writes_nothing(sample_setup, taller_reader, tmp_path,
                                                                           capsys, monkeypatch):
     """reading: Reads say how they were made"""

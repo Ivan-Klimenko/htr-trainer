@@ -1,4 +1,4 @@
-"""The browser's temporary root is short and local (2026-12-03; tests first).
+"""The browser's temporary root is short and local (2026-12-03).
 
 v0.2.48 failed its CPU acceptance on the server: the rehearsal's desk link said "the headless browser is missing
 (BrowserType.launch: Target page, context or browser has been closed)", and test_rehearse_level1,
@@ -20,8 +20,6 @@ import pytest
 
 from test_desk import _build, made  # noqa: F401  (a desk built from the sample)
 
-SHORT = pytest.mark.xfail(strict=True, reason="tests-first: a short local browser temp root (2026-12-03)")
-
 
 def _long_temp(tmp_path):
     long = tmp_path / ("x" * 60) / ("y" * 60)
@@ -30,7 +28,6 @@ def _long_temp(tmp_path):
     return long
 
 
-@SHORT
 def test_the_browsers_temp_root_is_under_tmp_whatever_the_inherited_folder(tmp_path, monkeypatch):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk
@@ -46,7 +43,6 @@ def test_the_browsers_temp_root_is_under_tmp_whatever_the_inherited_folder(tmp_p
     assert os.environ["TMPDIR"] == str(long)                                    # the inherited folder restored
 
 
-@SHORT
 def test_the_root_is_removed_when_the_browser_cannot_start(tmp_path, monkeypatch):
     """desk: The page is rewritten last, with render tests"""
     from ghtr import desk

@@ -19,11 +19,7 @@ SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 # candidate fits a differing place.
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_acceptance_summary.py": "0.2.24 summary",
             "test_cut_marks.py": "cut marks (card A, 2026-12-02)",
-            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)",
-            "test_browser_temp_root.py": "a short local browser temp root (2026-12-03)",
-            "test_soup_charset_batch_one.py": "real soups ignore the character set; a read at batch 1 (2026-12-03)",
-            "test_named_read_frozen.py": "release 10: frozen lines in a named read, the pre-flight (2026-12-03)",
-            "test_read_parts_suggested.py": "release 10: the pre-flight replaces the stop in part 2 (2026-12-03)"}    # tests-first files of the step in progress
+            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 

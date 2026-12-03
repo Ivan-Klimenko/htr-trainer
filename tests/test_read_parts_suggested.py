@@ -118,7 +118,6 @@ def test_an_outline_with_no_area_is_written_not_read_in_its_own_words(sample_set
     assert record["counts"] == {"read": 1, "not read": 2}
 
 
-@pytest.mark.xfail(strict=True, reason="tests-first: frozen lines in a named read; a named pre-flight (2026-12-03)")
 def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, taller_reader, tmp_path, capsys,
                                                               monkeypatch):
     """reading: Reads say how they were made

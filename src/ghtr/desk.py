@@ -365,6 +365,16 @@ def write(folder, built):
     (folder / "desk.json").write_text(json.dumps(built.record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def browser_temp_parent():
+    """Where the browser's temporary root is made: /tmp when it is a writable directory (short and local on Linux and
+    macOS; a job's temporary folder may be a long path on a network file system, where Chromium cannot start), else the
+    inherited temporary folder (release 10)."""
+    import os
+    import tempfile
+
+    return "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else tempfile.gettempdir()
+
+
 @contextmanager
 def playwright_session():
     """The browser library's session with its temporary folders (the browser's profile and artifacts) in a folder of
@@ -374,7 +384,7 @@ def playwright_session():
 
     from playwright.sync_api import sync_playwright
 
-    with tempfile.TemporaryDirectory(prefix="ghtr-browser-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="ghtr-browser-", dir=browser_temp_parent()) as scratch:
         saved = os.environ.get("TMPDIR")
         os.environ["TMPDIR"] = scratch                 # the library's driver takes it when it starts
         try:
