@@ -1,4 +1,4 @@
-"""Soups from the command line (release 1, 2026-12-03; tests first).
+"""Soups from the command line (release 1, 2026-12-03).
 
 `ghtr soup make NAME --members RUN,RUN,... [--view V --why WORDS]` averages named training runs (under the output
 root's train folder) by soups.make into <output root>/soups/NAME: soup.json names its members, their model hashes, the
@@ -16,9 +16,6 @@ import pytest
 
 from test_read_lines_agree import _run
 from test_train import _variant, ready  # noqa: F401  (the trained sample, built and approved)
-
-SOUP = pytest.mark.xfail(strict=True,
-                         reason="tests-first: release 1 (soups, label register, guarded lines, doubles) (2026-12-03)")
 
 
 @pytest.fixture
@@ -38,7 +35,6 @@ def _cli(capsys, s, *argv):
     return _run(capsys, *argv, "--config", str(s["config"]))
 
 
-@SOUP
 def test_soup_make_writes_the_soup_with_its_members_hashes_start_and_view(sample_setup, two_runs, capsys):
     """soups: An average of models is the exact mean of their changes"""
     s = two_runs
@@ -52,7 +48,6 @@ def test_soup_make_writes_the_soup_with_its_members_hashes_start_and_view(sample
     assert (sample_setup["output_root"] / "soups" / "s1" / "model.pt").is_file()
 
 
-@SOUP
 @pytest.mark.parametrize("case, message", [
     ("unknown run", "train/run_x: no such run"),
     ("members differ", "members start from different models: run_a (start"),
@@ -90,7 +85,6 @@ def _candidates(tmp_path, names):
     return path
 
 
-@SOUP
 def test_a_round_is_written_once_with_its_test_version_by_name(sample_setup, two_runs, tmp_path, capsys):
     """soups: Candidates fixed before any read"""
     from ghtr import testset
@@ -107,7 +101,6 @@ def test_a_round_is_written_once_with_its_test_version_by_name(sample_setup, two
     assert code == 2 and "round R1 is fixed; a round is written once" in out, out
 
 
-@SOUP
 def test_a_round_naming_a_soup_already_read_is_refused_and_a_made_soup_reads(sample_setup, two_runs, tmp_path, capsys):
     """soups: Candidates fixed before any read"""
     s = two_runs

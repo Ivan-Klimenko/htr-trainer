@@ -73,6 +73,12 @@ def latest_run(cfg, command):
     return runs[-1] if runs else None
 
 
+def runs_of(cfg, command):
+    """Every run folder of a command under the output root, by name."""
+    folder = cfg.output_root / command
+    return sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+
+
 def existing_run(cfg, command, name):
     """An existing run folder of a command under the output root, for reading."""
     folder = cfg.output_root / command / name

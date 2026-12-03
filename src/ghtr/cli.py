@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agree import AgreeError
+from .doubles import DoublesError
+from .label_register import RegisterError
 from .lexicon import LexiconError
+from .soups import SoupError
 from .models import ModelError
 from .named_desk import NamedDeskError
 from .owner_records import RecordsError
@@ -21,7 +24,8 @@ from .stops import BuildStopped
 REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.ChainBroken, ledger.HeadMismatch,
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
-            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError, LexiconError)
+            release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError, LexiconError,
+            SoupError, RegisterError, DoublesError)
 
 
 def file_in(cfg, folder, name):
@@ -485,6 +489,64 @@ def build_catalogue(cfg, stamp_name, now, workers=1):
     for doc in r["not_placed_documents"]:
         print(f"  {doc['doc']}: {doc['why']} ({doc['saves']} saves, {doc['owner_texts']} owner texts)")
     return built
+
+
+def cmd_soup_make(args):
+    from . import soups
+
+    cfg = from_args(args.config)
+    if args.view and not args.why:
+        raise InputRefused("--view needs --why: a stated view comes with its reason")
+    names = [n.strip() for n in args.members.split(",") if n.strip()]
+    members = [existing_run(cfg, "train", n) for n in names]
+    stated = {"view": args.view, "why": args.why} if args.view else None
+    record = soups.make(cfg, args.name, members, stated)
+    print(f"soup {args.name}: {len(names)} members ({', '.join(names)}), view {record['view']}, "
+          f"model {record['model_sha256'][:12]}")
+    return 0
+
+
+def cmd_soup_round(args):
+    from . import soups
+
+    cfg = from_args(args.config)
+    home = records_home(cfg, "tests")
+    version = testset.current(home) if args.test == "current" else args.test
+    if not version:
+        raise InputRefused("soup round: no current test version")
+    candidates = json.loads(Path(args.candidates).read_text(encoding="utf-8"))
+    if not isinstance(candidates, list) or not all(isinstance(c, dict) and c.get("name") for c in candidates):
+        raise InputRefused(f"{args.candidates}: give a list of {{name, members, prediction}}")
+    soups.fix_round_before_reads(cfg, args.name, version, candidates)
+    print(f"round {args.name}: {len(candidates)} candidates on {version}, fixed before any read")
+    return 0
+
+
+def cmd_labels_register(args):
+    from . import label_register
+
+    cfg = from_args(args.config)
+    file, count = label_register.register(cfg, args.agree_run, args.method, args.words)
+    print(f"label method {args.method}: {count} rows from agreement run {args.agree_run} in machine_labels/{file} "
+          f"(pending the owner's review)")
+    return 0
+
+
+def cmd_catalogue_doubles(args):
+    from . import doubles
+
+    record = doubles.listing(from_args(args.config), args.name)
+    print(f"doubles {args.name}: {len(record['pairs'])} pairs in catalogue build {record['catalogue_build']}, "
+          f"{len(record['left_out'])} lines to leave out, {len(record['for_a_look'])} for a look")
+    return 0
+
+
+def cmd_catalogue_set_aside_doubles(args):
+    from . import doubles
+
+    tagged = doubles.set_aside(from_args(args.config), args.listing, args.owner_words)
+    print(f"doubles {args.listing}: {len(tagged)} lines set aside as line tags of kind double")
+    return 0
 
 
 def cmd_catalogue_build(args):
@@ -1044,6 +1106,15 @@ def parser():
     b.add_argument("--workers", type=int, default=1, help="processes making the pictures, page by page (default 1)")
     b.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     b.set_defaults(run=cmd_catalogue_build)
+    cd = cat.add_parser("doubles", help="list the latest build's lines whose current cuts cover the same writing")
+    cd.add_argument("--name", required=True, help="the listing's name under the output root's doubles folder")
+    cd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    cd.set_defaults(run=cmd_catalogue_doubles)
+    ca = cat.add_parser("set-aside-doubles", help="record a listing's left-out lines as line tags of kind double")
+    ca.add_argument("listing", help="the doubles listing's name")
+    ca.add_argument("--owner-words", required=True, help="the owner's words (records/owner_words/NAME.txt)")
+    ca.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    ca.set_defaults(run=cmd_catalogue_set_aside_doubles)
     ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)
     tb = ts.add_parser("build", help="build the catalogue, then a new test version, and register it as current")
     tb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
@@ -1116,7 +1187,29 @@ def parser():
                          "never official); a test version's read only")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rd.set_defaults(run=cmd_read)
+    sp = sub.add_parser("soup", help="soups: averaged models and their rounds").add_subparsers(dest="soup_command",
+                                                                                         required=True)
+    sm = sp.add_parser("make", help="average named training runs into a soup run")
+    sm.add_argument("name", help="the soup's name under the output root's soups folder")
+    sm.add_argument("--members", required=True, help="RUN,RUN,...: training runs under the output root's train folder")
+    sm.add_argument("--view", help="the view the soup is read in, when its members trained on different pictures")
+    sm.add_argument("--why", help="the reason for a stated view")
+    sm.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    sm.set_defaults(run=cmd_soup_make)
+    sr = sp.add_parser("round", help="fix a round's candidates and predictions, before any of them is read")
+    sr.add_argument("name", help="the round's name (records/soup_rounds/NAME.json)")
+    sr.add_argument("--test", required=True, help="the test version the round reads, or current")
+    sr.add_argument("--candidates", required=True, help="a JSON file: a list of {name, members, prediction}")
+    sr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    sr.set_defaults(run=cmd_soup_round)
     lb = sub.add_parser("labels", help="machine labels from reads").add_subparsers(dest="labels_command", required=True)
+    lr = lb.add_parser("register", help="register an agreement run's rows as a label method, on the owner's words")
+    lr.add_argument("agree_run", metavar="AGREE_RUN",
+                    help="the agreement run's name under the output root's labels-agree folder")
+    lr.add_argument("--method", required=True, help="the label method's name (e.g. agree/1)")
+    lr.add_argument("--words", required=True, help="the owner's words (records/owner_words/NAME.txt) it rests on")
+    lr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    lr.set_defaults(run=cmd_labels_register)
     ag = lb.add_parser("agree", help="keep the lines where two reads of named lines agree, as machine-label rows")
     ag.add_argument("--reads", required=True, help="A,B: two reads of named lines (names under the reads folder)")
     ag.add_argument("--name", required=True, help="the filter's name under the output root's labels-agree folder "

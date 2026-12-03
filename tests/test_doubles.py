@@ -1,5 +1,4 @@
-"""The doubles: two current cuts on one page over the same writing, listed and set aside (release 1, 2026-12-03; tests
-first).
+"""The doubles: two current cuts on one page over the same writing, listed and set aside (release 1, 2026-12-03).
 
 `ghtr catalogue doubles --name NAME` lists, over the latest catalogue build, every pair of lines on the same page whose
 current cuts overlap: the intersection over union of their outlines above 0.5 ("overlap"), or at least 0.9 of the
@@ -21,9 +20,6 @@ import pytest
 
 from conftest import stamp_for, sync_exports
 from test_read_lines_agree import _run
-
-DOUBLES = pytest.mark.xfail(strict=True,
-                            reason="tests-first: release 1 (soups, label register, guarded lines, doubles) (2026-12-03)")
 
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 DOUBLE = "a double: another cut on its page covers the same writing"
@@ -53,7 +49,6 @@ def _pairs(folder):
     return listing, {tuple(p["lines"]): p for p in listing["pairs"]}
 
 
-@DOUBLES
 def test_the_doubles_are_listed_with_their_numbers_and_the_line_left_out(doubled, capsys):
     """catalogue: Every piece of owner work is accounted for"""
     s = doubled
@@ -79,7 +74,6 @@ def test_the_doubles_are_listed_with_their_numbers_and_the_line_left_out(doubled
     assert code == 2 and "run name already used: doubles/d1" in out, out           # written once
 
 
-@DOUBLES
 def test_the_lines_set_aside_as_doubles_are_counted_out_of_a_training_set(doubled, capsys):
     """training-set: The plan is what the trainer reads"""
     import tomllib

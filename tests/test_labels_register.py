@@ -1,4 +1,4 @@
-"""Registering an agreement run as a label method, and the guarded lines (release 1, 2026-12-03; tests first).
+"""Registering an agreement run as a label method (release 1), and the guarded lines (release 2) (2026-12-03).
 
 (R) `ghtr labels register AGREE_RUN --method NAME --words OWNER_WORDS` writes the agreement run's kept rows as the
 machine-label file machine_labels/<NAME with "/" as "_">.jsonl (each row's method the registered one; line, cut, text,
@@ -20,8 +20,8 @@ from test_machine_import import _import, _rebuild, _setup
 from test_read_lines_agree import _run
 from test_word_rule_language_lexicon import g
 
-REGISTER = pytest.mark.xfail(strict=True,
-                             reason="tests-first: release 1 (soups, label register, guarded lines, doubles) (2026-12-03)")
+GUARDED = pytest.mark.xfail(strict=True,
+                            reason="tests-first: the guarded line waits for release 2 (a machine_rows change; 2026-12-03)")
 
 AGREED = g("SeTanxmebuli teksti")                            # the agreement run's text for docB/p1/l02
 NO_METHOD_READING = "no reading of the card's label method agree/1"
@@ -58,7 +58,6 @@ def _set(s, cat, masks):
     return trainset.build(s["cfg"], cat, card.trainset, params, s["now"])
 
 
-@REGISTER
 def test_register_writes_the_rows_and_the_method_entry_once(registered_setup, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     import hashlib
@@ -79,7 +78,6 @@ def test_register_writes_the_rows_and_the_method_entry_once(registered_setup, ca
     assert code == 2 and "label method agree/1 is already listed" in out, out
 
 
-@REGISTER
 @pytest.mark.parametrize("case, message", [
     ("no such run", "labels-agree/ag9: no such run"),
     ("no such words", "the label method agree/1 rests on no owner's words (w9: no such file in records/owner_words)"),
@@ -94,7 +92,6 @@ def test_register_refusals_are_named(registered_setup, capsys, case, message):
     assert not (s["data_root"] / "machine_labels" / "agree_1.jsonl").exists()
 
 
-@REGISTER
 @pytest.mark.parametrize("masks", [True, False])
 def test_a_set_on_the_registered_method_takes_its_rows_not_the_p2f_readings(registered_setup, capsys, masks):
     """labels: Order of truth for a training label"""
@@ -108,7 +105,7 @@ def test_a_set_on_the_registered_method_takes_its_rows_not_the_p2f_readings(regi
     assert ([0, 3] in row["mask"]) is masks                                       # doubt masked only when asked
 
 
-@REGISTER
+@GUARDED
 def test_a_line_with_no_reading_of_the_cards_method_is_counted_out_by_name(registered_setup, capsys):
     """labels: Order of truth for a training label
 

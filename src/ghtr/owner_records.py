@@ -27,9 +27,10 @@ PAGE_COPIES = "page_copies.toml"
 TURN_MARKS = "turn_marks.toml"
 TAGS = "document_tags.toml"
 TURNS = ("right", "upside down")
-LINE_KINDS = ("stamp", "typed", "printed")
+LINE_KINDS = ("stamp", "typed", "printed", "double")
 LINE_REASONS = {"stamp": "stamp, not handwriting", "typed": "typed, not handwriting",
-                "printed": "printed, not handwriting"}
+                "printed": "printed, not handwriting",
+                "double": "a double: another cut on its page covers the same writing"}   # set aside (ghtr.doubles)
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
 STALE = "turn mark made on an earlier cut: a re-cut line needs a new look"
 NOT_A_LINE = "the owner: not a line"           # a choice on the desk for named lines (named_desk.NOT_A_LINE)

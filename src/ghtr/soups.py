@@ -109,6 +109,28 @@ def fix_round(cfg, name, test_version, candidates):
     return data
 
 
+def already_read(cfg, names):
+    """The first candidate soup (of `names`) a read names, with that read: (soup, read run name) or None."""
+    from .roots import runs_of
+
+    for folder in runs_of(cfg, "reads"):
+        path = folder / "read.json"
+        if path.is_file():
+            soup = (json.loads(path.read_text(encoding="utf-8")).get("soup") or {}).get("name")
+            if soup in names:
+                return soup, folder.name
+    return None
+
+
+def fix_round_before_reads(cfg, name, test_version, candidates):
+    """Fix a round, refused when a candidate soup has already been read (a round is fixed before any read)."""
+    found = already_read(cfg, [c.get("name") for c in candidates])
+    if found:
+        raise SoupError(f"round {name}: candidate {found[0]} was already read (reads/{found[1]}); a round is fixed "
+                        "before any read")
+    return fix_round(cfg, name, test_version, candidates)
+
+
 def history_imported(cfg, test_version):
     """Whether the registry of models tried on these lines holds the history from before this project."""
     path = records_home(cfg, "scores_registry.json")
