@@ -728,9 +728,30 @@ def cmd_trainset_build(args):
     """One catalogue build, then each named card's set from it (two seeds of a family rest on one catalogue)."""
     cfg = from_args(args.config)
     now = datetime.now(timezone.utc)
-    built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
+    if args.stamp and args.catalogue:
+        raise InputRefused("give --stamp (a new catalogue build) or --catalogue BUILD, not both")
+    if not args.stamp and not args.catalogue:
+        raise InputRefused("give --stamp (a new catalogue build) or --catalogue BUILD")
+    if args.catalogue:                              # release 16: an existing build, as it is; no catalogue written
+        try:
+            folder = existing_run(cfg, "catalogue", args.catalogue)
+        except InputRefused:
+            raise InputRefused(f"--catalogue {args.catalogue}: no such catalogue build") from None
+        for part in ("catalogue.jsonl", "build.json", "conflicts.json"):
+            if not (folder / part).is_file():
+                raise InputRefused(f"--catalogue {args.catalogue}: the build is incomplete (no {part})")
+        build_name, given = args.catalogue, "--catalogue"
+        for card_id in args.card:                   # before anything is read at length or written
+            trainset.check_method_build(cfg, cards.load(cfg, card_id).trainset_params(), build_name)
+        built = catalogue.read_build(folder)
+        print(f"catalogue build {build_name}: used as it is ({len(built.lines)} lines); the set's pictures next")
+    else:
+        built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
+        build_name, given = run_name(now), f"built from the stamp {args.stamp}"
+        print(f"catalogue build {build_name}: done; the set's pictures next")
     for card_id in args.card:
         card = cards.load(cfg, card_id)
+        trainset.check_method_build(cfg, card.trainset_params(), build_name)
         shared = shared_set(cfg, card)
         if shared:                                   # a later seed of an experiment: the set built once is its set
             print(shared)
@@ -739,6 +760,7 @@ def cmd_trainset_build(args):
         reference_set = (cards.load(cfg, reference).trainset
                          if (records_home(cfg, "cards") / f"{reference}.toml").is_file() else None)
         ts = trainset.build(cfg, built, card.trainset, card.trainset_params(), now, reference_set, workers=args.workers)
+        ts.plan["catalogue_build"] = {"build": build_name, "given": given}
         trainset.write(cfg, ts)
         r, s = ts.plan["rows"], ts.plan["rows"]["by_source"].get("owner", {"rows": 0, "samples": 0})
         print(f"trainset {ts.name}: {r['real']} rows, {r['samples']} samples per pass (owner {s['rows']} rows / "
@@ -1294,7 +1316,10 @@ def parser():
     trb.add_argument("--card", required=True, action="append", help="a card whose [data] names the set and its values "
                      "(repeat: every card's set from one catalogue build)")
     trb.add_argument("--workers", type=int, default=1, help="processes for the catalogue's and the set's pictures")
-    trb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    trb.add_argument("--stamp", help="a desk stamp file name in the registered desk_stamp folder (a new catalogue "
+                                     "build)")
+    trb.add_argument("--catalogue", help="an existing catalogue build of the output root, used as it is (no catalogue "
+                                         "written; release 16)")
     trb.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trb.set_defaults(run=cmd_trainset_build)
     trn = tr.add_parser("near-copies", help="write the near-copy screen's pairs as the hold-out list (written once)")

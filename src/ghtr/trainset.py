@@ -300,6 +300,20 @@ def trainset_folder_of(cfg, name):
     return existing_run(cfg, "trainsets", name)
 
 
+def check_method_build(cfg, params, build):
+    """A set on catalogue build `build` whose label method was registered from another build is refused (release 16:
+    `labels register` records the agreement run's build); a method that records none is not checked."""
+    method = params.get("label_method")
+    path = records_home(cfg, "label_methods.toml")
+    if not method or not path.is_file():
+        return
+    entry = tomllib.loads(path.read_text(encoding="utf-8")).get("methods", {}).get(method, {})
+    registered = entry.get("catalogue_build")
+    if registered and registered != build:
+        raise TrainSetError(f"label method {method} was registered from catalogue build {registered}; the set would "
+                            f"be on {build}")
+
+
 def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     """The build, as a sequence: values, inputs, rows, machine filters and accounting, synthetic rows, checks, plan."""
     check_params(params)

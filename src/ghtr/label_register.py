@@ -67,7 +67,8 @@ def register(cfg, run_name, method, words, readers_why):
     entry = (f'[methods.{q(method)}]\nkind = "arbiter"\nthreshold = 0.0\nthreshold_source = {q(threshold_source)}\n'
              f'changes = {q(changes)}\nsource = "{OWNER_WORDS}{words}"\npending = true\n'
              f"readers_chosen = {q(readers_why)}\nrelabelled = {relabelled}\nnew = {new}\n"
-             f'files = {{ {q(file)} = "{hashlib.sha256(data).hexdigest()}" }}\n')
+             f'files = {{ {q(file)} = "{hashlib.sha256(data).hexdigest()}" }}\n'
+             + (f"catalogue_build = {q(report['catalogue_build'])}\n" if report.get("catalogue_build") else ""))
     out.mkdir(parents=True, exist_ok=True)
     with open(out / file, "xb") as f:                     # written once
         f.write(data)

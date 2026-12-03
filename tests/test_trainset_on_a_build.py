@@ -14,8 +14,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: a set on a named catalogue build (2026-12-03)")
-
 from conftest import stamp_for
 from test_labels_register import _register, registered_setup  # noqa: F401  (an agreement run ready to register)
 from test_read_lines_agree import _run
