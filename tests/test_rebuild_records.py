@@ -1,4 +1,4 @@
-"""The rebuild check names the records that changed since the set was built (release 6, 2026-12-03; tests first).
+"""The rebuild check names the records that changed since the set was built (release 6, 2026-12-03).
 
 The set build records in its plan, as `inputs_read`, the sha256 of every records file and optional input it reads
 (null for one that is absent): document_tags.toml, never_train.toml, page_copies.toml, turn_marks.toml,
@@ -19,8 +19,6 @@ import json
 import pytest
 
 from test_inspect_rebuild import _cli, built  # noqa: F401  (the sample's set built by the command)
-
-RECORDS = pytest.mark.xfail(strict=True, reason="tests-first: rebuild check names changed records (2026-12-03)")
 
 READ = {"document_tags.toml", "never_train.toml", "page_copies.toml", "turn_marks.toml", "returned_lines.toml",
         "empty_pictures.toml"}
@@ -50,7 +48,6 @@ def _tag_a_row(s, capsys):
     assert code == 0, out
 
 
-@RECORDS
 def test_the_set_records_every_file_it_read(built):
     """training-set: The plan is what the trainer reads"""
     import hashlib
@@ -64,7 +61,6 @@ def test_the_set_records_every_file_it_read(built):
         assert read[name] == (hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None), name
 
 
-@RECORDS
 def test_rows_that_differ_under_the_same_records_stop_the_check(built, capsys, monkeypatch):
     """training-set: The plan is what the trainer reads"""
     s = built
@@ -73,7 +69,6 @@ def test_rows_that_differ_under_the_same_records_stop_the_check(built, capsys, m
     assert code == 2 and "C0001-train: rows differ under the same records" in out and "docA/p1/l01: text" in out, out
 
 
-@RECORDS
 def test_rows_that_differ_after_a_record_changed_name_the_record(built, capsys):
     """training-set: The plan is what the trainer reads"""
     s = built
@@ -84,7 +79,6 @@ def test_rows_that_differ_after_a_record_changed_name_the_record(built, capsys):
     assert "docA/p1/l01: only in the stored set" in out, out
 
 
-@RECORDS
 def test_an_old_plan_cannot_tell_the_cause(built, capsys, monkeypatch):
     """training-set: The plan is what the trainer reads"""
     s = built

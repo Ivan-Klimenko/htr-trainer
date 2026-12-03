@@ -71,16 +71,41 @@ def differences(cfg, name, ts):
     return out
 
 
+CHANGED_RECORDS = 3                    # rows differ and the records they were built from changed: not a stop
+
+
+def changed_records(cfg, plan):
+    """The recorded files that differ today (changed, appeared or gone), or None for a plan that records none."""
+    from .trainset import inputs_read
+
+    built = plan.get("inputs_read")
+    if built is None:
+        return None
+    now = inputs_read(cfg)
+    return sorted(name for name in set(built) | set(now) if built.get(name) != now.get(name))
+
+
 def check(cfg, name):
-    """-> (the lines to print, the exit code): "rows identical", or the differing rows (the first SHOWN) and 2."""
-    _, folder, _, ts = rebuild(cfg, name)
+    """-> (the lines to print, the exit code): rows identical (0); rows that differ under the same records (2, a
+    stop); rows that differ after some records changed (CHANGED_RECORDS, naming them); a plan that records no files
+    cannot tell the cause (2)."""
+    plan, folder, _, ts = rebuild(cfg, name)
     found = differences(cfg, name, ts)
     if not found:
         return [f"{name}: rows identical ({len(ts.rows)} rows, {len(ts.validation)} validation rows) on catalogue "
                 f"build {folder.name}"], 0
-    lines = [f"{name}: {len(found)} row{' differs' if len(found) == 1 else 's differ'} from a rebuild on catalogue "
-             f"build {folder.name}"]
+    changed = changed_records(cfg, plan)
+    if changed is None:
+        head, code = (f"{name}: this set's plan does not record its records files: the cause of a difference cannot "
+                      "be told"), 2
+    elif changed:
+        head, code = f"{name}: rows differ; these records changed since the set was built: {', '.join(changed)}", \
+            CHANGED_RECORDS
+    else:
+        head, code = f"{name}: rows differ under the same records", 2
+    lines = [head, f"{name}: {len(found)} row{' differs' if len(found) == 1 else 's differ'} from a rebuild on "
+                   f"catalogue build {folder.name}"]
     lines += [f"  {label}: {what}" for label, what in found[:SHOWN]]
     if len(found) > SHOWN:
         lines.append(f"  ... and {len(found) - SHOWN} more")
-    return lines, 2
+    return lines, code

@@ -53,6 +53,28 @@ AWAITING = "a person's text for this line awaits the owner's confirmation"
 UNLISTED = "a document not in the split: refused, never trained by default"
 
 
+RECORDS_READ = ("document_tags.toml", "never_train.toml", "page_copies.toml", "turn_marks.toml", "returned_lines.toml",
+                "empty_pictures.toml")
+OPTIONAL_READ = (("near_copy_holdout", "pairs.json"), ("awaiting_owner", "lines.json"),
+                 ("waiting_owner_pages", "pages.json"))
+
+
+def inputs_read(cfg):
+    """The sha256 of every records file and registered optional input the set build reads (None for one absent), so a
+    later check can tell which changed (release 6; recording only)."""
+    from .roots import check_input
+
+    out = {}
+    for name in RECORDS_READ:
+        path = records_home(cfg, name)
+        out[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    for name, file in OPTIONAL_READ:
+        if name in cfg.inputs:
+            path = check_input(cfg, name, "read") / file
+            out[f"{name}/{file}"] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    return out
+
+
 def optional_input(cfg, name, file, default):
     """A registered input's JSON file, or `default` where the input is not registered."""
     if name not in cfg.inputs:
@@ -312,6 +334,7 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows,
                      (synthetic, synthetic_validation, section))
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
+    plan["inputs_read"] = inputs_read(cfg)           # recorded only: which records a later rebuild check finds changed
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
     if params.get("label_method"):                  # the validation labels' method(s), in one line
         plan["machine"]["validation_labels"] = validation_labels(params["label_method"], validation,
