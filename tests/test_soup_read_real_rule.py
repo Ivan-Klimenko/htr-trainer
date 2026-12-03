@@ -10,15 +10,10 @@ members' receipts given the real processor's shape.
 """
 import json
 
-import pytest
-
 from test_read_lines_agree import _run
 from test_soup_cli import two_runs  # noqa: F401
 from test_soup_named_read import soup_lines  # noqa: F401
 from test_train import ready  # noqa: F401
-
-RULE = pytest.mark.xfail(strict=True, reason="tests-first: a soup's real-shaped rules compared by value (2026-12-03)")
-
 
 def _real_shaped(s, run, height, source):
     """The run's receipt with the real model's processor shape: each setting a value with its source."""
@@ -34,7 +29,6 @@ def _cli(capsys, s, *argv):
     return _run(capsys, *argv, "--config", str(s["config"]))
 
 
-@RULE
 def test_a_soup_of_real_shaped_members_with_one_rule_reads_named_lines(sample_setup, soup_lines, capsys):
     """reading: Read the way the model trained"""
     s = soup_lines
@@ -46,7 +40,6 @@ def test_a_soup_of_real_shaped_members_with_one_rule_reads_named_lines(sample_se
     assert (record["state"], record["counts"]) == ("complete", {"read": 3, "not read": 0})
 
 
-@RULE
 def test_a_soup_of_real_shaped_members_with_different_heights_is_refused_by_name(sample_setup, soup_lines, capsys):
     """reading: Read the way the model trained"""
     s = soup_lines

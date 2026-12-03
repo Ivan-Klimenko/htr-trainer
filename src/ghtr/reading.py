@@ -352,9 +352,11 @@ SOUP_RULE_FROM = "the members' receipts and their training sets' plans"
 
 
 def member_height(run):
-    """The letter height a member trained at, from its receipt's processor."""
+    """The letter height a member trained at, from its receipt's processor: the value itself (the real model's
+    receipt holds each setting as a value with its source, release 11)."""
     processor = json.loads((Path(run) / "receipt.json").read_text(encoding="utf-8")).get("processor") or {}
-    return processor.get("line_height", processor.get("height"))
+    height = processor.get("line_height", processor.get("height"))
+    return height.get("value") if isinstance(height, dict) else height
 
 
 def soup_named_rule(cfg, soup_folder):
@@ -367,7 +369,7 @@ def soup_named_rule(cfg, soup_folder):
         folder = existing_run(cfg, "train", member["run"])
         plan, params, kind, ends = run_rule(cfg, folder)
         rules.append((member["run"], (kind, ends, member_height(folder)), plan, params))
-    if len({rule for _, rule, _, _ in rules}) > 1:
+    if len({json.dumps(rule, sort_keys=True) for _, rule, _, _ in rules}) > 1:   # rules may hold dicts (release 11)
         shown = "; ".join(f"{run}: {k}, ends {e or 'as FC1b'}, height {h}" for run, (k, e, h), _, _ in rules)
         raise ReadError(f"members read with different rules: {shown}")
     _, (kind, ends, _), plan, params = rules[0]
