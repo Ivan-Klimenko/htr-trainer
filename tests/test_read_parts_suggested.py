@@ -118,13 +118,16 @@ def test_an_outline_with_no_area_is_written_not_read_in_its_own_words(sample_set
     assert record["counts"] == {"read": 1, "not read": 2}
 
 
+@pytest.mark.xfail(strict=True, reason="tests-first: frozen lines in a named read; a named pre-flight (2026-12-03)")
 def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, taller_reader, tmp_path, capsys,
                                                               monkeypatch):
     """reading: Reads say how they were made
 
     Added 2026-12-03 (research): no catch-all; an error of another kind while making a picture (a planted ValueError
-    from the set build's row maker on the fourth line, the second of part 2) stops the read: exit 2, read.json
-    "stopped", part 1 kept."""
+    from the set build's row maker on the fourth line) stops the read.
+    corrected 2026-12-03 (release 10, research: a pre-flight makes every line's picture before the first model read
+    and names every line it cannot make; the read stops with that list, exit 2, nothing written); before: the read
+    stopped in part 2, read.json "stopped", part 1 kept."""
     from ghtr import reading, real_rows
 
     m = taller_reader
@@ -145,11 +148,8 @@ def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, talle
     code, out = _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, FIVE)), "--name", "rV",
                      "--batch", "2",
                      "--config", str(sample_setup["config"]))
-    assert code == 2 and "rV: stopped after part 1 of 3" in out and "made-up: an unrelated error" in out, out
-    folder = sample_setup["output_root"] / "reads" / "rV"
-    assert [r["label"] for r in _read_rows(folder)] == FIVE[:2]
-    record = json.loads((folder / "read.json").read_text(encoding="utf-8"))
-    assert (record["state"], record["complete"]) == ("stopped", False)
+    assert code == 2 and f"{FIVE[3]}: cannot make its picture: made-up: an unrelated error" in out, out
+    assert not (sample_setup["output_root"] / "reads" / "rV").exists()
 
 
 # --- (B) in parts ---------------------------------------------------------------------------------------------------
