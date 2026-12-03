@@ -1,4 +1,4 @@
-"""A named read's batch, its parts' times, and width-ordered batches (release 7, 2026-12-03; tests first).
+"""A named read's batch, its parts' times, and width-ordered batches (release 7, 2026-12-03).
 
 (B) `ghtr read --lines FILE ... --batch N` states the read's generation batch (default 8, today's; at least 1, at most
 reading.BATCH_CEILING = 64); `read --test` refuses --batch (the official read's batch stays 8). The model reads each
@@ -20,8 +20,6 @@ from datetime import datetime
 import pytest
 
 from test_read_lines_agree import _run, taller_reader  # noqa: F401  (run m1, the V2/2 model, and its catalogue)
-
-BATCH = pytest.mark.xfail(strict=True, reason="tests-first: a named read's batch (2026-12-03)")
 
 FIVE = ["docA/p1/l01", "docA/p1/l02", "docA/p1/l03", "docA/p1/l05", "docB/p1/l01"]
 
@@ -69,7 +67,6 @@ def _watch_reads(monkeypatch):
 
 # --- (B) the batch ------------------------------------------------------------------------------------------------
 
-@BATCH
 @pytest.mark.parametrize("batch, part_size, sizes", [("2", 50, [2, 2, 1]), ("4", 52, [4, 1]), (None, 56, [5])])
 def test_a_named_read_states_its_batch_and_reads_in_batches(sample_setup, taller_reader, tmp_path, capsys,
                                                             monkeypatch, batch, part_size, sizes):
@@ -87,7 +84,6 @@ def test_a_named_read_states_its_batch_and_reads_in_batches(sample_setup, taller
     assert [len(c) for c in calls] == sizes
 
 
-@BATCH
 @pytest.mark.parametrize("value, message", [("65", "--batch 65: above the ceiling of 64"),
                                             ("0", "--batch 0: give a batch of at least 1")])
 def test_a_batch_outside_its_bounds_is_refused(sample_setup, taller_reader, tmp_path, capsys, value, message):
@@ -100,7 +96,6 @@ def test_a_batch_outside_its_bounds_is_refused(sample_setup, taller_reader, tmp_
     assert not (sample_setup["output_root"] / "reads" / "rx").exists()
 
 
-@BATCH
 def test_the_official_read_refuses_a_batch(sample_setup, taller_reader, capsys):
     """reading: Read the way the model trained"""
     code, out = _run(capsys, "read", "--train", "m1", "--test", "current", "--name", "ox", "--batch", "4",
@@ -109,7 +104,6 @@ def test_the_official_read_refuses_a_batch(sample_setup, taller_reader, capsys):
     assert not (sample_setup["output_root"] / "reads" / "ox").exists()
 
 
-@BATCH
 def test_the_agreement_report_carries_each_reads_batch(sample_setup, capsys):
     """labels: Weak-agreement lines"""
     from test_read_lines_agree import CHECK, _planted_read
@@ -127,7 +121,6 @@ def test_the_agreement_report_carries_each_reads_batch(sample_setup, capsys):
 
 # --- (W) batches by width, rows in the file's order --------------------------------------------------------------------
 
-@BATCH
 def test_batches_go_by_width_and_rows_keep_the_files_order(sample_setup, taller_reader, tmp_path, capsys, monkeypatch):
     """reading: Reads say how they were made"""
     calls = _watch_reads(monkeypatch)
@@ -141,7 +134,6 @@ def test_batches_go_by_width_and_rows_keep_the_files_order(sample_setup, taller_
 
 # --- (T) each part's times ---------------------------------------------------------------------------------------------
 
-@BATCH
 def test_each_part_records_its_times_and_lines(sample_setup, taller_reader, tmp_path, capsys, monkeypatch):
     """reading: Reads say how they were made"""
     from ghtr import reading
@@ -157,7 +149,6 @@ def test_each_part_records_its_times_and_lines(sample_setup, taller_reader, tmp_
 
 # --- (S) the same texts at batch 1, 8 and 32 --------------------------------------------------------------------------
 
-@BATCH
 def test_the_same_lines_read_alike_at_batch_1_8_and_32(sample_setup, taller_reader, tmp_path, capsys):
     """reading: Read the way the model trained
 

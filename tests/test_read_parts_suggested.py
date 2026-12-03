@@ -139,7 +139,10 @@ def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, talle
         return real_make_row(line, *args, **kwargs)
 
     monkeypatch.setattr(real_rows, "make_row", make_row)
+    # corrected 2026-12-03 (release 7: a part is PART_SIZE rounded up to the batch): --batch 2 keeps
+    # parts of 2; before: no --batch
     code, out = _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, FIVE)), "--name", "rV",
+                     "--batch", "2",
                      "--config", str(sample_setup["config"]))
     assert code == 2 and "rV: stopped after part 1 of 3" in out and "made-up: an unrelated error" in out, out
     folder = sample_setup["output_root"] / "reads" / "rV"
@@ -192,7 +195,10 @@ def test_a_named_read_goes_part_by_part_holding_one_parts_pictures(sample_setup,
     monkeypatch.setattr(reading, "PART_SIZE", 2)
     folder = sample_setup["output_root"] / "reads" / "rP"
     events, seen_at_read = _watch(monkeypatch, folder)
+    # corrected 2026-12-03 (release 7: a part is PART_SIZE rounded up to the batch): --batch 2 keeps
+    # parts of 2; before: no --batch
     code, out = _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, FIVE)), "--name", "rP",
+                     "--batch", "2",
                      "--config", str(sample_setup["config"]))
     assert code == 0, out
     assert events == ["picture", "picture", "read 2", "picture", "picture", "read 2", "picture", "read 1"]
@@ -214,7 +220,9 @@ def test_a_stopped_read_keeps_its_parts_and_its_name_and_the_rest_is_read_under_
     folder = sample_setup["output_root"] / "reads" / "rS"
     _watch(monkeypatch, folder, stop_at=2)                                        # part 2 stops
     lines = _lines_file(m, tmp_path, FIVE)
-    code, out = _run(capsys, "read", "--train", "m1", "--lines", str(lines), "--name", "rS",
+    # corrected 2026-12-03 (release 7: a part is PART_SIZE rounded up to the batch): --batch 2 keeps
+    # parts of 2; before: no --batch
+    code, out = _run(capsys, "read", "--train", "m1", "--lines", str(lines), "--name", "rS", "--batch", "2",
                      "--config", str(sample_setup["config"]))
     assert code == 2 and "rS: stopped after part 1 of 3" in out, out
     assert [r["label"] for r in _read_rows(folder)] == FIVE[:2]                   # part 1 kept

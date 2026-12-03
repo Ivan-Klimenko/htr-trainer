@@ -58,7 +58,10 @@ def test_a_soup_reads_named_lines_with_its_own_model_by_its_members_rule(sample_
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(models, "load", spy)
-    code, out = _cli(capsys, s, "read", "--soup", "s1", "--lines", str(s["lines"]), "--name", "rs")
+    # corrected 2026-12-03 (release 7: a part is PART_SIZE rounded up to the batch): --batch 2 keeps
+    # parts of 2; before: no --batch
+    code, out = _cli(capsys, s, "read", "--soup", "s1", "--lines", str(s["lines"]), "--name", "rs",
+                     "--batch", "2")
     assert code == 0, out
     assert set(loaded) == {sample_setup["output_root"] / "soups" / "s1" / "model.pt"}
     monkeypatch.undo()

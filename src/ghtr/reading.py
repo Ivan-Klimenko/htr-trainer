@@ -388,6 +388,35 @@ def trainer_row(line, params, kind, ends, pages):
 
 
 PART_SIZE = 50                          # lines a named read pictures and reads at a time (stated in read.json)
+DEFAULT_BATCH = 8                       # a named read's generation batch when none is stated (the official read's too)
+BATCH_CEILING = 64                      # the largest batch a named read may state
+BATCHED = "by width, narrowest first"   # the order a part's pictures go to the model in; rows keep the file's order
+
+
+def check_batch(batch):
+    """A named read's batch: at least 1, at most BATCH_CEILING."""
+    if batch < 1:
+        raise ReadError(f"--batch {batch}: give a batch of at least 1")
+    if batch > BATCH_CEILING:
+        raise ReadError(f"--batch {batch}: above the ceiling of {BATCH_CEILING}")
+    return batch
+
+
+def read_in_batches(model, pictures, batch):
+    """The model's readings of the pictures, given to it `batch` at a time in order of width (narrowest first), and
+    put back in the pictures' order; a model whose read takes a batch size is given it too."""
+    import inspect
+
+    takes_size = "batch_size" in inspect.signature(model.read).parameters
+    order = sorted(range(len(pictures)), key=lambda i: pictures[i].width)     # stable: ties keep the file's order
+    readings = [None] * len(pictures)
+    for start in range(0, len(order), batch):
+        chosen = order[start:start + batch]
+        chunk = [pictures[i] for i in chosen]
+        got = model.read(chunk, batch_size=batch) if takes_size else model.read(chunk)
+        for i, text in zip(chosen, got):
+            readings[i] = text
+    return readings
 
 
 def trainer_cut(line):
@@ -431,15 +460,22 @@ def _write_record(folder, record):
     temporary.replace(folder / "read.json")
 
 
-def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, say=print):
+def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, say=print, batch=DEFAULT_BATCH):
     """Read named catalogue lines with a training run's official model (its model.pt), each from the cut and picture
     its set build would make, by the run's own rule as run (receipt and plan; never one given here), in parts of
     PART_SIZE lines: a part's pictures are made, read and appended to reads.jsonl before the next part's are made.
     `make_folder()` gives the read's new folder just before the first model read (read.json, state "reading"); a line
     whose picture cannot be made for a named cause is written not read; a read where no line could be pictured is
-    refused and writes nothing; any other error stops the read, read.json saying "stopped" -> the read record."""
+    refused and writes nothing; any other error stops the read, read.json saying "stopped". The model reads `batch`
+    pictures at a time, narrowest first (the rows keep the file's order); a part is PART_SIZE rounded up to the batch;
+    each part's times are recorded (parts_log) -> the read record."""
+    import math
+    from datetime import datetime, timezone
+
     from .catalogue import read_build
 
+    check_batch(batch)
+    part_size = math.ceil(PART_SIZE / batch) * batch
     run = Path(train_run)
     name = name or run.name
     soup = None
@@ -460,18 +496,20 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
     else:
         trainsets = trained_with(cfg, run)[0]["inputs"]["trainset"]
     pages = page_store(cfg)
-    parts = [ids[i:i + PART_SIZE] for i in range(0, len(ids), PART_SIZE)]
+    parts = [ids[i:i + part_size] for i in range(0, len(ids), part_size)]
     record = {"kind": NAMED_LINES, "read": NAMED_LINES, "official": False, "train_run": run.name,
               "model_sha256": model.hash(), "model": model.name, **extra, "view": view, "picture_kind": kind,
               "read_height": model.read_height(), "model_input_height": None, "test_version": None,
               "catalogue_build": build, "trainset": trainsets,
               "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(),
                        "from": SOUP_RULE_FROM if soup is not None else RULE_FROM},
-              "package": release.stamp(), "lines": len(ids), "part_size": PART_SIZE, "parts": len(parts),
+              "package": release.stamp(), "lines": len(ids), "batch": batch, "batched": BATCHED,
+              "part_size": part_size, "parts": len(parts), "parts_log": [],
               "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0}}
     folder, waiting, heights = None, [], set()
     try:
         for k, part in enumerate(parts, 1):
+            started = datetime.now(timezone.utc).isoformat()
             made, out = [], []
             for line_id in part:
                 line = lines[line_id]
@@ -487,7 +525,7 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
                 folder = Path(make_folder())
                 _write_record(folder, record)
             pictures = [picture for _, picture in made]
-            readings = model.read(pictures) if pictures else []
+            readings = read_in_batches(model, pictures, batch) if pictures else []
             inputs = [model.reader_input(picture) for picture in pictures]
             heights.update(i["height"] for i in inputs)
             read_rows = iter({"line_id": r["id"], "label": r["label"], "cut": r["cut"], "text": got,
@@ -503,6 +541,8 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
                     f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in waiting))
                 waiting = []
                 record["parts_done"] = k
+                record["parts_log"].append({"part": k, "started": started,
+                                            "ended": datetime.now(timezone.utc).isoformat(), "lines": len(part)})
                 _write_record(folder, record)
             say(f"{name}: part {k} of {len(parts)} read ({len(made)} lines read, {len(part) - len(made)} not read)",
                 flush=True)

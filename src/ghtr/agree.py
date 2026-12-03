@@ -176,10 +176,16 @@ def by_turn(rows_a, kept_ids, turns, build):
     return dict(sorted(out.items(), key=lambda kv: (not kv[0].isdigit(), int(kv[0]) if kv[0].isdigit() else 0)))
 
 
+def read_batches(reads):
+    """Each read's generation batch, as its record states it (None for a read made before release 7)."""
+    return {name: load_read(name, folder)[0].get("batch") for name, folder in reads}
+
+
 def agree(reads, method, r=1.0, check=None, turns=None):
     """reads: [(name, folder), (name, folder)] -> (the kept rows, the report). `check`: line label -> class; `turns`:
     line id -> turn (turns_of), or None."""
     (name_a, name_b), record_a, rows_a, by_b = paired(reads)
+    batches = read_batches(reads)
     rule = rule_of(r, (name_a, name_b))
     kept, lines, why, kept_ids = [], [], {}, set()
     table = {str(t): {"all": _cell(), **{b: _cell() for b in BANDS}} for t in THRESHOLDS}
@@ -233,7 +239,7 @@ def agree(reads, method, r=1.0, check=None, turns=None):
               "matched characters / the longer text's length; doubt = the differing spans in the first read's text, "
               "widened to whole words", "letters": "characters other than spaces, of the first read",
               "kept": len(kept), "dropped": len(rows_a) - len(kept), "why": why, "lines": lines, "table": table,
-              "language": language_report(lines),
+              "language": language_report(lines), "read_batches": batches,
               "by_turn": by_turn(rows_a, kept_ids, turns, record_a.get("catalogue_build"))}
     if check:
         report["by_class"] = by_class
@@ -380,7 +386,7 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
               "letters": "characters other than spaces, of the first read",
               "kept": total["kept"], "dropped": len(rows_a) - total["kept"], "guarded": total["guarded"],
               "words": {k: total[k] for k in ("decided", "undecided", "masked")}, "by_band": by_band,
-              "lines": lines, "language": language_report(lines),
+              "lines": lines, "language": language_report(lines), "read_batches": read_batches(reads),
               "by_turn": by_turn(rows_a, {r["line_id"] for r, line in zip(rows_a, lines) if line["kept"]}, turns,
                                  record_a.get("catalogue_build"))}
     if check:
