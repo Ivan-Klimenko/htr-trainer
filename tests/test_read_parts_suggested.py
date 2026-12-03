@@ -309,8 +309,11 @@ def test_the_page_shows_the_suggestion_saves_nothing_on_opening_and_saves_the_te
     page.page.wait_for_function("window.__saves.length === 1")
     [save] = page.saves()
     # corrected 2026-12-03 (research: the save carries the suggestion it was shown); before: {text, cut} only
-    assert (save["collection"], save["key"], save["fields"]) == ("answers", f"named/{line_id}", {
-        "text": SUGGESTED, "cut": card["cut"], "suggested_text": SUGGESTED})
+    # corrected 2026-12-03 (the hints: every save also records hint_v; a text save suggestion_used and edited);
+    # before: exactly these three fields
+    assert (save["collection"], save["key"]) == ("answers", f"named/{line_id}")
+    assert {k: save["fields"][k] for k in ("text", "cut", "suggested_text")} == {
+        "text": SUGGESTED, "cut": card["cut"], "suggested_text": SUGGESTED}
     plain = record["cards"][f"named/{real_mix['ids']['docB/p1/l01']}"]           # a cut fix with no suggestion
     page.button(plain["id"], "Save text").click()
     page.page.wait_for_function("window.__saves.length === 2")

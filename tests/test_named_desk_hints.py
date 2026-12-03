@@ -1,4 +1,4 @@
-"""The named desk's hint cards (2026-12-03; tests first).
+"""The named desk's hint cards (2026-12-03).
 
 (H1) A cut-fix item of the lines file may carry `readings`, two or three {"reader", "text"} (NFC), and `differ`, the
 places where they differ as [start, end) spans in the first reading. The card keeps them; the page shows the suggested
@@ -24,8 +24,6 @@ import pytest
 from test_named_desk import _desk, _run, real_mix  # noqa: F401  (the sample shaped like the real desk)
 from test_named_desk_tool import page_of  # noqa: F401  (the built page in the headless browser)
 from test_word_rule_language_lexicon import LEXICON, LICENCE, SOURCE, _tsv, g
-
-HINTS = pytest.mark.xfail(strict=True, reason="tests-first: named-desk hints (2026-12-03)")
 
 MAIN, OTHER = g("deda mamas Wavida"), g("deda mamis Wavida")
 DIFFER = [[5, 10]]                                                       # "mamas"
@@ -69,7 +67,6 @@ def _register_lexicon(sample_setup):
 
 # --- (H1) readings and their differing places -------------------------------------------------------------------------
 
-@HINTS
 def test_a_card_keeps_its_readings_and_marks_each_ones_differing_words(sample_setup, real_mix, tmp_path, capsys):
     """desk: One card per line, one mechanic per kind of card"""
     code, out = _build(sample_setup, capsys, _lines(real_mix, tmp_path))
@@ -81,7 +78,6 @@ def test_a_card_keeps_its_readings_and_marks_each_ones_differing_words(sample_se
     assert card["readings"][1]["marks"] == [[5, 10]]                       # its own "mamis"
 
 
-@HINTS
 def test_the_page_shows_the_readings_marked_and_saves_nothing_until_save_text(sample_setup, real_mix, tmp_path,
                                                                              capsys, page_of):
     """desk: The page is rewritten last, with render tests"""
@@ -99,7 +95,6 @@ def test_the_page_shows_the_readings_marked_and_saves_nothing_until_save_text(sa
     assert page.saves() == []
 
 
-@HINTS
 @pytest.mark.parametrize("changes, message", [
     ({"readings": [{"reader": "reader-1", "text": MAIN}]}, "{line}: readings: give two or three"),
     ({"readings": [{"reader": "r", "text": "cafe\u0301"}, {"reader": "s", "text": MAIN}]},
@@ -113,7 +108,6 @@ def test_readings_out_of_shape_are_refused(sample_setup, real_mix, tmp_path, cap
     assert not (sample_setup["output_root"] / "desk-named" / "h1").exists()
 
 
-@HINTS
 def test_a_desk_is_filled_from_an_agreement_run(sample_setup, real_mix, tmp_path, capsys):
     """desk: The desk is built by rule from the catalogue"""
     from ghtr import catalogue
@@ -147,7 +141,6 @@ def test_a_desk_is_filled_from_an_agreement_run(sample_setup, real_mix, tmp_path
 
 # --- (H3) words not in the dictionary --------------------------------------------------------------------------------
 
-@HINTS
 def test_words_of_the_main_reading_not_in_the_lexicon_are_marked(sample_setup, real_mix, tmp_path, capsys, page_of):
     """desk: One card per line, one mechanic per kind of card"""
     _register_lexicon(sample_setup)
@@ -170,7 +163,6 @@ def _save_text(page, card, typed=None):
     return page.saves()[-1]
 
 
-@HINTS
 @pytest.mark.parametrize("typed, used, edited", [(None, True, False), (g("deda mama Wavida"), False, True)])
 def test_a_save_records_the_hints_version_and_whether_the_suggestion_was_used(sample_setup, real_mix, tmp_path,
                                                                              capsys, page_of, typed, used, edited):
@@ -191,7 +183,6 @@ def test_a_save_records_the_hints_version_and_whether_the_suggestion_was_used(sa
     assert (stored["fields"]["hint_v"], stored["fields"]["suggestion_used"]) == ("h4", used)   # the ledger keeps them
 
 
-@HINTS
 def test_a_desk_built_without_a_hints_version_records_none(sample_setup, real_mix, tmp_path, capsys, page_of):
     """desk: Every owner write is logged before it is current"""
     assert _build(sample_setup, capsys, _lines(real_mix, tmp_path, suggested_text=None, readings=None,

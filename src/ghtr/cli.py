@@ -310,8 +310,17 @@ def cmd_desk_named_build(args):
         raise InputRefused("catalogue: no build yet; a named desk is built from the latest catalogue build")
     items = json.loads(Path(args.lines).read_text(encoding="utf-8"))["cards"]
     budget = {"bytes": args.budget_bytes} if args.budget_bytes else None
-    made, record = named_desk.build(cfg, catalogue.read_build(last), last.name, items, args.name,
-                                    datetime.now(timezone.utc), budget)
+    built = catalogue.read_build(last)
+    if args.from_agree:
+        items = named_desk.from_agree(cfg, args.from_agree, items, built)
+    words = None
+    if args.lexicon:
+        from . import lexicon
+
+        listed, lexicon_record = lexicon.load(cfg, args.lexicon)
+        words = {"words": listed, "floor": lexicon.FLOOR, "record": lexicon_record}
+    made, record = named_desk.build(cfg, built, last.name, items, args.name, datetime.now(timezone.utc), budget,
+                                    lexicon=words, hint_v=args.hint_v)
     folder = run_folder(cfg, "desk-named", args.name)
     for rel, data in made.items():
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1133,6 +1142,10 @@ def parser():
     dnb.add_argument("--lines", required=True, help='a JSON file: {"cards": [{"line", "card", "reason", ...}]}')
     dnb.add_argument("--name", required=True, help="the desk's name under the output root's desk-named folder")
     dnb.add_argument("--budget-bytes", type=int, help="the folder's byte budget (default: the package's)")
+    dnb.add_argument("--from-agree", help="an agreement run: each listed line's suggestion, readings and differing "
+                                          "places from it")
+    dnb.add_argument("--lexicon", help="a registered lexicon: the main reading's words not in it are marked")
+    dnb.add_argument("--hint-v", help="the hints' version, recorded in every save of the page")
     dnb.add_argument("--config")
     dnb.set_defaults(run=cmd_desk_named_build)
     dnr = dn.add_parser("render", help="open the built page in the headless browser and check every card")

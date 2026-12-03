@@ -23,8 +23,9 @@
   }
 
   async function save(card, collection, fields, said, words) {
+    // every save names the hints' version the page was built with (null when it named none)
     const record = { kind: card.kind, collection: collection, key: card.key, at: new Date().toISOString(),
-                     fields: fields };
+                     fields: Object.assign({}, fields, { hint_v: data.hint_v === undefined ? null : data.hint_v }) };
     await store.record(record);
     said.textContent = words || ("saved: " + collection);
   }
@@ -144,9 +145,18 @@
       // and the save keeps the suggestion it was shown apart from what was saved
       const suggested = card.suggested_text === undefined ? null : card.suggested_text;
       const text = el("input", { name: "text", value: suggested !== null ? suggested : (card.text || "") });
+      let edited = false;
+      text.addEventListener("input", () => { edited = true; });
       form.appendChild(text);
+      for (const reading of card.readings || []) form.appendChild(readingLine(reading, "reading", "mark", null));
+      if (card.not_in_dictionary) {
+        form.appendChild(readingLine({ label: "not in the dictionary", text: card.dictionary_text,
+                                       marks: card.not_in_dictionary }, "dictionary", "not-in-dictionary",
+                                     "not in the dictionary"));
+      }
       button("Save text", "answers", () => {
-        const f = { text: text.value, cut: card.cut };
+        const f = { text: text.value, cut: card.cut, edited: edited,
+                    suggestion_used: suggested !== null && text.value === suggested };
         if (suggested !== null) f.suggested_text = suggested;
         return f;
       });
@@ -164,6 +174,23 @@
     button("Save note", "notes", () => ({ note: note.value }));
     node.appendChild(form);
     node.appendChild(said);
+    return node;
+  }
+
+  // a reading with its marked spans: <p class="reading"><span class="reader">main</span> text with <mark>s</p>
+  function readingLine(reading, cls, markClass, title) {
+    const node = el("p", { "class": cls, "data-reader": reading.reader || "" });
+    node.appendChild(el("span", { "class": "reader" }, reading.label));
+    node.appendChild(document.createTextNode(" "));
+    const spans = (reading.marks || []).slice().sort((a, b) => a[0] - b[0]);
+    let at = 0;
+    for (const [start, end] of spans) {
+      if (start > at) node.appendChild(document.createTextNode(reading.text.slice(at, start)));
+      const attrs = markClass === "mark" ? {} : { "class": markClass, title: title };
+      node.appendChild(el("mark", attrs, reading.text.slice(start, end)));
+      at = end;
+    }
+    if (at < reading.text.length) node.appendChild(document.createTextNode(reading.text.slice(at)));
     return node;
   }
 

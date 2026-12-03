@@ -240,7 +240,84 @@ def your_cut_picture(line, pages):
         raise NamedDeskError(f"the held fix of {line['label']} has no outline on its page") from None
 
 
-def build(cfg, catalogue, run, items, name, now, budget=None):
+def word_spans(text):
+    """[(start, end, word)] of the whitespace-separated words of a text."""
+    import re
+
+    return [(m.start(), m.end(), m.group()) for m in re.finditer(r"\S+", text)]
+
+
+def differing_words(main, other):
+    """The spans, in `other`, of its words that differ from the main reading's (difflib over the words)."""
+    import difflib
+
+    a, b = word_spans(main), word_spans(other)
+    matcher = difflib.SequenceMatcher(None, [w for _, _, w in a], [w for _, _, w in b], autojunk=False)
+    return [[b[j][0], b[j][1]] for tag, _, _, j1, j2 in matcher.get_opcodes() if tag in ("replace", "insert")
+            for j in range(j1, j2)]
+
+
+def hint_fields(line_id, item):
+    """A card's readings (two or three, NFC), the first labelled "main" and marked at `differ`, each other at its own
+    differing words; refused by name when out of shape. -> {} without readings."""
+    import unicodedata
+
+    readings, differ = item.get("readings"), item.get("differ") or []
+    if not readings:
+        return {}
+    if not 2 <= len(readings) <= 3:
+        raise NamedDeskError(f"{line_id}: readings: give two or three")
+    for r in readings:
+        if not isinstance(r.get("text"), str) or unicodedata.normalize("NFC", r["text"]) != r["text"]:
+            raise NamedDeskError(f"{line_id}: reading {r.get('reader')} is not NFC")
+    main = readings[0]["text"]
+    for start, end in differ:
+        if not 0 <= start < end <= len(main):
+            raise NamedDeskError(f"{line_id}: differ span [{start}, {end}] is outside the first reading")
+    shown = [{"reader": r.get("reader"), "text": r["text"], "label": "main" if i == 0 else r.get("reader"),
+              "marks": [list(x) for x in differ] if i == 0 else differing_words(main, r["text"])}
+             for i, r in enumerate(readings)]
+    return {"readings": shown, "differ": [list(x) for x in differ]}
+
+
+def from_agree(cfg, run_name, items, catalogue):
+    """Each listed line's suggestion, readings and differing places from an agreement run: the kept text (none for a
+    line the run left out), the two reads' texts (the first "main"), and agree.compare's spans in the first."""
+    from . import agree
+    from .roots import existing_run
+
+    folder = existing_run(cfg, "labels-agree", run_name)
+    report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
+    kept = {r["line"]: r for r in (json.loads(x) for x in (folder / "agree.jsonl").read_text(encoding="utf-8")
+                                                           .splitlines() if x)}
+    reads = []
+    for name in report["reads"]:
+        rows = [json.loads(x) for x in (existing_run(cfg, "reads", name) / "reads.jsonl").read_text(encoding="utf-8")
+                .splitlines() if x]
+        reads.append((name, {r["line_id"]: r.get("text") for r in rows}))
+    out = []
+    for item in items:
+        line = catalogue.lines.get(item["line"])
+        texts = [(name, by_id.get(item["line"])) for name, by_id in reads]
+        filled = dict(item)
+        if line is not None and line["label"] in kept and "suggested_text" not in item:
+            filled["suggested_text"] = kept[line["label"]]["text"]
+        if "readings" not in item and all(t is not None for _, t in texts):
+            filled["readings"] = [{"reader": name, "text": text} for name, text in texts]
+            filled["differ"] = agree.compare(texts[0][1], texts[1][1])[1]
+        out.append(filled)
+    return out
+
+
+def dictionary_marks(text, words, floor):
+    """Spans of the Georgian words of a text whose lexicon count is under the floor."""
+    from .agree import TOKEN
+
+    return [[m.start(), m.end()] for m in TOKEN.finditer(text) if m.lastgroup == "word"
+            and words.get(m.group(), 0) < floor]
+
+
+def build(cfg, catalogue, run, items, name, now, budget=None, lexicon=None, hint_v=None):
     """The named desk's files in memory, checked against the latest catalogue build and the budget: -> {path: bytes}.
     Refused by name: a line the build does not hold, a line named twice, a question the package does not know."""
     from importlib.resources import files
@@ -278,6 +355,12 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
                 "cut": line["current_cut"], "text": line.get("text")}
         if suggested is not None:                   # shown in the text field; never the line's text until saved
             card["suggested_text"] = suggested
+        hints = hint_fields(line_id, item) if kind == CUT_FIX else {}
+        card.update(hints)
+        if lexicon is not None and (hints or suggested is not None):
+            main = hints["readings"][0]["text"] if hints else suggested
+            card["not_in_dictionary"] = dictionary_marks(main, lexicon["words"], lexicon["floor"])
+            card["dictionary_text"] = main
         if recut:                                   # the old picture and the picture the owner's cut makes
             cut_picture = f"pictures/{i:03d}_your_cut.png"
             pictures[cut_picture] = your_cut_picture(line, pages)
@@ -302,10 +385,12 @@ def build(cfg, catalogue, run, items, name, now, budget=None):
                                        else None} for c in candidates]
         cards[card["id"]] = card
     record = {"name": name, "kind": "the desk for named lines", "catalogue_build": run, "package": release.stamp(),
+              "hint_v": hint_v, **({"lexicon": lexicon["record"]} if lexicon else {}),
               "built_at": now.astimezone(timezone.utc).isoformat(), "cards": cards, "store": STORE,
               "budget": budget, "questions": {q: options_of(q) if q != "which candidate" else "1 .. n, none"
                                               for q in QUESTIONS}, "groups": groups}
-    data = json.dumps({"cards": list(cards.values()), "store": STORE, "groups": groups, "saved_words": SAVED_WORDS},
+    data = json.dumps({"cards": list(cards.values()), "store": STORE, "groups": groups, "saved_words": SAVED_WORDS,
+                       "hint_v": hint_v},
                       ensure_ascii=False).replace("</", "<\\/")
     template = files("ghtr").joinpath("desk_page", "named.html").read_text(encoding="utf-8")
     out = {"index.html": template.replace("__DESK_DATA__", data).encode("utf-8"),
