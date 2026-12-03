@@ -396,6 +396,9 @@ BATCHED = "by width, narrowest first"   # the order a part's pictures go to the 
 
 
 BATCHES_PER_PART = 8                    # a part holds at least this many batches, so the width order pays
+KEEP_PICTURES = 3000                    # release 17: the pre-flight's pictures kept for every part, up to this many
+                                        # (a row and its PNG bytes, about 110 KB each: about 330 MB); the rest are
+                                        # made by their part
 
 
 def part_size_for(batch):
@@ -581,7 +584,8 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
         raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
     if workers < 1:
         raise ReadError(f"--workers {workers}: at least 1")
-    kept = preflight(cfg, name, [lines[i] for i in ids], params, kind, ends, workers, ids[:part_size])
+    kept = preflight(cfg, name, [lines[i] for i in ids], params, kind, ends, workers, ids[:KEEP_PICTURES])
+    kept_count = len(kept)
     model, view, _, extra = model_of(cfg, run)
     if soup is not None:
         extra = {**extra, "soup": {**extra["soup"], "members": soup["members"]}}
@@ -599,7 +603,8 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
                        "from": SOUP_RULE_FROM if soup is not None else RULE_FROM},
               "package": release.stamp(), "lines": len(ids), "batch": batch, "batched": BATCHED,
               "part_size": part_size, "parts": len(parts), "parts_log": [], "workers": workers,
-              "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0}}
+              "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0},
+              "pictures_kept": {"at_most": KEEP_PICTURES, "kept": kept_count}}
     folder, waiting, heights = None, [], set()
     try:
         for k, part in enumerate(parts, 1):

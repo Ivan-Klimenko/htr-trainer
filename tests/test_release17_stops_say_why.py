@@ -18,8 +18,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 17 (2026-12-03)")
-
 from conftest import stamp_for
 from test_agree_document_foreign import _agree, _plant, _rows
 from test_agree_sides import _files, _tonight

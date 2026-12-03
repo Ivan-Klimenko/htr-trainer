@@ -109,12 +109,21 @@ def _add(cell, count, spans, text):
     cell["masked"] += sum(letters(text[s:e]) for s, e in spans)
 
 
+def check_complete(name, record):
+    """A join takes complete reads only (release 17): a read whose record is not complete is refused by name."""
+    state = record.get("state")
+    if record.get("complete") is False or state not in (None, "complete"):
+        raise AgreeError(f"{name}: the read is not complete (state {state}); a join takes complete reads only")
+
+
 def paired(reads):
     """Two reads of named lines of one catalogue build, of the same lines -> (names, A's record, A's rows, B's rows by
     line id)."""
     (name_a, folder_a), (name_b, folder_b) = reads
     record_a, rows_a = load_read(name_a, folder_a)
     record_b, rows_b = load_read(name_b, folder_b)
+    check_complete(name_a, record_a)
+    check_complete(name_b, record_b)
     if record_a.get("catalogue_build") != record_b.get("catalogue_build"):
         raise AgreeError(f"{name_a} and {name_b} read different catalogue builds ({record_a.get('catalogue_build')}, "
                          f"{record_b.get('catalogue_build')})")
@@ -171,6 +180,7 @@ def sides(side_a, side_b):
         model, seen, rows_of_side = None, {}, []
         for name, folder in side:
             record, rows = load_read(name, folder)
+            check_complete(name, record)
             if first is None:
                 first_name, first = name, record
             elif record.get("catalogue_build") != first.get("catalogue_build"):

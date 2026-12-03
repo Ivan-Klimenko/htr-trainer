@@ -249,6 +249,12 @@ def judge(cfg, record, step, code, log):
         return code or 1, f"time limit {record['time_limit_minutes']} min"
     if (queue_home(cfg) / "stops" / record["name"]).exists():
         return code or 1, "stopped by ghtr queue stop"
+    if code is not None and code < 0:              # release 17: a signal death in plain words
+        try:
+            name = signal.Signals(-code).name
+        except ValueError:
+            name = "unknown signal"
+        return code, f"ended without a result: killed by signal {-code} ({name})"
     if code != 0:
         return code, None
     missing = [f for f in step.get("writes", []) if not Path(f).exists()]
@@ -268,7 +274,8 @@ def finish(cfg, record, gpu, code, reason=None):
     if reason:
         record["reason"] = reason
     with log_path(cfg, record["name"]).open("a", encoding="utf-8") as log:
-        log.write(f"job {record['name']} gpu {gpu} version {release.stamp()} exit {code}\n")
+        log.write(f"job {record['name']} gpu {gpu} version {release.stamp()} exit {code}"
+                  + (f": {reason}" if reason else "") + "\n")
     failed = code != 0 or bool(reason)
     move(cfg, record, "running", "failed" if failed else "done")
     if failed and record.get("package"):

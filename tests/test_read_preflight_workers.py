@@ -71,7 +71,8 @@ def test_part_one_is_not_pictured_again(sample_setup, taller_reader, tmp_path, c
     m = taller_reader
     monkeypatch.setattr(reading, "PART_SIZE", 2)
     monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)
-    calls, real_row = Counter(), reading.trainer_row
+    monkeypatch.setattr(reading, "KEEP_PICTURES", 2)     # corrected 2026-12-03 (release 17 keeps every part's pictures
+    calls, real_row = Counter(), reading.trainer_row     # up to KEEP_PICTURES): the bound at one part keeps this pin
 
     def trainer_row(line, *args, **kwargs):
         calls[line["label"]] += 1

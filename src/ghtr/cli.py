@@ -746,6 +746,8 @@ def cmd_trainset_build(args):
         built = catalogue.read_build(folder)
         print(f"catalogue build {build_name}: used as it is ({len(built.lines)} lines); the set's pictures next")
     else:
+        for card_id in args.card:                   # release 17: every card checked before a catalogue is built
+            cards.load(cfg, card_id)
         built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
         build_name, given = run_name(now), f"built from the stamp {args.stamp}"
         print(f"catalogue build {build_name}: done; the set's pictures next")
@@ -1524,5 +1526,6 @@ def main(argv=None):
     try:
         return args.run(args)
     except REFUSALS as e:
+        sys.stdout.flush()                          # release 17: what was printed first, so the refusal is last
         print(f"ghtr: {e}", file=sys.stderr)
         return 2
