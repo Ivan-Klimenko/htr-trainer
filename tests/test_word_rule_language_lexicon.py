@@ -129,9 +129,6 @@ PAIRS = [  # (line, class, read A, read B)
 ]
 GUARDED = {"an empty read": 1, "foreign letters": 1, "repeat loop": 1, "length ratio": 1,
            "character agreement under 0.75": 2}
-WORDS_A = pytest.mark.xfail(strict=True,
-                            reason="tests-first: the word rule's character agreement (2026-12-03)")
-
 
 def _cell(kept, guarded, decided, undecided, masked):
     return {"kept": kept, "guarded": guarded, "decided": decided, "undecided": undecided, "masked": masked}
@@ -157,7 +154,6 @@ def _agree_run(setup, capsys, name, undecided, tmp_path):
     return code, out, kept, json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
-@WORDS_A
 def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wm", "mask", tmp_path)
@@ -198,7 +194,6 @@ def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_se
     assert guarded[_label("w:g6")] == "character agreement under 0.75"
 
 
-@WORDS_A
 def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wf", "first", tmp_path)
@@ -221,7 +216,6 @@ def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup
 OUTSIDE = {"w:w7": [[7, 11]], "w:w8": [[4, 5]], "w:w9": [[5, 7]], "w:w10": [[0, 4]]}
 
 
-@WORDS_A
 @pytest.mark.parametrize("mode", ["mask", "first"])
 def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lexicon_setup, tmp_path, capsys, mode):
     """labels: Doubtful parts of machine labels
@@ -239,7 +233,6 @@ def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lex
         assert row["words"] == {"decided": 0, "undecided": 1, "masked": 1 if mode == "mask" else 0}, line
 
 
-@WORDS_A
 def test_the_lexicon_lookup_is_exact_never_case_mapped(lexicon_setup, tmp_path, capsys):
     """labels: Labels are NFC and never case-mapped
 
@@ -270,7 +263,6 @@ def test_the_word_rule_needs_a_lexicon(lexicon_setup, capsys):
 
 # --- (1) the lexicon input ------------------------------------------------------------------------------------------
 
-@WORDS_A
 def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     code, out, _, report = _agree_run(lexicon_setup, capsys, "wl", "mask", tmp_path)
@@ -280,7 +272,6 @@ def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup,
                                  "sha256": lexicon_setup["sha256"], "licence": LICENCE, "source": SOURCE}
 
 
-@WORDS_A
 @pytest.mark.parametrize("case, message", [
     ("not listed", "lexicon other-words: not listed in lexicons.toml"),
     ("not registered", "lexicons: not registered in"),

@@ -965,8 +965,8 @@ def cmd_labels_agree(args):
         raise InputRefused("--rule words needs --undecided mask|first: the owner's choice")
     if not words and (args.lexicon or args.undecided):
         raise InputRefused(f"{'--lexicon' if args.lexicon else '--undecided'} goes with --rule words")
-    if words and args.min_agreement is not None:
-        raise InputRefused("--min-agreement goes with the character rule, not --rule words")
+    if words and args.min_agreement is None:
+        raise InputRefused("--rule words needs --min-agreement A: the owner's choice")
     r = agree.min_agreement(args.min_agreement if args.min_agreement is not None else "1.0")
     names = [n.strip() for n in args.reads.split(",")]
     if len(names) != 2 or not all(names) or names[0] == names[1]:
@@ -980,7 +980,8 @@ def cmd_labels_agree(args):
         turns = None
     if words:
         listed, record = lexicon.load(cfg, args.lexicon)
-        kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check, turns=turns)
+        kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check, turns=turns,
+                                         at_least=r)
     else:
         kept, report = agree.agree(reads, args.name, r, check, turns=turns)
     folder = run_folder(cfg, "labels-agree", args.name)

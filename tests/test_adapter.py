@@ -395,6 +395,57 @@ def test_real_soup_deltas_by_the_library(tmp_path):
 
 
 @pytest.mark.real_model
+@pytest.mark.limits(peak_gb=60, minutes=30)
+def test_real_soup_of_members_with_different_seeds_through_soup_make(sample_setup):
+    """soups: An average of models is the exact mean of their changes
+
+    Added 2026-12-03 (release 8): the soups we make. Two real members on the registered base, trained two steps from
+    different seeds (so different LoRA initialisations, different starts), as training runs under the output root;
+    soups.make accepts them by their shared base, records the base and each member's init, and the concatenated
+    adapter's delta weight, as the pinned peft computes it, equals the mean of the two members' changes on sampled
+    modules (the first member alone, a planted control, is far from it)."""
+    from ghtr import adapter, models, soups
+    from ghtr.config import load
+
+    cfg = load(sample_setup["config"])
+    out = sample_setup["output_root"]
+    plan = out / "trainsets" / "T1" / "plan.json"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(json.dumps({"picture_kind": "V2/2", "picture_rule": None}), encoding="utf-8")
+    folders, inits = [], []
+    for seed, name in ((1, "r-s1"), (2, "r-s2")):
+        model = _moved(_model(seed=seed))
+        folder = out / "train" / name
+        folder.mkdir(parents=True)
+        model.save(folder / "model.pt")
+        inits.append(model.init_identity())
+        (folder / "receipt.json").write_text(json.dumps({
+            "trainset": "T1", "starting_model": {"kind": "the base with a seeded LoRA init", "sha256": inits[-1]},
+            "recipe": {"model": models.REAL, "seed": seed}, "charset": None,
+            "processor": model.processor_settings()}), encoding="utf-8")
+        (folder / "result.json").write_text(json.dumps({"model_sha256": model.hash()}), encoding="utf-8")
+        folders.append(folder)
+        del model
+    assert inits[0] != inits[1]                                              # two different starts
+    record = soups.make(cfg, "r-soup", folders)
+    assert record["base_sha256"] == _real()["sha256"]
+    assert [m["init"] for m in record["members"]] == inits
+    states = [adapter.load(f / "model.pt") for f in folders]
+    soup = models.load(record["folder"] / "model.pt")
+    layers = {name: module for name, module in soup.net.named_modules() if hasattr(module, "get_delta_weight")}
+    picked = [n for n in states[0]["targets"] if n.endswith(("layers.0.self_attn.q_proj", "mlp.down_proj"))][:2]
+    picked += [n for n in states[0]["targets"] if "visual" in n][:2]
+    for target in picked:
+        layer = next(m for n, m in layers.items() if n.endswith(target))
+        got = layer.get_delta_weight("default").to(torch.float32).cpu()
+        want = ((adapter.change(states[0], target) + adapter.change(states[1], target)) / 2).to(torch.float32)
+        tolerance = 1e-5 * float(want.abs().max()) + 1e-8
+        assert float((got - want).abs().max()) <= tolerance, target
+        alone = adapter.change(states[0], target).to(torch.float32)
+        assert float((alone - want).abs().max()) > 100 * tolerance, target       # the control separates
+
+
+@pytest.mark.real_model
 @pytest.mark.limits(peak_gb=4, minutes=15)
 def test_real_soup_read_path_separates_wrong_soups(tmp_path, record_property):
     """soups: An average of models is the exact mean of their changes

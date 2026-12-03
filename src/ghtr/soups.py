@@ -2,8 +2,10 @@
 
 A soup is its members' shared start plus the mean of their changes from it, recorded with its members, their model
 hashes, the start and the picture view. Members must share the model, its character set and settings, and the start;
-for the tiny sample model the start is its random initialisation (the real model's adapter rank and target modules
-come with level 2). A soup whose members trained on different pictures has no view by rule: the round states it.
+for the tiny sample model the start is its random initialisation. The real model's soup is the concatenated adapter,
+exactly the mean of the members' changes whatever their LoRA initialisations, so its members must share the base (its
+sha256 in each member's saved model record) and not the start; the record names the base and each member's init
+(release 8). A soup whose members trained on different pictures has no view by rule: the round states it.
 
 A round's candidates and predictions are written once, before any read; a candidate read later is shown late and
 counted. The call is "better" only when the paired document interval against each of the top three excludes 0. The veto
@@ -42,16 +44,25 @@ def member(cfg, folder):
     receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
     result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
     plan = json.loads((existing_run(cfg, "trainsets", receipt["trainset"]) / "plan.json").read_text(encoding="utf-8"))
-    return {"run": folder.name, "folder": folder, "model_sha256": result["model_sha256"],
+    base = None
+    if receipt["recipe"]["model"] == models.REAL:      # the base the adapter was trained on, from its model record
+        from . import real
+
+        base = json.loads((folder / "model.pt" / real.MODEL_FILE).read_text(encoding="utf-8"))["base"]["sha256"]
+    return {"run": folder.name, "folder": folder, "model_sha256": result["model_sha256"], "base": base,
             "start": receipt["starting_model"]["sha256"], "model": receipt["recipe"]["model"],
             "charset": receipt["charset"], "processor": receipt["processor"], "seed": receipt["recipe"]["seed"],
             "view": plan["picture_kind"], "picture_ends": (plan.get("picture_rule") or {}).get("ends")}
 
 
 def check_members(found):
+    """Members share the model, its character set and processor, and the start (the tiny model) or the base (the real
+    model: the concatenated adapter is the mean of the changes whatever the LoRA initialisations)."""
     if len(found) < 2:
         raise SoupError("a soup needs at least two members")
-    for key, what in (("start", "start from different models"), ("model", "are different models"),
+    real = any(m["model"] == models.REAL for m in found)
+    first = ("base", "train on different bases") if real else ("start", "start from different models")
+    for key, what in (first, ("model", "are different models"),
                       ("charset", "have different character sets"), ("processor", "see pictures differently")):
         if len({json.dumps(m[key], sort_keys=True) for m in found}) > 1:
             named = ", ".join(f"{m['run']} ({key} {str(m[key])[:12]})" for m in found)
@@ -85,6 +96,10 @@ def make(cfg, name, members, stated_view=None):
     record = {"name": name, "members": [{"run": m["run"], "model_sha256": m["model_sha256"]} for m in found],
               "start": first["start"], "method": method, "view": view, "stated_view": stated_view,
               "model_sha256": digest, "package": release.stamp()}
+    if first["model"] == models.REAL:               # the shared base and each member's own LoRA initialisation
+        record.update({"start": None, "base_sha256": first["base"],
+                       "members": [{"run": m["run"], "model_sha256": m["model_sha256"], "init": m["start"]}
+                                   for m in found]})
     if any(m["picture_ends"] for m in found):        # named rules; a soup of legacy sets keeps its record as it was
         record["member_picture_ends"] = [m["picture_ends"] for m in found]
     (folder / "soup.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

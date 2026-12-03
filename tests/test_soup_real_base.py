@@ -1,4 +1,4 @@
-"""A real soup's members share the base, not the LoRA initialisation (release 8, 2026-12-03; tests first).
+"""A real soup's members share the base, not the LoRA initialisation (release 8, 2026-12-03).
 
 Found on the server: `ghtr soup make soup-A-4 --members A-s1,A-s2,A-s3,A-s4` was refused, "members start from
 different models: ...", because soups.member takes receipt["starting_model"]["sha256"], which for the real model is the
@@ -13,9 +13,6 @@ member's initialisation. Members on different bases are refused by name. The tin
 import json
 
 import pytest
-
-REAL_BASE = pytest.mark.xfail(strict=True,
-                              reason="tests-first: a real soup's members share the base, not the LoRA init (2026-12-03)")
 
 BASE_A, BASE_B = "a" * 64, "b" * 64
 
@@ -53,7 +50,6 @@ def _stand_in_average(monkeypatch):
     monkeypatch.setattr(real, "save_soup", save_soup)
 
 
-@REAL_BASE
 def test_real_members_with_different_inits_on_one_base_make_a_soup(sample_setup, monkeypatch):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups
@@ -69,7 +65,6 @@ def test_real_members_with_different_inits_on_one_base_make_a_soup(sample_setup,
     assert record["view"] == "V2/2"
 
 
-@REAL_BASE
 def test_real_members_on_different_bases_are_refused_by_name(sample_setup, monkeypatch):
     """soups: An average of models is the exact mean of their changes"""
     from ghtr import soups

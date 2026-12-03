@@ -10,7 +10,8 @@ for R 1.0 / 0.95 / 0.9 / 0.8 by length band and, with a check set (line -> class
 The word rule (`agree_words`) aligns the reads over tokens (Georgian-letter runs, digit runs, single other characters);
 a registered lexicon decides a 1:1 place of two Georgian words when exactly one of them is in it (count >= the floor);
 every other differing place is undecided, masked as doubt or left as the first read's by the owner's choice; guarded
-lines (an empty read, foreign letters, a repeat loop, the length ratio, too many differences) are left out. Every line
+lines (an empty read, foreign letters, a repeat loop, the length ratio, the character agreement under A) are left
+out. Every line
 is tagged by its share of Georgian letters (GEORGIAN_AT_LEAST, MIXED_AT_LEAST), never removed.
 """
 import difflib
@@ -253,9 +254,11 @@ TOKEN = re.compile(f"(?P<word>[{GEORGIAN_LETTERS}]+)|(?P<digits>[0-9]+)|(?P<othe
 FOREIGN = re.compile("[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0400-\u04ff]")   # Latin and Cyrillic letters
 LOOP = re.compile(r"(.{2,}?)\1{3,}")
 RATIO = (0.67, 1.5)                     # the first read's length over the second's
-MAX_PLACES = 10                         # this many differing places or more: out
-MAX_SHARE = 0.4                         # more than this share of the first read's letters in differing tokens: out
-GUARDS = ("an empty read", "foreign letters", "repeat loop", "length ratio", "too many differences")
+GUARDS = ("an empty read", "foreign letters", "repeat loop", "length ratio")   # then "character agreement under A"
+
+
+def agreement_guard(at_least):
+    return f"character agreement under {at_least:g}"
 UNDECIDED = ("mask", "first")
 WORDS_ALIGNMENT = ("tokens: a run of Georgian letters, a run of digits, or one other character that is not a space; "
                    "aligned by difflib.SequenceMatcher (autojunk off); a 1:1 place of two Georgian words is decided "
@@ -268,7 +271,9 @@ def tokens(text):
     return [(m.group(), m.start(), m.end(), m.lastgroup) for m in TOKEN.finditer(text)]
 
 
-def guard_of(a, b, places, differing_letters):
+def guard_of(a, b, at_least=None):
+    """The first guard a pair meets, in order; the last, the aligned character agreement of the two raw reads (as the
+    character rule computes it, before any lexicon edit), under `at_least`."""
     if not a.strip() or not b.strip():
         return GUARDS[0]
     if FOREIGN.search(a) or FOREIGN.search(b):
@@ -277,25 +282,24 @@ def guard_of(a, b, places, differing_letters):
         return GUARDS[2]
     if not RATIO[0] <= len(a) / len(b) <= RATIO[1]:
         return GUARDS[3]
-    if places is not None and (places >= MAX_PLACES or differing_letters > MAX_SHARE * letters(a)):
-        return GUARDS[4]
+    if at_least is not None and compare(a, b)[0] < at_least:
+        return agreement_guard(at_least)
     return None
 
 
-def by_words(a, b, words, floor, undecided):
+def by_words(a, b, words, floor, undecided, at_least):
     """-> (guard, None) or (None, {text, doubt, words: {decided, undecided, masked}}) for two NFC reads."""
-    early = guard_of(a, b, None, 0)
-    if early:
-        return early, None
+    guard = guard_of(a, b, at_least)
+    if guard:
+        return guard, None
     ta, tb = tokens(a), tokens(b)
     matcher = difflib.SequenceMatcher(None, [t[0] for t in ta], [t[0] for t in tb], autojunk=False)
-    decided, open_places, spans, edits, differing = 0, 0, [], [], 0
+    decided, open_places, spans, edits = 0, 0, [], []
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
         if tag == "replace" and i2 - i1 == j2 - j1:
             for x, y in zip(ta[i1:i2], tb[j1:j2]):
-                differing += letters(x[0])
                 if x[3] == y[3] == "word" and (words.get(x[0], 0) >= floor) != (words.get(y[0], 0) >= floor):
                     decided += 1
                     if words.get(y[0], 0) >= floor:
@@ -305,15 +309,11 @@ def by_words(a, b, words, floor, undecided):
                     spans.append([x[1], x[2]])
         elif tag in ("replace", "delete"):
             open_places += i2 - i1
-            differing += sum(letters(x[0]) for x in ta[i1:i2])
             spans.append([ta[i1][1], ta[i2 - 1][2]])
         else:                                       # an insertion: the first read's token before it (after: at start)
             anchor = ta[i1 - 1] if i1 > 0 else ta[i1]
             open_places += 1
             spans.append([anchor[1], anchor[2]])
-    late = guard_of(a, b, decided + open_places, differing)
-    if late:
-        return late, None
     text = a
     for start, end, word in sorted(edits, reverse=True):
         delta = len(word) - (end - start)
@@ -343,7 +343,8 @@ def _words_add(cell, guard, counts):
         cell[key] += counts[key]
 
 
-def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None, turns=None):
+def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None, turns=None,
+                at_least=None):
     """The word rule: reads [(name, folder), (name, folder)], the lexicon's words and record, "mask" or "first" ->
     (the kept rows, the report). A guarded line is out: an unread line has no base label to fall back to."""
     from .lexicon import FLOOR
@@ -351,9 +352,12 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
     floor = FLOOR if floor is None else floor
     if undecided not in UNDECIDED:
         raise AgreeError(f"--undecided {undecided}: give mask or first")
+    if at_least is None:
+        raise AgreeError("--rule words needs --min-agreement A: the owner's choice")
     (name_a, name_b), record_a, rows_a, by_b = paired(reads)
     how = "masked" if undecided == "mask" else "as the first read"
-    rule = f"words by lexicon {lexicon_record['name']} (count >= {floor}); undecided places {how} ({name_a}, {name_b})"
+    rule = (f"words by lexicon {lexicon_record['name']} (count >= {floor}), character agreement at least "
+            f"{at_least:g}; undecided places {how} ({name_a}, {name_b})")
     kept, lines, total = [], [], _words_cell()
     by_class, by_band = {}, {b: _words_cell() for b in BANDS}
     for row_a in rows_a:
@@ -361,7 +365,7 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
         a = unicodedata.normalize("NFC", row_a["text"] or "")
         b = unicodedata.normalize("NFC", row_b["text"] or "")
         label, count = row_a["label"], letters(a)
-        guard, made = by_words(a, b, words, floor, undecided)
+        guard, made = by_words(a, b, words, floor, undecided, at_least)
         if guard is None and row_a["cut"] != row_b["cut"]:
             guard = OTHER_CUTS
         cls = (check or {}).get(label, "not in the check set") if check else None
@@ -379,8 +383,9 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
                          "words": counts})
     report = {"reads": [name_a, name_b], "catalogue_build": record_a.get("catalogue_build"), "rule": rule,
               "undecided": undecided, "alignment": WORDS_ALIGNMENT, "lexicon": lexicon_record, "lexicon_floor": floor,
-              "guards": {"order": list(GUARDS), "length ratio": list(RATIO), "too many differences":
-                         f">= {MAX_PLACES} differing places, or > {MAX_SHARE:.0%} of the first read's letters",
+              "guards": {"order": list(GUARDS) + [agreement_guard(at_least)], "length ratio": list(RATIO),
+                         "character agreement": f"the two raw NFC reads aligned by difflib, matched characters / the "
+                                                f"longer read, before any lexicon edit, at least {at_least:g}",
                          "repeat loop": LOOP.pattern, "out": "a guarded line is left out: an unread line has no "
                                                              "base label to fall back to"},
               "letters": "characters other than spaces, of the first read",

@@ -1,4 +1,4 @@
-"""The word rule's last guard is the character agreement (release 8, 2026-12-03; tests first).
+"""The word rule's last guard is the character agreement (release 8, 2026-12-03).
 
 Under `--rule words` the guard "too many differences" (10 or more places, or more than 40 % of the letters) is gone; the
 last guard is "character agreement under A": the aligned character ratio of the two raw NFC reads (difflib, matched /
@@ -13,8 +13,6 @@ import pytest
 
 from test_read_lines_agree import _label, _planted_read, _run
 from test_word_rule_language_lexicon import g, lexicon_setup  # noqa: F401  (the registered made-up lexicon)
-
-AGREEMENT = pytest.mark.xfail(strict=True, reason="tests-first: the word rule's character agreement (2026-12-03)")
 
 ROWS = [  # (line, class, read A, read B)
     ("a:n1", "handwriting", g("gamarjoba"), g("gamarjeba")),         # one wrong letter of nine: agreement 0.889
@@ -36,7 +34,6 @@ def _agree(setup, capsys, name, *extra):
     return code, out, kept, json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
-@AGREEMENT
 def test_one_wrong_letter_in_a_nine_letter_word_is_kept_at_0_8(lexicon_setup, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree(lexicon_setup, capsys, "w08", "--min-agreement", "0.8")
@@ -50,7 +47,6 @@ def test_one_wrong_letter_in_a_nine_letter_word_is_kept_at_0_8(lexicon_setup, ca
     assert "too many differences" not in json.dumps(report)
 
 
-@AGREEMENT
 @pytest.mark.parametrize("at_least, kept_it", [("0.8", True), ("0.81", False)])
 def test_a_pair_at_exactly_the_agreement_is_kept_and_just_under_it_is_guarded(lexicon_setup, capsys, at_least,
                                                                               kept_it):
@@ -64,7 +60,6 @@ def test_a_pair_at_exactly_the_agreement_is_kept_and_just_under_it_is_guarded(le
             f"character agreement under {at_least}"
 
 
-@AGREEMENT
 def test_the_word_rule_needs_its_agreement(lexicon_setup, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, _, _ = _agree(lexicon_setup, capsys, "wnone")
