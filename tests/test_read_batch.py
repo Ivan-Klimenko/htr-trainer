@@ -72,10 +72,7 @@ def _watch_reads(monkeypatch):
 # width order pays over many batches; at most 512 lines at the ceiling of 64); before: default 56
 @pytest.mark.parametrize("batch, part_size, sizes", [
     ("2", 50, [2, 2, 1]), ("4", 52, [4, 1]),
-    pytest.param(None, 64, [5], marks=pytest.mark.xfail(strict=True, reason="tests-first: a part of at least eight "
-                                                                             "batches (2026-12-03)")),
-    pytest.param("64", 512, [5], marks=pytest.mark.xfail(strict=True, reason="tests-first: a part of at least eight "
-                                                                              "batches (2026-12-03)"))])
+    (None, 64, [5]), ("64", 512, [5])])
 def test_a_named_read_states_its_batch_and_reads_in_batches(sample_setup, taller_reader, tmp_path, capsys,
                                                             monkeypatch, batch, part_size, sizes):
     """reading: Reads say how they were made"""
@@ -147,6 +144,7 @@ def test_each_part_records_its_times_and_lines(sample_setup, taller_reader, tmp_
     from ghtr import reading
 
     monkeypatch.setattr(reading, "PART_SIZE", 2)
+    monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)    # corrected 2026-12-03 (release 8): parts of 2 lines
     code, out = _read(sample_setup, capsys, _lines(taller_reader, tmp_path), "rt", "--batch", "2")
     assert code == 0, out
     log = _record(sample_setup, "rt")["parts_log"]

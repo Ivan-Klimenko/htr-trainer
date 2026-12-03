@@ -393,6 +393,17 @@ BATCH_CEILING = 64                      # the largest batch a named read may sta
 BATCHED = "by width, narrowest first"   # the order a part's pictures go to the model in; rows keep the file's order
 
 
+BATCHES_PER_PART = 8                    # a part holds at least this many batches, so the width order pays
+
+
+def part_size_for(batch):
+    """The larger of PART_SIZE and BATCHES_PER_PART batches, rounded up to a multiple of the batch (64 at the default
+    8; 512 at the ceiling)."""
+    import math
+
+    return math.ceil(max(PART_SIZE, BATCHES_PER_PART * batch) / batch) * batch
+
+
 def check_batch(batch):
     """A named read's batch: at least 1, at most BATCH_CEILING."""
     if batch < 1:
@@ -467,15 +478,14 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
     `make_folder()` gives the read's new folder just before the first model read (read.json, state "reading"); a line
     whose picture cannot be made for a named cause is written not read; a read where no line could be pictured is
     refused and writes nothing; any other error stops the read, read.json saying "stopped". The model reads `batch`
-    pictures at a time, narrowest first (the rows keep the file's order); a part is PART_SIZE rounded up to the batch;
+    pictures at a time, narrowest first (the rows keep the file's order); a part is part_size_for(batch) lines;
     each part's times are recorded (parts_log) -> the read record."""
-    import math
     from datetime import datetime, timezone
 
     from .catalogue import read_build
 
     check_batch(batch)
-    part_size = math.ceil(PART_SIZE / batch) * batch
+    part_size = part_size_for(batch)
     run = Path(train_run)
     name = name or run.name
     soup = None

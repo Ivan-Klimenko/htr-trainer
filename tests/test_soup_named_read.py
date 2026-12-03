@@ -51,6 +51,7 @@ def test_a_soup_reads_named_lines_with_its_own_model_by_its_members_rule(sample_
 
     s = soup_lines
     monkeypatch.setattr(reading, "PART_SIZE", 2)
+    monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)    # corrected 2026-12-03 (release 8): parts of 2 lines
     loaded, real = [], models.load
 
     def spy(path, *args, **kwargs):

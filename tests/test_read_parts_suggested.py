@@ -129,6 +129,7 @@ def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, talle
 
     m = taller_reader
     monkeypatch.setattr(reading, "PART_SIZE", 2)
+    monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)    # corrected 2026-12-03 (release 8): parts of 2 lines
     real_make_row = real_rows.make_row
 
     def make_row(line, *args, **kwargs):
@@ -193,6 +194,7 @@ def test_a_named_read_goes_part_by_part_holding_one_parts_pictures(sample_setup,
 
     m = taller_reader
     monkeypatch.setattr(reading, "PART_SIZE", 2)
+    monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)    # corrected 2026-12-03 (release 8): parts of 2 lines
     folder = sample_setup["output_root"] / "reads" / "rP"
     events, seen_at_read = _watch(monkeypatch, folder)
     # corrected 2026-12-03 (release 7: a part is PART_SIZE rounded up to the batch): --batch 2 keeps
@@ -217,6 +219,7 @@ def test_a_stopped_read_keeps_its_parts_and_its_name_and_the_rest_is_read_under_
 
     m = taller_reader
     monkeypatch.setattr(reading, "PART_SIZE", 2)
+    monkeypatch.setattr(reading, "BATCHES_PER_PART", 1)    # corrected 2026-12-03 (release 8): parts of 2 lines
     folder = sample_setup["output_root"] / "reads" / "rS"
     _watch(monkeypatch, folder, stop_at=2)                                        # part 2 stops
     lines = _lines_file(m, tmp_path, FIVE)
