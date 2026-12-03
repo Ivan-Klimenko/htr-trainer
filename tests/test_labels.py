@@ -97,10 +97,16 @@ def test_label_order(labels_setup):
     assert (l01["text"], l01["label_source"]) == ("გამარჯობა, ჩემო მეგობარო", "owner")   # the owner's text first
     assert (l03["text"], l03["label_source"], l03["weight_name"]) == (L03, "arbiter", "machine")
     put([], base_rows=[_row(method="base/1", guard="kept")])                # no arbiter reading: the kept base label
-    [l03] = _by_label(_build(labels_setup), "docB/p1/l02")
+    # corrected 2026-12-03 (release 2, research: a training line takes only the card's method; no fallback to another
+    # method's base label): the base label is taken on a card naming base/1; on the arbiter/1 card the line is out by
+    # name. before: the arbiter/1 card took the kept base/1 label, and dropped it as "base label not kept by its guard"
+    ts = _build(labels_setup)
+    assert not _by_label(ts, "docB/p1/l02")
+    assert ts.plan["exclusions"]["no reading of the card's label method arbiter/1"] == 1
+    [l03] = _by_label(_build(labels_setup, {**PARAMS, "label_method": "base/1"}), "docB/p1/l02")
     assert l03["label_source"] == "base"
     put([], base_rows=[_row(method="base/1", guard="dropped")])
-    ts = _build(labels_setup)
+    ts = _build(labels_setup, {**PARAMS, "label_method": "base/1"})
     assert not _by_label(ts, "docB/p1/l02") and ts.plan["exclusions"]["base label not kept by its guard"] == 1
 
 

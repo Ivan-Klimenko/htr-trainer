@@ -23,10 +23,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-DOUBLES = pytest.mark.xfail(strict=True,
-                            reason="tests-first: release 2 (the card's label method only; a soup reads named lines) "
-                                   "(2026-12-03)")
-
 from conftest import stamp_for, sync_exports
 from test_read_lines_agree import _run
 
@@ -69,7 +65,6 @@ def _pairs(folder):
     return listing, {tuple(p["lines"]): p for p in listing["pairs"]}
 
 
-@DOUBLES
 def test_the_doubles_are_listed_with_their_numbers_and_the_line_left_out(doubled, capsys):
     """catalogue: Every piece of owner work is accounted for"""
     s = doubled
@@ -101,7 +96,6 @@ def test_the_doubles_are_listed_with_their_numbers_and_the_line_left_out(doubled
     assert code == 2 and "run name already used: doubles/d1" in out, out           # written once
 
 
-@DOUBLES
 def test_the_lines_set_aside_as_doubles_are_counted_out_of_a_training_set(doubled, capsys):
     """training-set: The plan is what the trainer reads"""
     import tomllib
@@ -133,7 +127,6 @@ def test_the_lines_set_aside_as_doubles_are_counted_out_of_a_training_set(double
     assert not labels & set(out_lines) and {"docA/p1/l01", "docA/p1/l04"} <= labels
 
 
-@DOUBLES
 @pytest.mark.parametrize("inside, listed", [("0.5", False), ("0.49", True)])
 def test_contained_means_more_than_the_stated_share(doubled, capsys, inside, listed):
     """catalogue: Every piece of owner work is accounted for
@@ -153,7 +146,6 @@ def test_contained_means_more_than_the_stated_share(doubled, capsys, inside, lis
         assert pair["leave_out"] == "docA/p1/l09"
 
 
-@DOUBLES
 @pytest.mark.parametrize("argv, message", [
     ([], "the following arguments are required: --inside"),
     (["--inside", "0"], "--inside 0: give a share above 0 and at most 1"),
@@ -167,7 +159,6 @@ def test_the_inside_share_is_required_and_bounded(doubled, capsys, argv, message
     assert not (s["output_root"] / "doubles" / "dx").exists()
 
 
-@DOUBLES
 def test_of_two_lines_without_text_the_shape_decides_and_each_line_is_left_out_once(doubled, capsys):
     """catalogue: Every piece of owner work is accounted for
 

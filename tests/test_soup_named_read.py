@@ -1,4 +1,4 @@
-"""A soup reads named lines (release 2, 2026-12-03; tests first).
+"""A soup reads named lines (release 2, 2026-12-03).
 
 `ghtr read --soup NAME --lines FILE --name N` reads named catalogue lines with a soup's own model (its model.pt, by the
 loader `read --soup` uses), by the picture rule its members trained with: taken from each member's receipt and its
@@ -15,10 +15,6 @@ import pytest
 from test_read_lines_agree import _run
 from test_soup_cli import two_runs  # noqa: F401  (run_a, run_b under the output root's train folder)
 from test_train import _variant, ready  # noqa: F401
-
-SOUPREAD = pytest.mark.xfail(strict=True,
-                             reason="tests-first: release 2 (the card's label method only; a soup reads named lines) "
-                                    "(2026-12-03)")
 
 LABELS = ["docA/p1/l01", "docA/p1/l02", "docB/p1/l01"]
 
@@ -46,7 +42,6 @@ def _record(sample_setup, name):
     return json.loads((sample_setup["output_root"] / "reads" / name / "read.json").read_text(encoding="utf-8"))
 
 
-@SOUPREAD
 def test_a_soup_reads_named_lines_with_its_own_model_by_its_members_rule(sample_setup, soup_lines, capsys,
                                                                          monkeypatch):
     """reading: Read the way the model trained"""
@@ -90,7 +85,6 @@ def test_a_soup_reads_named_lines_with_its_own_model_by_its_members_rule(sample_
     assert pictures == {r["label"]: r["picture_sha256"] for r in ra_rows}        # the members' pictures
 
 
-@SOUPREAD
 def test_a_soup_whose_members_read_with_different_rules_is_refused_by_name(sample_setup, soup_lines, capsys):
     """reading: Read the way the model trained"""
     from ghtr import train
@@ -108,7 +102,6 @@ def test_a_soup_whose_members_read_with_different_rules_is_refused_by_name(sampl
     assert not (sample_setup["output_root"] / "reads" / "rv").exists()
 
 
-@SOUPREAD
 def test_soup_with_train_is_refused_for_named_lines(sample_setup, soup_lines, capsys):
     """reading: Reads say how they were made"""
     s = soup_lines

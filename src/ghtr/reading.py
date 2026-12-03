@@ -324,6 +324,32 @@ def run_rule(cfg, train_run):
     return plan, plan["params"], plan["picture_kind"], ends_named(plan["params"])
 
 
+SOUP_RULE_FROM = "the members' receipts and their training sets' plans"
+
+
+def member_height(run):
+    """The letter height a member trained at, from its receipt's processor."""
+    processor = json.loads((Path(run) / "receipt.json").read_text(encoding="utf-8")).get("processor") or {}
+    return processor.get("line_height", processor.get("height"))
+
+
+def soup_named_rule(cfg, soup_folder):
+    """A soup's picture rule for named lines: its members' (each from its receipt and its training set's plan, the plan
+    sha-checked as for a run), when they all share one (picture kind, end rule, read height); refused by name otherwise.
+    -> (the first member's plan, its params, the kind, the end rule, the soup record)."""
+    soup = json.loads((Path(soup_folder) / "soup.json").read_text(encoding="utf-8"))
+    rules = []
+    for member in soup["members"]:
+        folder = existing_run(cfg, "train", member["run"])
+        plan, params, kind, ends = run_rule(cfg, folder)
+        rules.append((member["run"], (kind, ends, member_height(folder)), plan, params))
+    if len({rule for _, rule, _, _ in rules}) > 1:
+        shown = "; ".join(f"{run}: {k}, ends {e or 'as FC1b'}, height {h}" for run, (k, e, h), _, _ in rules)
+        raise ReadError(f"members read with different rules: {shown}")
+    _, (kind, ends, _), plan, params = rules[0]
+    return plan, params, kind, ends, soup
+
+
 def trainer_row(line, params, kind, ends, pages):
     """(the row the set build would make for the line, its picture): real_rows.make_row's for a line with the owner's
     text, machine_rows.make_machine_row's (the current cut) for a line without."""
@@ -392,21 +418,31 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
 
     run = Path(train_run)
     name = name or run.name
-    plan, params, kind, ends = run_rule(cfg, run)
+    soup = None
+    if (run / "soup.json").is_file():               # a soup: its members' shared rule
+        plan, params, kind, ends, soup = soup_named_rule(cfg, run)
+    else:
+        plan, params, kind, ends = run_rule(cfg, run)
     build = Path(catalogue_folder).name
     lines = read_build(catalogue_folder).lines
     missing = [i for i in ids if i not in lines]
     if missing:
         raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
     model, view, _, extra = model_of(cfg, run)
-    result, _ = trained_with(cfg, run)
+    if soup is not None:
+        extra = {**extra, "soup": {**extra["soup"], "members": soup["members"]}}
+        trainsets = [json.loads((existing_run(cfg, "train", m["run"]) / "result.json").read_text(encoding="utf-8"))
+                     ["inputs"]["trainset"] for m in soup["members"]]
+    else:
+        trainsets = trained_with(cfg, run)[0]["inputs"]["trainset"]
     pages = page_store(cfg)
     parts = [ids[i:i + PART_SIZE] for i in range(0, len(ids), PART_SIZE)]
     record = {"kind": NAMED_LINES, "read": NAMED_LINES, "official": False, "train_run": run.name,
               "model_sha256": model.hash(), "model": model.name, **extra, "view": view, "picture_kind": kind,
               "read_height": model.read_height(), "model_input_height": None, "test_version": None,
-              "catalogue_build": build, "trainset": result["inputs"]["trainset"],
-              "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(), "from": RULE_FROM},
+              "catalogue_build": build, "trainset": trainsets,
+              "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(),
+                       "from": SOUP_RULE_FROM if soup is not None else RULE_FROM},
               "package": release.stamp(), "lines": len(ids), "part_size": PART_SIZE, "parts": len(parts),
               "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0}}
     folder, waiting, heights = None, [], set()

@@ -13,7 +13,7 @@ import tomllib
 from . import empty, synth
 from .loader import read_manifest
 from .machine_rows import (without_writer, cap_writers, check_accounting, doubt_masked, filter_machine, machine_mask,
-                           machine_outcome, machine_plan, make_machine_row, readings)
+                           machine_outcome, machine_plan, make_machine_row, readings, validation_labels)
 
 from . import split as split_roles
 from .cuts import PICTURE_KIND
@@ -162,7 +162,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         why = flag_exclusion(line, tags, empty_on)
         reading = None
         if not why and has_readings:
-            reading, why = machine_outcome(line, method)
+            reading, why = machine_outcome(line, method, line["role"])
             if reading is None and why is None:
                 continue                                  # neither in nor counted: the accounting check stops the build
         if why and has_readings:
@@ -292,6 +292,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
                      (synthetic, synthetic_validation, section))
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
+    if params.get("label_method"):                  # the validation labels' method(s), in one line
+        plan["machine"]["validation_labels"] = validation_labels(params["label_method"], validation)
     check_masks(plan["machine"], params)
     plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)

@@ -27,8 +27,9 @@ def today_readings(line, method):
         if method else []
 
 
-def today_outcome(line, method):
-    """machine_rows.machine_outcome at v0.2.40."""
+def today_outcome(line, method, role=None):
+    """machine_rows.machine_outcome at v0.2.40 (corrected 2026-12-03: it takes the role the set build now passes, and
+    ignores it, as v0.2.40 did; before: (line, method))."""
     from ghtr import script
 
     if line["text"] is not None or line["starting_text"] is not None:
@@ -108,3 +109,12 @@ def test_a_p2f_card_builds_the_rows_it_builds_today(p2f_with_validation, monkeyp
     sources = {r["label"]: (r["label_source"], r.get("method")) for r in now.rows + now.validation}
     assert sources["docB/p1/l02"] == ("base", "p2f/1") and sources["docB/p1/l03"] == ("base", "p2f/1")
     assert sources["docV/p1/l03"] == ("base", "p2f-val/1")           # the validation line, by its own method
+
+
+def test_the_plan_states_the_validation_labels_method(p2f_with_validation):
+    """training-set: The plan is what the trainer reads
+
+    Added 2026-12-03 (research): the plan says in one line which method labelled the validation rows, and that the
+    card's method did not relabel them."""
+    ts = _build(p2f_with_validation)
+    assert ts.plan["machine"]["validation_labels"] == "p2f-val/1, not relabelled"

@@ -526,16 +526,17 @@ def cmd_labels_register(args):
     from . import label_register
 
     cfg = from_args(args.config)
-    file, count = label_register.register(cfg, args.agree_run, args.method, args.words)
+    file, count, relabelled, new = label_register.register(cfg, args.agree_run, args.method, args.words,
+                                                            args.readers_why)
     print(f"label method {args.method}: {count} rows from agreement run {args.agree_run} in machine_labels/{file} "
-          f"(pending the owner's review)")
+          f"({relabelled} relabelled, {new} new; pending the owner's review)")
     return 0
 
 
 def cmd_catalogue_doubles(args):
     from . import doubles
 
-    record = doubles.listing(from_args(args.config), args.name)
+    record = doubles.listing(from_args(args.config), args.name, args.inside)
     print(f"doubles {args.name}: {len(record['pairs'])} pairs in catalogue build {record['catalogue_build']}, "
           f"{len(record['left_out'])} lines to leave out, {len(record['for_a_look'])} for a look")
     return 0
@@ -868,12 +869,15 @@ def cmd_read(args):
 
 
 def read_named_lines(cfg, args):
-    """`read --lines`: named catalogue lines by a training run, its own rule as run; nothing else on the line."""
-    given = [name for name, value in (("--test", args.test), ("--soup", args.soup), ("--read", args.read)) if value]
-    if given or not args.train:
-        raise InputRefused(f"read --lines: {', '.join(given) or 'no --train'}: a read of named lines takes one training "
-                           "run (--train) and its own rule as run, nothing else")
-    run = existing_run(cfg, "train", args.train)
+    """`read --lines`: named catalogue lines by a training run or a soup, its own rule as run; nothing else on the
+    line."""
+    if args.train and args.soup:
+        raise InputRefused("read --lines: give --train RUN or --soup SOUP, not both")
+    given = [name for name, value in (("--test", args.test), ("--read", args.read)) if value]
+    if given or not (args.train or args.soup):
+        raise InputRefused(f"read --lines: {', '.join(given) or 'no --train or --soup'}: a read of named lines takes "
+                           "one training run (--train) or one soup (--soup) and its own rule as run, nothing else")
+    run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
     try:
         existing_run(cfg, "reads", args.name)
     except InputRefused:
@@ -887,8 +891,9 @@ def read_named_lines(cfg, args):
                                 lambda: run_folder(cfg, "reads", args.name), name=args.name)
     rule = record["rule"]
     print(f"read {args.name}: {record['counts']['read']} of {record['lines']} lines read "
-          f"({record['counts']['not read']} not read) of catalogue build {record['catalogue_build']} by model "
-          f"{args.train} (its rule as run: {rule['picture_kind']}, ends {rule['ends'] or 'as FC1b'}, "
+          f"({record['counts']['not read']} not read) of catalogue build {record['catalogue_build']} by "
+          f"{'model ' + args.train if args.train else 'soup ' + args.soup} (its rule as run: {rule['picture_kind']}, "
+          f"ends {rule['ends'] or 'as FC1b'}, "
           f"height {rule['read_height']})")
     return 0
 
@@ -1108,6 +1113,8 @@ def parser():
     b.set_defaults(run=cmd_catalogue_build)
     cd = cat.add_parser("doubles", help="list the latest build's lines whose current cuts cover the same writing")
     cd.add_argument("--name", required=True, help="the listing's name under the output root's doubles folder")
+    cd.add_argument("--inside", required=True, help="R in (0, 1]: contained when more than R of the smaller outline "
+                                                    "lies inside the larger (no default: a stated parameter)")
     cd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     cd.set_defaults(run=cmd_catalogue_doubles)
     ca = cat.add_parser("set-aside-doubles", help="record a listing's left-out lines as line tags of kind double")
@@ -1208,6 +1215,7 @@ def parser():
                     help="the agreement run's name under the output root's labels-agree folder")
     lr.add_argument("--method", required=True, help="the label method's name (e.g. agree/1)")
     lr.add_argument("--words", required=True, help="the owner's words (records/owner_words/NAME.txt) it rests on")
+    lr.add_argument("--readers-why", required=True, help="why these readers were chosen (for the card page)")
     lr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     lr.set_defaults(run=cmd_labels_register)
     ag = lb.add_parser("agree", help="keep the lines where two reads of named lines agree, as machine-label rows")

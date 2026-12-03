@@ -8,6 +8,7 @@ from . import script
 from .cuts import PICTURE_KIND
 from .pictures import baseline_of, ends_named, line_picture, row_ends
 from .real_rows import mask_of
+from .split import TRAINING_ROLES
 from .trainset_base import TrainSetError
 
 
@@ -17,11 +18,19 @@ def readings(line, method):
         if method else []
 
 
-def machine_outcome(line, method):
+def no_method_reading(method):
+    return f"no reading of the card's label method {method}"
+
+
+def machine_outcome(line, method, role=None):
     """-> (the reading that becomes the label, None) or (None, why the line takes no machine label): the order of
-    truth is the owner's text, the arbiter's reading on the current cut, a base label its guard keeps."""
+    truth is the owner's text, the arbiter's reading on the current cut, a base label its guard keeps. A training-role
+    line (`role`) takes only a reading of the card's label method: without one it is out, never falling back to
+    another method's base label (release 2, 2026-12-03); a validation line keeps its own method's base label."""
     if line["text"] is not None or line["starting_text"] is not None:
         return None, "owner text first"
+    if role in TRAINING_ROLES and not any(m["method"] == method for m in readings(line, method)):
+        return None, no_method_reading(method)
     arbiter = [m for m in readings(line, method) if m["method"] == method and m["kind"] == "arbiter"]
     chosen = arbiter[-1] if arbiter else [m for m in readings(line, method) if m["kind"] == "base"][-1]
     if chosen["cut"] != line["current_cut"]:
@@ -96,6 +105,14 @@ def machine_rows_out(rows, rule):
     """Machine-labelled rows a rule removes (the owner's rows are never removed by a filter); none until the labels
     link brings machine labels, and then counted here."""
     return sum(1 for row in rows if row["label_source"] != "owner" and rule(row))
+
+
+def validation_labels(method, validation):
+    """One line on the validation rows' machine labels: their method(s), and whether the card's method relabelled them."""
+    methods = sorted({r.get("method") for r in validation if r["label_source"] != "owner" and r.get("method")})
+    if not methods:
+        return "no machine labels"
+    return ", ".join(methods) + ("" if method in methods else ", not relabelled")
 
 
 def machine_plan(params, machine_in, machine_out, with_readings):
