@@ -152,11 +152,36 @@ def language_report(lines):
             "never": "a tag never removes a line"}
 
 
-def agree(reads, method, r=1.0, check=None):
-    """reads: [(name, folder), (name, folder)] -> (the kept rows, the report). `check`: line label -> class."""
+def turns_of(folder):
+    """line id -> the cutter's turn (0, 90, 180, 270) in a written catalogue build, or None without one."""
+    if folder is None or not (Path(folder) / "catalogue.jsonl").is_file():
+        return None
+    out = {}
+    for text in (Path(folder) / "catalogue.jsonl").read_text(encoding="utf-8").splitlines():
+        if text:
+            line = json.loads(text)
+            out[line["id"]] = line.get("turned") or 0
+    return out
+
+
+def by_turn(rows_a, kept_ids, turns, build):
+    """Kept and left-out counts by each line's turn in the reads' catalogue build."""
+    if turns is None:
+        return f"the catalogue build {build} is not in the output root: no turn split"
+    out = {}
+    for row in rows_a:
+        turn = turns.get(row["line_id"])
+        cell = out.setdefault(str(turn) if turn is not None else "unknown", {"kept": 0, "out": 0})
+        cell["kept" if row["line_id"] in kept_ids else "out"] += 1
+    return dict(sorted(out.items(), key=lambda kv: (not kv[0].isdigit(), int(kv[0]) if kv[0].isdigit() else 0)))
+
+
+def agree(reads, method, r=1.0, check=None, turns=None):
+    """reads: [(name, folder), (name, folder)] -> (the kept rows, the report). `check`: line label -> class; `turns`:
+    line id -> turn (turns_of), or None."""
     (name_a, name_b), record_a, rows_a, by_b = paired(reads)
     rule = rule_of(r, (name_a, name_b))
-    kept, lines, why = [], [], {}
+    kept, lines, why, kept_ids = [], [], {}, set()
     table = {str(t): {"all": _cell(), **{b: _cell() for b in BANDS}} for t in THRESHOLDS}
     classes = sorted(set(check.values())) if check else []
     by_class_table = {key: {c: _cell() for c in classes} for key in table}
@@ -201,12 +226,14 @@ def agree(reads, method, r=1.0, check=None):
             continue
         kept.append({"line": label, "cut": row_a["cut"], "method": method, "text": a,
                      "agreement": 1.0 if ratio == 1.0 else round(ratio, 6), "doubt": spans, "rule": rule})
+        kept_ids.add(row_a["line_id"])
     report = {"reads": [name_a, name_b], "catalogue_build": record_a.get("catalogue_build"), "rule": rule,
               "min_agreement": r, "alignment": "difflib.SequenceMatcher on the NFC texts, autojunk off; agreement = "
               "matched characters / the longer text's length; doubt = the differing spans in the first read's text, "
               "widened to whole words", "letters": "characters other than spaces, of the first read",
               "kept": len(kept), "dropped": len(rows_a) - len(kept), "why": why, "lines": lines, "table": table,
-              "language": language_report(lines)}
+              "language": language_report(lines),
+              "by_turn": by_turn(rows_a, kept_ids, turns, record_a.get("catalogue_build"))}
     if check:
         report["by_class"] = by_class
         report["table_by_class"] = by_class_table
@@ -309,7 +336,7 @@ def _words_add(cell, guard, counts):
         cell[key] += counts[key]
 
 
-def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None):
+def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None, turns=None):
     """The word rule: reads [(name, folder), (name, folder)], the lexicon's words and record, "mask" or "first" ->
     (the kept rows, the report). A guarded line is out: an unread line has no base label to fall back to."""
     from .lexicon import FLOOR
@@ -352,7 +379,9 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
               "letters": "characters other than spaces, of the first read",
               "kept": total["kept"], "dropped": len(rows_a) - total["kept"], "guarded": total["guarded"],
               "words": {k: total[k] for k in ("decided", "undecided", "masked")}, "by_band": by_band,
-              "lines": lines, "language": language_report(lines)}
+              "lines": lines, "language": language_report(lines),
+              "by_turn": by_turn(rows_a, {r["line_id"] for r, line in zip(rows_a, lines) if line["kept"]}, turns,
+                                 record_a.get("catalogue_build"))}
     if check:
         report["by_class"] = by_class
     return kept, report

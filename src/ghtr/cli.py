@@ -919,11 +919,16 @@ def cmd_labels_agree(args):
         raise InputRefused(f"--reads {args.reads}: give two different reads as A,B")
     check = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
     reads = [(n, existing_run(cfg, "reads", n)) for n in names]
+    build = agree.load_read(*reads[0])[0].get("catalogue_build")
+    try:
+        turns = agree.turns_of(existing_run(cfg, "catalogue", build)) if build else None
+    except InputRefused:                            # the reads' build is not in the output root: no turn split
+        turns = None
     if words:
         listed, record = lexicon.load(cfg, args.lexicon)
-        kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check)
+        kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check, turns=turns)
     else:
-        kept, report = agree.agree(reads, args.name, r, check)
+        kept, report = agree.agree(reads, args.name, r, check, turns=turns)
     folder = run_folder(cfg, "labels-agree", args.name)
     agree.write(folder, kept, report)
     why = "; ".join(f"{k} {v}" for k, v in sorted((report.get("why") or report.get("guarded") or {}).items())) \

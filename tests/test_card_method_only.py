@@ -27,9 +27,9 @@ def today_readings(line, method):
         if method else []
 
 
-def today_outcome(line, method, role=None):
-    """machine_rows.machine_outcome at v0.2.40 (corrected 2026-12-03: it takes the role the set build now passes, and
-    ignores it, as v0.2.40 did; before: (line, method))."""
+def today_outcome(line, method, role=None, validation_method=None):
+    """machine_rows.machine_outcome at v0.2.40 (corrected 2026-12-03: it takes the role and the validation method the
+    set build now passes, and ignores them, as v0.2.40 did; before: (line, method))."""
     from ghtr import script
 
     if line["text"] is not None or line["starting_text"] is not None:

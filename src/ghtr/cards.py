@@ -78,7 +78,8 @@ class Card:
     def trainset_params(self):
         params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
                   "card_sha256": self.sha256}
-        for name in ("label_method", "arbiter_masks", "picture_ends", "experiment"):
+        for name in ("label_method", "arbiter_masks", "picture_ends", "experiment", "keep_out",
+                     "validation_label_method"):
             if self.optional(name) is not None:
                 params[name] = self.value(name)
         if self.optional("view") is not None:            # the training set is made in the model's view
@@ -104,6 +105,7 @@ def load(cfg, card_id):
             if name not in fields["sources"]:
                 raise CardError(f"{card_id}: {name} has no source")
     check_method_changes(cfg, card_id, fields)
+    check_keep_out(cfg, card_id, fields)
     check_mean_steps(card_id, fields)
     sha = hashlib.sha256(data).hexdigest()
     if names_no_end_rule(fields):
@@ -259,6 +261,19 @@ def check_legacy(cfg, card_id):
     as FC1b's."""
     if card_id not in legacy_cards(cfg):
         raise CardError(f"{card_id}: names no end rule (picture_ends); only a listed legacy card may omit it")
+
+
+KEEP_OUT = ("printed", "turned")        # machine lines the set leaves out by the cutter's class or turn (release 3)
+
+
+def check_keep_out(cfg, card_id, fields):
+    """keep_out values from KEEP_OUT; a validation label method listed in label_methods.toml."""
+    for value in fields["data"].get("keep_out", []):
+        if value not in KEEP_OUT:
+            raise CardError(f"{card_id}: keep_out {value!r} is not one of: {', '.join(KEEP_OUT)}")
+    method = fields["data"].get("validation_label_method")
+    if method and read_methods(records_home(cfg, "label_methods.toml")).get(method) is None:
+        raise CardError(f"{card_id}: validation label method {method} is not in label_methods.toml")
 
 
 def check_method_changes(cfg, card_id, fields):

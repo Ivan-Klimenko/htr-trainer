@@ -22,17 +22,34 @@ def no_method_reading(method):
     return f"no reading of the card's label method {method}"
 
 
-def machine_outcome(line, method, role=None):
+def no_validation_reading(method):
+    return f"no reading of the card's validation label method {method}"
+
+
+def machine_outcome(line, method, role=None, validation_method=None):
     """-> (the reading that becomes the label, None) or (None, why the line takes no machine label): the order of
     truth is the owner's text, the arbiter's reading on the current cut, a base label its guard keeps. A training-role
     line (`role`) takes only a reading of the card's label method: without one it is out, never falling back to
-    another method's base label (release 2, 2026-12-03); a validation line keeps its own method's base label."""
+    another method's base label (release 2, 2026-12-03); a validation line keeps its own method's base label, or, when
+    the card names a validation label method, takes only that method's reading (release 3)."""
     if line["text"] is not None or line["starting_text"] is not None:
         return None, "owner text first"
     if role in TRAINING_ROLES and not any(m["method"] == method for m in readings(line, method)):
         return None, no_method_reading(method)
+    if validation_method and role not in TRAINING_ROLES:
+        own = [m for m in line["machine"] if m["method"] == validation_method and not m.get("owner_row")]
+        if not own:
+            return None, no_validation_reading(validation_method)
+        arbiter = [m for m in own if m["kind"] == "arbiter"]
+        chosen = arbiter[-1] if arbiter else own[-1]
+        return checked(line, chosen)
     arbiter = [m for m in readings(line, method) if m["method"] == method and m["kind"] == "arbiter"]
     chosen = arbiter[-1] if arbiter else [m for m in readings(line, method) if m["kind"] == "base"][-1]
+    return checked(line, chosen)
+
+
+def checked(line, chosen):
+    """The chosen reading's own checks: its cut, its agreement or guard, its script."""
     if chosen["cut"] != line["current_cut"]:
         return None, "machine label on another cut"
     if chosen["kind"] == "arbiter" and chosen["weak"]:
@@ -107,8 +124,11 @@ def machine_rows_out(rows, rule):
     return sum(1 for row in rows if row["label_source"] != "owner" and rule(row))
 
 
-def validation_labels(method, validation):
-    """One line on the validation rows' machine labels: their method(s), and whether the card's method relabelled them."""
+def validation_labels(method, validation, validation_method=None):
+    """One line on the validation rows' machine labels: the card's validation label method when it names one; else
+    their method(s), and whether the card's method relabelled them."""
+    if validation_method:
+        return f"{validation_method} (the card's validation label method)"
     methods = sorted({r.get("method") for r in validation if r["label_source"] != "owner" and r.get("method")})
     if not methods:
         return "no machine labels"

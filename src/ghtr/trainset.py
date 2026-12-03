@@ -108,6 +108,21 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
     return lambda line, cut, outline, kind_, baseline: made[(line["id"], cut)]
 
 
+PRINTED_OUT = "printed by the cutter's class"
+
+
+def kept_out(line, keep_out):
+    """The card's keep_out on a line without the owner's text (the owner's text beats the cutter's class; a typed line's
+    turn follows the owner's mark): "printed" by the cutter's class, "turned" by the cutter; or None."""
+    if not keep_out or owner_typed(line):
+        return None
+    if "printed" in keep_out and line.get("kind") == "printed":
+        return PRINTED_OUT
+    if "turned" in keep_out and line.get("turned"):
+        return f"not upright (turned {line['turned']}°)"
+    return None
+
+
 def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozenset(), awaiting=frozenset(),
             near_held=frozenset(), picture_of=None, records=None):
     """Each training or validation line to a real row, a machine row (by the order of truth) or a counted reason;
@@ -116,6 +131,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
     -> (rows, validation, pictures, reasons, machine_out, lines with readings, picture-check disagreements)."""
     rows, validation, pictures, reasons, machine_out, disagree = [], [], {}, {}, [], []
     method, with_readings = params.get("label_method"), 0
+    keep_out, validation_method = params.get("keep_out") or [], params.get("validation_label_method")
     for line in sorted(catalogue.lines.values(), key=lambda x: x["label"]):
         if line["role"] == "held":                         # counted under its reason, never silently skipped
             reasons[line["id"]] = HELD_REASON
@@ -157,12 +173,14 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             continue
         if line.get("old_cutter"):
             raise TrainSetError(f"{line['label']}: a training row on an old-cutter picture")
-        has_readings = bool(readings(line, method))
+        has_readings = bool(readings(line, method)) or bool(
+            validation_method and line["role"] not in split_roles.TRAINING_ROLES
+            and any(m["method"] == validation_method and not m.get("owner_row") for m in line["machine"]))
         with_readings += has_readings
-        why = flag_exclusion(line, tags, empty_on)
+        why = flag_exclusion(line, tags, empty_on) or kept_out(line, keep_out)
         reading = None
         if not why and has_readings:
-            reading, why = machine_outcome(line, method, line["role"])
+            reading, why = machine_outcome(line, method, line["role"], validation_method)
             if reading is None and why is None:
                 continue                                  # neither in nor counted: the accounting check stops the build
         if why and has_readings:
@@ -293,7 +311,8 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
     if params.get("label_method"):                  # the validation labels' method(s), in one line
-        plan["machine"]["validation_labels"] = validation_labels(params["label_method"], validation)
+        plan["machine"]["validation_labels"] = validation_labels(params["label_method"], validation,
+                                                                 params.get("validation_label_method"))
     check_masks(plan["machine"], params)
     plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)

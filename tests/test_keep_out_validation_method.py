@@ -1,13 +1,13 @@
-"""Keep-out by kind and turn, the validation label method, the owner's turn mark (release 3, 2026-12-03; tests first).
+"""Keep-out by kind and turn, the validation label method, the owner's turn mark (release 3, 2026-12-03).
 
 (K) A card key `[data] keep_out = [...]` (absent or [] = today): "printed" takes out a line the cutter's class calls
 printed (the line's kind), reason "printed by the cutter's class"; "turned" takes out a line the cutter turned
 (`turned` not 0), reason "not upright (turned <n>°)". Both apply to machine lines (training and validation alike; a
 machine line out by them is counted in plan["machine"]["out"] and the exclusions); a line with the owner's text is never
 taken out by them: the owner's text beats the cutter's class, and a typed line's turn follows the owner's turn mark.
-(T) A line with the owner's text follows the owner's turn mark, never the cutter's `turned` value: "right" -> in,
-"upside down" -> out by the mark's reason; no mark -> in (research's proposal, 2026-12-03: the owner's text beats the
-cutter's flag, like printed; today such a line is out as not upright "for a look" - its own test, easy to flip).
+(T) A line with the owner's text follows the owner's turn mark where one exists: "right" -> in, "upside down" -> out by
+the mark's reason; with no mark it stays out as today, "the cutter's writing direction is not upright: for a look", on
+every card (research, 2026-12-03: no behaviour change).
 (V) A card key `[data] validation_label_method = "<m>"` (absent = today: a validation line takes its own method's base
 label by the old order of truth): a validation-role line takes the reading of <m> (an arbiter reading, or a base label
 its guard keeps) and is out with "no reading of the card's validation label method <m>" otherwise, never falling back;
@@ -25,9 +25,6 @@ import pytest
 from test_card_method_only import _build, p2f_with_validation  # noqa: F401
 from test_machine_import import _rebuild
 from test_word_rule_language_lexicon import g
-
-KEEP = pytest.mark.xfail(strict=True,
-                         reason="tests-first: release 3 (keep-out by kind / turn, validation label method) (2026-12-03)")
 
 PRINTED = "printed by the cutter's class"
 UPSIDE_DOWN = "turn marked upside down: the cutter's turn is wrong for this line, out until fixed"
@@ -88,7 +85,6 @@ def test_a_p2f_card_without_the_new_keys_builds_todays_rows(p2f_with_validation)
 
 # --- (K) keep out by kind and by turn ----------------------------------------------------------------------------------
 
-@KEEP
 def test_printed_lines_are_kept_out_for_machine_labels_only(p2f_with_validation):
     """training-set: The plan is what the trainer reads"""
     s = p2f_with_validation
@@ -102,7 +98,6 @@ def test_printed_lines_are_kept_out_for_machine_labels_only(p2f_with_validation)
     assert {x["label"] for x in ts.machine_out if x["reason"] == PRINTED} == {"docB/p1/l02", "docV/p1/l03"}
 
 
-@KEEP
 def test_turned_machine_lines_are_kept_out_even_when_marked_right(p2f_with_validation):
     """training-set: The plan is what the trainer reads"""
     s = p2f_with_validation
@@ -128,16 +123,17 @@ def test_a_typed_line_follows_the_owners_turn_mark_whatever_keep_out_says(p2f_wi
     assert "not upright (turned 180°)" not in ts.plan["exclusions"]
 
 
-@KEEP
-def test_a_typed_line_turned_by_the_cutter_with_no_mark_is_in(p2f_with_validation):
+@pytest.mark.parametrize("keep_out", [[], ["turned", "printed"]])
+def test_a_typed_line_turned_by_the_cutter_with_no_mark_stays_out_as_today(p2f_with_validation, keep_out):
     """training-set: The plan is what the trainer reads
 
-    research's proposal (2026-12-03): the owner's text beats the cutter's flag; flip this test to make it out. Today
-    (v0.2.41) the line is out as "the cutter's writing direction is not upright: for a look"."""
+    corrected 2026-12-03 (research flipped the proposal: no behaviour change); before: in, the owner's text beating the
+    cutter's flag. The line is out as today, "the cutter's writing direction is not upright: for a look", on every
+    card."""
     s = p2f_with_validation
     _turn(s, "docA/p1/l04")
-    ts = _build_with(s)
-    assert "docA/p1/l04" in _labels(ts) and NOT_UPRIGHT not in ts.plan["exclusions"]
+    ts = _build_with(s, keep_out=keep_out)
+    assert "docA/p1/l04" not in _labels(ts) and ts.plan["exclusions"][NOT_UPRIGHT] == 1
 
 
 # --- (V) the validation label method ----------------------------------------------------------------------------------
@@ -159,7 +155,6 @@ def _plant_arbiter(s, method, label, text):
     return _rebuild(s)
 
 
-@KEEP
 def test_a_named_validation_method_is_taken_and_stated(p2f_with_validation):
     """labels: Order of truth for a training label"""
     s = p2f_with_validation
@@ -174,7 +169,6 @@ def test_a_named_validation_method_is_taken_and_stated(p2f_with_validation):
     assert (row["text"], row["label_source"], row["method"]) == (agreed, "arbiter", "agree-val/1")
 
 
-@KEEP
 def test_a_validation_line_without_the_named_method_is_out_never_falling_back(p2f_with_validation):
     """labels: Order of truth for a training label"""
     s = p2f_with_validation
@@ -197,7 +191,6 @@ def _card_with(s, data_lines, source_lines):
                     encoding="utf-8")
 
 
-@KEEP
 def test_the_card_carries_the_new_keys_into_the_sets_identity(p2f_with_validation):
     """training-set: The plan is what the trainer reads"""
     from ghtr import cards
@@ -212,7 +205,6 @@ def test_the_card_carries_the_new_keys_into_the_sets_identity(p2f_with_validatio
     assert card.set_params_sha256() != before
 
 
-@KEEP
 @pytest.mark.parametrize("data, message", [
     ('keep_out = ["sideways"]\n', "C0001: keep_out 'sideways' is not one of: printed, turned"),
     ('validation_label_method = "missing/1"\n',
@@ -231,7 +223,6 @@ def test_the_card_refuses_unknown_values(p2f_with_validation, data, message):
 
 # --- (A) the agreement filter's split by turn ---------------------------------------------------------------------------
 
-@KEEP
 def test_the_agreement_report_splits_kept_and_out_by_each_lines_turn(sample_setup, tmp_path, capsys):
     """labels: Weak-agreement lines"""
     from test_read_lines_agree import CHECK, _planted_read, _run
