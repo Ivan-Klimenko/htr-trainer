@@ -11,6 +11,7 @@ text (the owner's, or the machine's, or none); one JPEG sheet and a JSON listing
 - catalogue:<build>: "empty candidate", "printed", "inside <kind> >= <share>".
 Asking for fewer lines than there are draws that many; asking for more draws them all (the listing says how many were
 available). An unknown reason is refused, naming the known ones.
+(F) `objects derive` refuses a raw detector file whose corners are all at most 1.0: fractions, not pixels.
 (R) `ghtr trainset check NAME --rebuild` rebuilds the set's rows with the installed code on the set's own catalogue
 build (the one its plan names by its build time) and the values its plan records, and compares every row and validation
 row field by field (id, text, mask, doubt, label source, method, weight, weight name, cut, picture hash) with the stored
@@ -200,3 +201,22 @@ def test_a_set_whose_catalogue_build_is_gone_is_refused(built, capsys):
     shutil.rmtree(s["output_root"] / "catalogue" / s["build"])
     code, out = _cli(capsys, s, "trainset", "check", "C0001-train", "--rebuild")
     assert code == 2 and "C0001-train: its catalogue build (built at " in out and "is not in the output root" in out, out
+
+
+# --- (F) a raw detector file in fractions -------------------------------------------------------------------------
+
+@INSPECT
+def test_a_raw_detector_file_in_fractions_is_refused(sample_setup, tmp_path, capsys):
+    """cuts-and-views: The cutter is applied, not trained here
+
+    Added 2026-12-03: every corner value at most 1.0 means the boxes are fractions of the page, not pixels; refused by
+    name, nothing written (a file in pixels passes: tests/test_object_boxes.py)."""
+    from test_object_boxes import CLASSES, _derive, _objects_file
+
+    raw = tmp_path / "pred" / "docA__p1.txt"
+    raw.parent.mkdir()
+    raw.write_text("5 0.10 0.20 0.30 0.20 0.30 0.40 0.10 0.40 0.90\n"
+                   "6 0.50 0.50 0.60 0.50 0.60 0.55 0.50 0.55 0.80\n", encoding="utf-8")
+    code, out = _derive(sample_setup, tmp_path, capsys, raw, "--classes", CLASSES)
+    assert code != 0 and "docA__p1.txt: corners look like fractions, not pixels" in out, out
+    assert _objects_file(sample_setup) is None
