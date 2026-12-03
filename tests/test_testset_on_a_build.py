@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 18 (2026-12-03)")
-
 from conftest import stamp_for
 from test_read_lines_agree import _run
 

@@ -626,6 +626,28 @@ def cmd_catalogue_build(args):
     return 0
 
 
+def catalogue_for(cfg, args, now):
+    """(the catalogue, its build's name, how it was given): --catalogue BUILD, an existing build of the output root used
+    as it is (nothing written; release 18 for test versions, as release 16 for sets), or --stamp, a new build."""
+    if args.stamp and args.catalogue:
+        raise InputRefused("give --stamp (a new catalogue build) or --catalogue BUILD, not both")
+    if not args.stamp and not args.catalogue:
+        raise InputRefused("give --stamp (a new catalogue build) or --catalogue BUILD")
+    if args.catalogue:
+        try:
+            folder = existing_run(cfg, "catalogue", args.catalogue)
+        except InputRefused:
+            raise InputRefused(f"--catalogue {args.catalogue}: no such catalogue build") from None
+        for part in ("catalogue.jsonl", "build.json", "conflicts.json"):
+            if not (folder / part).is_file():
+                raise InputRefused(f"--catalogue {args.catalogue}: the build is incomplete (no {part})")
+        built = catalogue.read_build(folder)
+        print(f"catalogue build {args.catalogue}: used as it is ({len(built.lines)} lines)")
+        return built, args.catalogue, "--catalogue"
+    built = build_catalogue(cfg, args.stamp, now, workers=args.workers)
+    return built, run_name(now), f"built from the stamp {args.stamp}"
+
+
 def cmd_testset_build(args):
     if args.picture_kind is not None and not (args.picture_kind_reason or "").strip():
         raise testset.TestSetError(f"--picture-kind {args.picture_kind} needs --picture-kind-reason (the version is made "
@@ -635,8 +657,10 @@ def cmd_testset_build(args):
     home = records_home(cfg, "tests")
     testset.check_new_name(home, testset.next_name(home))      # before any catalogue or picture is made
     kind = args.picture_kind or testset.TEST_PICTURE_KIND
-    version = testset.build(cfg, build_catalogue(cfg, args.stamp, now, workers=args.workers), now, home,
+    built, build_name, given = catalogue_for(cfg, args, now)
+    version = testset.build(cfg, built, now, home,
                             picture_kind=kind, picture_kind_reason=args.picture_kind_reason if args.picture_kind else None)
+    version.record["catalogue_build"] = {"build": build_name, "given": given}
     if args.no_register:
         testset.write_built(home, version)
         state = (f"built, not registered: read its acceptance report, then ghtr testset register {version.name}")
@@ -1280,7 +1304,10 @@ def parser():
     ca.set_defaults(run=cmd_catalogue_set_aside_doubles)
     ts = sub.add_parser("testset", help="test versions").add_subparsers(dest="testset_command", required=True)
     tb = ts.add_parser("build", help="build the catalogue, then a new test version, and register it as current")
-    tb.add_argument("--stamp", required=True, help="a desk stamp file name in the registered desk_stamp folder")
+    tb.add_argument("--stamp", help="a desk stamp file name in the registered desk_stamp folder (a new catalogue "
+                                    "build)")
+    tb.add_argument("--catalogue", help="an existing catalogue build of the output root, used as it is (no catalogue "
+                                        "written; release 18)")
     tb.add_argument("--workers", type=int, default=1, help="processes making the catalogue's pictures, page by page")
     tb.add_argument("--no-register", action="store_true",
                     help="write the version built, not registered: read its acceptance report, then register it")
