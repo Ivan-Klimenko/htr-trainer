@@ -3,6 +3,11 @@
 A cutter page output (format page_v1) lists each line with its id, its kind and its extent (four corners). Its layout
 keeps every line's outline and kind, names the cutter version that made them and the source file with its sha256. Which
 kind removes a line is not decided here: a kind without a decided rule keeps its lines.
+The page output's objects (stamp, logo, picture, postage, table) are kept beside the lines when it has any (release 4):
+each its id, kind, the upright box of its outline and its conf. Objects from a raw detector file (class id, 8 corner
+numbers in pixels, conf per row) are attached to a page's existing layout with the detector's class list: only the
+object rows, the row classes read past; the lines stay as they are. A catalogue line on a page with objects gets the
+largest share of its current cut inside a single box of each kind (inside_objects).
 """
 import hashlib
 import json
@@ -28,8 +33,87 @@ def from_page_output(path, cutter):
             raise LayoutError(f"{path.name}: line {line['id']} twice")
         lines[line["id"]] = [list(point) for point in line["extent"]]
         kinds[line["id"]] = line.get("kind")
-    return {"cutter": cutter, "source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()},
-            "lines": lines, "kinds": kinds}
+    layout = {"cutter": cutter, "source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest()},
+              "lines": lines, "kinds": kinds}
+    objects = [{"id": o.get("id"), "kind": o.get("kind"), "corners": upright(o.get("outline") or o.get("extent")),
+                "conf": o.get("conf")} for o in page.get("objects") or []]
+    if objects:                                     # a page output without objects keeps today's layout
+        layout["objects"] = objects
+    return layout
+
+
+OBJECT_KINDS = ("stamp", "logo", "picture", "postage", "table")
+ROW_CLASSES = ("row_right", "row_down", "row_left", "row_up", "print")      # read past when objects are attached
+
+
+def upright(outline):
+    """The upright box of an outline, as four corners (the cutter's own object box rule)."""
+    xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def check_classes(classes):
+    """The detector's class list: every name a row class or an object kind."""
+    for name in classes:
+        if name not in ROW_CLASSES + OBJECT_KINDS:
+            raise LayoutError(f"class {name} has no meaning here")
+    return list(classes)
+
+
+def detector_objects(path, classes):
+    """The object rows of a raw detector file (class id, x1 y1 ... x4 y4, conf), each as its upright box, numbered o1..
+    in reading order (the box's centre: 20-pixel bands of y, then x); the row classes are read past."""
+    found = []
+    for number, text in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        values = text.split()
+        if not values:
+            continue
+        if len(values) < 9:
+            raise LayoutError(f"{Path(path).name} line {number}: not class and 8 corner numbers")
+        cls = int(values[0])
+        if not 0 <= cls < len(classes):
+            raise LayoutError(f"{Path(path).name} line {number}: class id {cls} is not in the class list")
+        if classes[cls] not in OBJECT_KINDS:
+            continue
+        points = [[float(values[i]), float(values[i + 1])] for i in range(1, 9, 2)]
+        conf = round(float(values[9]), 4) if len(values) > 9 else 1.0
+        box = upright(points)
+        centre = ((box[0][0] + box[2][0]) / 2, (box[0][1] + box[2][1]) / 2)
+        found.append(((round(centre[1] / 20), centre[0]), {"kind": classes[cls], "corners": box, "conf": conf}))
+    found.sort(key=lambda x: x[0])
+    return [{"id": f"o{i}", **row} for i, (_, row) in enumerate(found, 1)]
+
+
+def attach_objects(layout, page, path, classes, cutter):
+    """The page's layout with the raw file's objects attached (once); its lines untouched."""
+    if layout.get("objects"):
+        raise LayoutError(f"{page}: objects are attached once")
+    data = Path(path).read_bytes()
+    return {**layout, "objects": detector_objects(path, classes),
+            "objects_source": {"file": str(path), "sha256": hashlib.sha256(data).hexdigest(), "cutter": cutter,
+                               "classes": list(classes)}}
+
+
+def inside_objects(lines, layouts):
+    """Each line on a page whose layout has objects: for every object kind, the largest share of its current cut's area
+    inside a single box of that kind (0.0 when none)."""
+    from .cuts import clockwise, corners
+    from .doubles import area, intersection, outline_of
+
+    for line in lines.values():
+        objects = (layouts.get(line["page"]) or {}).get("objects")
+        if not objects:
+            continue
+        outline = outline_of(line)
+        whole = area(outline) if outline else 0.0
+        shares = {kind: 0.0 for kind in OBJECT_KINDS}
+        for obj in objects:
+            if not whole or obj.get("kind") not in shares:
+                continue
+            inside = area(intersection(outline, clockwise(corners(obj["corners"])))) / whole
+            shares[obj["kind"]] = max(shares[obj["kind"]], round(inside, 6))
+        line["inside_objects"] = shares
 
 
 NOT_USED = "another cut of this page, not used"

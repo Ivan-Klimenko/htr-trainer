@@ -397,6 +397,34 @@ def cmd_layouts_geometry(args):
     return 0
 
 
+def cmd_layouts_attach_objects(args):
+    """The object rows of each listed raw detector file, attached to its page's existing layout (once); the layout's
+    lines untouched, the row classes read past. Every row is checked before anything is written."""
+    from . import layouts
+    from .roots import check_input
+
+    cfg = from_args(args.config)
+    folder = check_input(cfg, "layout", "read")
+    rows = [json.loads(x) for x in Path(args.listing).read_text(encoding="utf-8").splitlines() if x.strip()]
+    try:
+        classes = layouts.check_classes([c.strip() for c in args.classes.split(",") if c.strip()])
+        made = {}
+        for row in rows:
+            target = folder / Path(row["name"]).with_suffix(".json")
+            if not target.is_file():
+                raise layouts.LayoutError(f"{row['name']}: no layout to attach objects to")
+            layout = json.loads(target.read_text(encoding="utf-8"))
+            made[target] = layouts.attach_objects(layout, row["name"], row["file"], classes, row.get("cutter"))
+    except layouts.LayoutError as e:
+        print(f"layouts attach-objects: {e} (nothing written)")
+        return 1
+    for target, layout in made.items():
+        target.write_text(json.dumps(layout, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    count = sum(len(x["objects"]) for x in made.values())
+    print(f"layouts attach-objects: {len(made)} page{'s' if len(made) != 1 else ''}, {count} objects attached")
+    return 0
+
+
 def cmd_layouts_derive(args):
     """Each listed page's layout from the output of the one cut root its rows name; conflicts and unused cuts listed."""
     from . import layouts
@@ -1091,6 +1119,11 @@ def parser():
     ld.add_argument("--report", required=True, help="a new folder for conflicts.jsonl and not_used.jsonl")
     ld.add_argument("--config")
     ld.set_defaults(run=cmd_layouts_derive)
+    lob = ly.add_parser("attach-objects", help="attach a raw detector file's object boxes to each page's existing layout")
+    lob.add_argument("listing", help="a JSON-lines file: name (the page), file (the raw detector file), cutter")
+    lob.add_argument("--classes", required=True, help="the detector's class names in its id order, comma-separated")
+    lob.add_argument("--config")
+    lob.set_defaults(run=cmd_layouts_attach_objects)
     lgeo = ly.add_parser("geometry", help="the cutter's baseline and body per line, beside each layout (written once)")
     lgeo.add_argument("--config")
     lgeo.set_defaults(run=cmd_layouts_geometry)

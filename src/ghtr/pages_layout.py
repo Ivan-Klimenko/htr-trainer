@@ -167,6 +167,8 @@ def read_layout(cfg, pages):
                     raise BuildStopped(f"{Path(name).with_suffix('.json')} names no cutter version")
                 found[name] = {"cutter": data["cutter"], "lines": data["lines"], "bands": data.get("bands", {}),
                                "kinds": data.get("kinds", {})}
+                if data.get("objects"):            # the cutter's object boxes (release 4), only where attached
+                    found[name]["objects"] = data["objects"]
         names = sorted(found)
         for name in names[1:]:
             if found[name] != found[names[0]]:

@@ -79,7 +79,7 @@ class Card:
         params = {"writer_cap": self.value("writer_cap"), "weights": self.value("weights"), "card": self.id,
                   "card_sha256": self.sha256}
         for name in ("label_method", "arbiter_masks", "picture_ends", "experiment", "keep_out",
-                     "validation_label_method"):
+                     "validation_label_method", "inside_at_least"):
             if self.optional(name) is not None:
                 params[name] = self.value(name)
         if self.optional("view") is not None:            # the training set is made in the model's view
@@ -263,7 +263,8 @@ def check_legacy(cfg, card_id):
         raise CardError(f"{card_id}: names no end rule (picture_ends); only a listed legacy card may omit it")
 
 
-KEEP_OUT = ("printed", "turned")        # machine lines the set leaves out by the cutter's class or turn (release 3)
+KEEP_OUT = ("printed", "turned", "stamp")   # machine lines the set leaves out by the cutter's class, turn (release 3)
+                                                # or a stamp box (release 4, with inside_at_least)
 
 
 def check_keep_out(cfg, card_id, fields):
@@ -271,6 +272,11 @@ def check_keep_out(cfg, card_id, fields):
     for value in fields["data"].get("keep_out", []):
         if value not in KEEP_OUT:
             raise CardError(f"{card_id}: keep_out {value!r} is not one of: {', '.join(KEEP_OUT)}")
+    share = fields["data"].get("inside_at_least")
+    if "stamp" in fields["data"].get("keep_out", []) and share is None:
+        raise CardError(f"{card_id}: keep_out stamp needs inside_at_least (no default)")
+    if share is not None and (isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1):
+        raise CardError(f"{card_id}: inside_at_least {share} is not a share above 0 and at most 1")
     method = fields["data"].get("validation_label_method")
     if method and read_methods(records_home(cfg, "label_methods.toml")).get(method) is None:
         raise CardError(f"{card_id}: validation label method {method} is not in label_methods.toml")

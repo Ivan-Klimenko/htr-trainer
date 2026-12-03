@@ -1,4 +1,4 @@
-"""The cutter's object boxes and the stamp keep-out (release 4, 2026-12-03; tests first).
+"""The cutter's object boxes and the stamp keep-out (release 4, 2026-12-03).
 
 (O1) A layout keeps the page output's objects (each: id, kind, corners, conf) beside its lines: layout["objects"], the
 corners the upright box of the object's outline (as the cutter's own box rule, obbfmt.object_box). A page output with
@@ -28,9 +28,6 @@ import pytest
 from test_card_method_only import p2f_with_validation  # noqa: F401
 from test_keep_out_validation_method import _build_with, _card_with, _labels, _line
 
-OBJECTS = pytest.mark.xfail(strict=True,
-                            reason="tests-first: release 4 (the cutter's object boxes; stamp keep-out) (2026-12-03)")
-
 KINDS = ("stamp", "logo", "picture", "postage", "table")
 CLASSES = "row_right,row_down,row_left,row_up,print,stamp,logo,picture,postage,table"
 PAGE = {"format": "page_v1", "key": "x__p01", "size": [400, 300], "sheets": [],
@@ -39,7 +36,6 @@ PAGE = {"format": "page_v1", "key": "x__p01", "size": [400, 300], "sheets": [],
 
 # --- (O1) objects kept beside the lines ---------------------------------------------------------------------------------
 
-@OBJECTS
 def test_a_layout_keeps_the_page_outputs_objects(tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     from ghtr import layouts
@@ -93,7 +89,6 @@ def _attach(tmp_path, capsys, sample_setup, *extra, page="docA/p1.png"):
     return _run(capsys, "layouts", "attach-objects", str(listing), *extra, "--config", str(sample_setup["config"]))
 
 
-@OBJECTS
 def test_object_rows_of_a_raw_detector_file_are_attached_to_the_existing_layout(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here"""
     path = sample_setup["data_root"] / "layout" / "docA" / "p1.json"
@@ -112,7 +107,6 @@ def test_object_rows_of_a_raw_detector_file_are_attached_to_the_existing_layout(
     assert code != 0 and "docA/p1.png: objects are attached once" in out, out
 
 
-@OBJECTS
 @pytest.mark.parametrize("extra, page, message", [
     ([], "docA/p1.png", "the following arguments are required: --classes"),
     (["--classes", "row_right,row_down,row_left,row_up,print,stamp,logo,picture,postage,sideways"], "docA/p1.png",
@@ -162,7 +156,6 @@ STAMPS = [{"id": "o1", "kind": "stamp", "corners": _box(20, 100, 320, 200), "con
           {"id": "o3", "kind": "logo", "corners": _box(470, 190, 620, 260), "conf": 0.7}]    # a quarter of l04
 
 
-@OBJECTS
 def test_each_line_gets_its_share_inside_each_object_kind(sample_setup, tmp_path):
     """cuts-and-views: The cutter is applied, not trained here"""
     cat = _catalogue(sample_setup, tmp_path, STAMPS)
@@ -194,7 +187,6 @@ def _stamped(s, label, share):
     _line(s, label)["inside_objects"] = {**{k: 0.0 for k in KINDS}, "stamp": share}
 
 
-@OBJECTS
 @pytest.mark.parametrize("at_least", [0.6, 0.7])
 def test_a_machine_line_inside_a_stamp_box_is_kept_out(p2f_with_validation, at_least):
     """training-set: The plan is what the trainer reads
@@ -210,7 +202,6 @@ def test_a_machine_line_inside_a_stamp_box_is_kept_out(p2f_with_validation, at_l
     assert "docB/p1/l02" in _labels(_build_with(s))                                # no keep_out: as today
 
 
-@OBJECTS
 @pytest.mark.parametrize("data, message", [
     ('keep_out = ["stamp"]\n', "C0001: keep_out stamp needs inside_at_least (no default)"),
     ('keep_out = ["stamp"]\ninside_at_least = 0\n', "C0001: inside_at_least 0 is not a share above 0 and at most 1"),
@@ -228,7 +219,6 @@ def test_the_card_refuses_a_stamp_keep_out_without_its_share_and_other_object_ki
         cards.load(s["cfg"], "C0001")
 
 
-@OBJECTS
 def test_the_stamp_keep_out_and_its_share_enter_the_sets_identity(p2f_with_validation):
     """training-set: The plan is what the trainer reads"""
     from ghtr import cards

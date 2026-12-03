@@ -13,6 +13,7 @@ from pathlib import Path
 from . import labels, ledger, named_desk, oldtest, release, routing
 from .lines_registry import (cutter_changes, load_cutters, load_registry, new_lines, register_lines,
                              settle_cut, settle_pictures, stop_if_owner_lines_vanished)
+from .layouts import inside_objects
 from .pages_layout import layout_names, page_reader, read_layout, read_pages
 from .roots import records_home
 from .split import ALIASES, check_change, from_record, load, load_aliases
@@ -278,6 +279,7 @@ def build(cfg, ledger_home, stamp_path, now, previous=None, workers=1):
     for line in lines.values():
         settle_state(line)
     count_applied(lines, accounting)
+    inside_objects(lines, layouts)                  # only on pages whose layout has the cutter's object boxes
     record = {"package": release.stamp(), "built_at": now.astimezone(timezone.utc).isoformat(), "stamp": stamp,
               "ledger_head": ledger.head(all_records), "ledger_count": len(all_records),
               "added_since_previous": len(all_records) - (previous["ledger_count"] if previous else 0),

@@ -111,15 +111,18 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
 PRINTED_OUT = "printed by the cutter's class"
 
 
-def kept_out(line, keep_out):
+def kept_out(line, keep_out, inside_at_least=None):
     """The card's keep_out on a line without the owner's text (the owner's text beats the cutter's class; a typed line's
-    turn follows the owner's mark): "printed" by the cutter's class, "turned" by the cutter; or None."""
+    turn follows the owner's mark): "printed" by the cutter's class, "turned" by the cutter, "stamp" when at least
+    inside_at_least of its cut lies inside a stamp box (release 4); or None."""
     if not keep_out or owner_typed(line):
         return None
     if "printed" in keep_out and line.get("kind") == "printed":
         return PRINTED_OUT
     if "turned" in keep_out and line.get("turned"):
         return f"not upright (turned {line['turned']}°)"
+    if "stamp" in keep_out and (line.get("inside_objects") or {}).get("stamp", 0.0) >= inside_at_least:
+        return f"inside a stamp box (\u2265 {inside_at_least:g})"
     return None
 
 
@@ -177,7 +180,7 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
             validation_method and line["role"] not in split_roles.TRAINING_ROLES
             and any(m["method"] == validation_method and not m.get("owner_row") for m in line["machine"]))
         with_readings += has_readings
-        why = flag_exclusion(line, tags, empty_on) or kept_out(line, keep_out)
+        why = flag_exclusion(line, tags, empty_on) or kept_out(line, keep_out, params.get("inside_at_least"))
         reading = None
         if not why and has_readings:
             reading, why = machine_outcome(line, method, line["role"], validation_method)
