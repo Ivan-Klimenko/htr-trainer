@@ -996,21 +996,34 @@ def cmd_labels_agree(args):
         raise InputRefused(f"{'--lexicon' if args.lexicon else '--undecided'} goes with --rule words")
     if words and args.min_agreement is None:
         raise InputRefused("--rule words needs --min-agreement A: the owner's choice")
+    if not words and args.document_foreign is not None:
+        raise InputRefused("--document-foreign goes with --rule words")
     r = agree.min_agreement(args.min_agreement if args.min_agreement is not None else "1.0")
-    names = [n.strip() for n in args.reads.split(",")]
-    if len(names) != 2 or not all(names) or names[0] == names[1]:
-        raise InputRefused(f"--reads {args.reads}: give two different reads as A,B")
+    d = agree.document_foreign(args.document_foreign) if args.document_foreign is not None else None
+    if not words and len(args.reads) > 1:
+        raise InputRefused("several --reads pairs go with --rule words")
+    pairs = []
+    for given in args.reads:
+        names = [n.strip() for n in given.split(",")]
+        if len(names) != 2 or not all(names) or names[0] == names[1]:
+            raise InputRefused(f"--reads {given}: give two different reads as A,B")
+        pairs.append([(n, existing_run(cfg, "reads", n)) for n in names])
+    reads = pairs[0] if len(pairs) == 1 else pairs
     check = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
-    reads = [(n, existing_run(cfg, "reads", n)) for n in names]
-    build = agree.load_read(*reads[0])[0].get("catalogue_build")
+    build = agree.load_read(*pairs[0][0])[0].get("catalogue_build")
     try:
-        turns = agree.turns_of(existing_run(cfg, "catalogue", build)) if build else None
+        build_folder = existing_run(cfg, "catalogue", build) if build else None
     except InputRefused:                            # the reads' build is not in the output root: no turn split
-        turns = None
+        build_folder = None
+    turns = agree.turns_of(build_folder)
+    kinds = agree.kinds_of(build_folder) if d is not None else None
+    if d is not None and kinds is None:
+        raise InputRefused(f"--document-foreign needs the reads' catalogue build {build} in the output root (the "
+                           "cutter's kind of each line)")
     if words:
         listed, record = lexicon.load(cfg, args.lexicon)
         kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check, turns=turns,
-                                         at_least=r)
+                                         at_least=r, document_at_least=d, kinds=kinds)
     else:
         kept, report = agree.agree(reads, args.name, r, check, turns=turns)
     folder = run_folder(cfg, "labels-agree", args.name)
@@ -1337,7 +1350,10 @@ def parser():
     lr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     lr.set_defaults(run=cmd_labels_register)
     ag = lb.add_parser("agree", help="keep the lines where two reads of named lines agree, as machine-label rows")
-    ag.add_argument("--reads", required=True, help="A,B: two reads of named lines (names under the reads folder)")
+    ag.add_argument("--reads", required=True, action="append",
+                    help="A,B: two reads of named lines (names under the reads folder); once per pair: the pairs of "
+                         "one relabel joined in one run (one catalogue build, one first and one second reader, no "
+                         "line twice; the word rule)")
     ag.add_argument("--name", required=True, help="the filter's name under the output root's labels-agree folder "
                                                   "(also the rows' method)")
     ag.add_argument("--min-agreement", help="R in (0, 1]: kept where the aligned character agreement is at least R, "
@@ -1349,6 +1365,9 @@ def parser():
     ag.add_argument("--undecided", choices=["mask", "first"],
                     help="the word rule's undecided places: mask (written as doubt) or first (the first read's, "
                          "unmasked); no default: the owner's choice")
+    ag.add_argument("--document-foreign", help="D in (0, 1], the word rule: a document whose share of handwritten "
+                                               "lines guarded for foreign letters is at least D (judged with at least "
+                                               "10 handwritten lines) loses its other kept lines")
     ag.add_argument("--check", help="a JSON file: line label -> class (e.g. handwriting / junk / print); the report "
                                     "counts each class")
     ag.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

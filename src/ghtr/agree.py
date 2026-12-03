@@ -124,6 +124,102 @@ def paired(reads):
     return (name_a, name_b), record_a, rows_a, by_b
 
 
+def is_joined(reads):
+    """reads: one pair [(name, folder), (name, folder)] or several pairs [[(name, folder), (name, folder)], ...]."""
+    return bool(reads) and not isinstance(reads[0][0], str)
+
+
+def joined(pairs):
+    """Several pairs of reads of one catalogue build joined in one run (release 9): the first reads of every pair are
+    one model and the second reads another (model_sha256), and no line is in two pairs -> (the pairs' names, the first
+    pair's A record, A's rows of every pair, B's rows by line id)."""
+    names, rows_a, by_b, first, seen = [], [], {}, None, {}
+    for pair in pairs:
+        (name_a, name_b), record_a, rows, by = paired(pair)
+        record_b = load_read(*pair[1])[0]
+        if first is None:
+            first = (name_a, name_b, record_a, record_b)
+        else:
+            if record_a.get("catalogue_build") != first[2].get("catalogue_build"):
+                raise AgreeError(f"{name_a} and {first[0]} read different catalogue builds "
+                                 f"({record_a.get('catalogue_build')}, {first[2].get('catalogue_build')})")
+            if record_a.get("model_sha256") != first[2].get("model_sha256"):
+                raise AgreeError(f"{name_a} is not of the same model as {first[0]} (the first reads of every pair "
+                                 "are one model)")
+            if record_b.get("model_sha256") != first[3].get("model_sha256"):
+                raise AgreeError(f"{name_b} is not of the same model as {first[1]} (the second reads of every pair "
+                                 "are one model)")
+        for row in rows:
+            if row["line_id"] in seen:
+                raise AgreeError(f"a line in two pairs: {row['label']} ({seen[row['line_id']]} and "
+                                 f"{name_a},{name_b})")
+            seen[row["line_id"]] = f"{name_a},{name_b}"
+        names.append([name_a, name_b])
+        rows_a += rows
+        by_b.update(by)
+    return names, first[2], rows_a, by_b
+
+
+def flat(reads):
+    """Every (name, folder) of one pair or of joined pairs."""
+    return [read for pair in reads for read in pair] if is_joined(reads) else list(reads)
+
+
+DOCUMENT_LINES_AT_LEAST = 10            # a document is judged by its share with at least this many handwritten lines
+DOCUMENT_KIND = "handwritten"
+
+
+def document_of(label):
+    """A line's document: the first part of its label."""
+    return label.split("/")[0]
+
+
+def document_guard(at_least):
+    return f"document's foreign-letter share at or above {at_least:g}"
+
+
+def document_foreign(value):
+    """D from its written form: above 0 and at most 1."""
+    try:
+        d = float(value)
+    except (TypeError, ValueError):
+        d = None
+    if d is None or not 0 < d <= 1:
+        raise AgreeError(f"--document-foreign {value}: give D in (0, 1]")
+    return d
+
+
+def kinds_of(folder):
+    """line id -> the cutter's kind in a written catalogue build, or None without one."""
+    if folder is None or not (Path(folder) / "catalogue.jsonl").is_file():
+        return None
+    out = {}
+    for text in (Path(folder) / "catalogue.jsonl").read_text(encoding="utf-8").splitlines():
+        if text:
+            line = json.loads(text)
+            out[line["id"]] = line.get("kind")
+    return out
+
+
+def held_documents(rows_a, by_b, kinds, at_least):
+    """Documents with at least DOCUMENT_LINES_AT_LEAST handwritten lines whose share of handwritten lines guarded
+    "foreign letters" is at or above `at_least` -> {document: counts}."""
+    counts = {}
+    for row_a in rows_a:
+        a = unicodedata.normalize("NFC", row_a["text"] or "")
+        b = unicodedata.normalize("NFC", by_b[row_a["line_id"]]["text"] or "")
+        foreign = guard_of(a, b) == GUARDS[1]
+        hand = kinds.get(row_a["line_id"]) == DOCUMENT_KIND
+        cell = counts.setdefault(document_of(row_a["label"]), [0, 0, 0, 0])   # hand, hand foreign, all, all foreign
+        cell[0] += hand
+        cell[1] += hand and foreign
+        cell[2] += 1
+        cell[3] += foreign
+    return {doc: {"share": round(c[1] / c[0], 6), "handwritten lines": c[0], "handwritten foreign letters": c[1],
+                  "all lines": c[2], "all foreign letters": c[3], "kept before": 0}
+            for doc, c in counts.items() if c[0] >= DOCUMENT_LINES_AT_LEAST and c[1] / c[0] >= at_least}
+
+
 # --- the language check -----------------------------------------------------------------------------------------------
 
 GEORGIAN_AT_LEAST = 0.9                 # share of Georgian letters for "georgian"
@@ -179,7 +275,7 @@ def by_turn(rows_a, kept_ids, turns, build):
 
 def read_batches(reads):
     """Each read's generation batch, as its record states it (None for a read made before release 7)."""
-    return {name: load_read(name, folder)[0].get("batch") for name, folder in reads}
+    return {name: load_read(name, folder)[0].get("batch") for name, folder in flat(reads)}
 
 
 def agree(reads, method, r=1.0, check=None, turns=None):
@@ -344,9 +440,11 @@ def _words_add(cell, guard, counts):
 
 
 def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None, turns=None,
-                at_least=None):
-    """The word rule: reads [(name, folder), (name, folder)], the lexicon's words and record, "mask" or "first" ->
-    (the kept rows, the report). A guarded line is out: an unread line has no base label to fall back to."""
+                at_least=None, document_at_least=None, kinds=None):
+    """The word rule: reads [(name, folder), (name, folder)] or several such pairs joined, the lexicon's words and
+    record, "mask" or "first" -> (the kept rows, the report). A guarded line is out: an unread line has no base label
+    to fall back to. `document_at_least` D (with `kinds`: line id -> the cutter's kind): a document whose share of
+    handwritten lines guarded "foreign letters" is at or above D loses its other kept lines."""
     from .lexicon import FLOOR
 
     floor = FLOOR if floor is None else floor
@@ -354,10 +452,22 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
         raise AgreeError(f"--undecided {undecided}: give mask or first")
     if at_least is None:
         raise AgreeError("--rule words needs --min-agreement A: the owner's choice")
-    (name_a, name_b), record_a, rows_a, by_b = paired(reads)
+    if document_at_least is not None and kinds is None:
+        raise AgreeError("the document guard needs each line's kind")
+    if is_joined(reads):
+        names, record_a, rows_a, by_b = joined(reads)
+        who = "; ".join(f"{a}, {b}" for a, b in names)
+    else:
+        (name_a, name_b), record_a, rows_a, by_b = paired(reads)
+        names, who = [name_a, name_b], f"{name_a}, {name_b}"
     how = "masked" if undecided == "mask" else "as the first read"
     rule = (f"words by lexicon {lexicon_record['name']} (count >= {floor}), character agreement at least "
-            f"{at_least:g}; undecided places {how} ({name_a}, {name_b})")
+            f"{at_least:g}; undecided places {how} ({who})")
+    held = {}
+    if document_at_least is not None:
+        rule += (f"; a document's foreign-letter share at least {document_at_least:g} (of its {DOCUMENT_KIND} lines, "
+                 f"at least {DOCUMENT_LINES_AT_LEAST}) leaves it out")
+        held = held_documents(rows_a, by_b, kinds, document_at_least)
     kept, lines, total = [], [], _words_cell()
     by_class, by_band = {}, {b: _words_cell() for b in BANDS}
     for row_a in rows_a:
@@ -368,6 +478,9 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
         guard, made = by_words(a, b, words, floor, undecided, at_least)
         if guard is None and row_a["cut"] != row_b["cut"]:
             guard = OTHER_CUTS
+        if guard is None and document_of(label) in held:
+            held[document_of(label)]["kept before"] += 1
+            guard, made = document_guard(document_at_least), None
         cls = (check or {}).get(label, "not in the check set") if check else None
         counts = made["words"] if made else None
         _words_add(total, guard, counts)
@@ -381,9 +494,12 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
             kept.append({"line": label, "cut": row_a["cut"], "method": method, "text": made["text"],
                          "agreement": round(compare(a, b)[0], 6), "doubt": made["doubt"], "rule": rule,
                          "words": counts})
-    report = {"reads": [name_a, name_b], "catalogue_build": record_a.get("catalogue_build"), "rule": rule,
+    order = list(GUARDS) + [agreement_guard(at_least)]
+    if document_at_least is not None:
+        order.append(document_guard(document_at_least))
+    report = {"reads": names, "catalogue_build": record_a.get("catalogue_build"), "rule": rule,
               "undecided": undecided, "alignment": WORDS_ALIGNMENT, "lexicon": lexicon_record, "lexicon_floor": floor,
-              "guards": {"order": list(GUARDS) + [agreement_guard(at_least)], "length ratio": list(RATIO),
+              "guards": {"order": order, "length ratio": list(RATIO),
                          "character agreement": f"the two raw NFC reads aligned by difflib, matched characters / the "
                                                 f"longer read, before any lexicon edit, at least {at_least:g}",
                          "repeat loop": LOOP.pattern, "out": "a guarded line is left out: an unread line has no "
@@ -393,7 +509,11 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
               "words": {k: total[k] for k in ("decided", "undecided", "masked")}, "by_band": by_band,
               "lines": lines, "language": language_report(lines), "read_batches": read_batches(reads),
               "by_turn": by_turn(rows_a, {r["line_id"] for r, line in zip(rows_a, lines) if line["kept"]}, turns,
-                                 record_a.get("catalogue_build"))}
+                                 record_a.get("catalogue_build")),
+              "document_foreign": None if document_at_least is None else {
+                  "at_least": document_at_least, "lines_at_least": DOCUMENT_LINES_AT_LEAST, "kind": DOCUMENT_KIND,
+                  "documents": [{"document": doc, **cell} for doc, cell in
+                                sorted(held.items(), key=lambda kv: (-kv[1]["share"], kv[0]))]}}
     if check:
         report["by_class"] = by_class
     return kept, report

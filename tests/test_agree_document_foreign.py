@@ -26,7 +26,6 @@ GEO = g("gamarjoba dedas")
 RUS = "привет"          # Cyrillic: the "foreign letters" guard
 BUILD = "20260109T120000Z"
 
-pytestmark = pytest.mark.xfail(reason="tests-first: joined pairs and the document guard (2026-12-03)")
 
 
 def _rows(doc, n, foreign, start=0):
