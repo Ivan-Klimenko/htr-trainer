@@ -19,8 +19,7 @@ SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 # candidate fits a differing place.
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_acceptance_summary.py": "0.2.24 summary",
             "test_cut_marks.py": "cut marks (card A, 2026-12-02)",
-            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)",
-            "test_named_desk_owner_suggestion.py": "a suggestion beside the owner's text (2026-12-03)"}    # tests-first files of the step in progress
+            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 

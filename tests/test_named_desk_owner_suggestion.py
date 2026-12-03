@@ -1,4 +1,4 @@
-"""A suggestion beside the owner's text on a named card (2026-12-03; tests first).
+"""A suggestion beside the owner's text on a named card (2026-12-03).
 
 On a cut-fix card for a line WITH the owner's text and a suggested_text, the text field shows the owner's text, never
 the suggestion; the suggestion is shown beside it, "Suggested: <text>", with a "use this" button that puts it into the
@@ -13,8 +13,6 @@ import pytest
 from test_named_desk import _desk, _run, real_mix  # noqa: F401  (the sample shaped like the real desk)
 from test_named_desk_tool import page_of  # noqa: F401  (the built page in the headless browser)
 from test_word_rule_language_lexicon import g
-
-BESIDE = pytest.mark.xfail(strict=True, reason="tests-first: a suggestion beside the owner's text (2026-12-03)")
 
 SUGGESTED = g("gamarjoba, Cemo megobrebo")         # unlike the owner's text
 
@@ -34,7 +32,6 @@ def _built(sample_setup, real_mix, tmp_path, capsys, page_of):
     return page, card, page.card(card["id"])
 
 
-@BESIDE
 def test_the_field_shows_the_owners_text_and_the_suggestion_stands_beside_it(sample_setup, real_mix, tmp_path, capsys,
                                                                              page_of):
     """desk: The agents never type a reading of handwriting into a label"""
@@ -52,7 +49,6 @@ def test_the_field_shows_the_owners_text_and_the_suggestion_stands_beside_it(sam
     assert save["fields"]["edited"] is False                    # added 2026-12-03: the button alone is not typing
 
 
-@BESIDE
 @pytest.mark.parametrize("typed, used", [(g("gamarjoba, Cemo dao"), False), (SUGGESTED, True)])
 def test_typing_after_use_this_is_an_edit(sample_setup, real_mix, tmp_path, capsys, page_of, typed, used):
     """desk: The agents never type a reading of handwriting into a label
@@ -68,7 +64,6 @@ def test_typing_after_use_this_is_an_edit(sample_setup, real_mix, tmp_path, caps
     assert (save["fields"]["text"], save["fields"]["edited"], save["fields"]["suggestion_used"]) == (typed, True, used)
 
 
-@BESIDE
 def test_saving_the_owners_text_as_it_stands_does_not_use_the_suggestion(sample_setup, real_mix, tmp_path, capsys,
                                                                          page_of):
     """desk: The agents never type a reading of handwriting into a label"""

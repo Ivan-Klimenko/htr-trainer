@@ -144,10 +144,20 @@
       // a suggested text (a machine's reading) only fills the field; it is the owner's text once they press Save text,
       // and the save keeps the suggestion it was shown apart from what was saved
       const suggested = card.suggested_text === undefined ? null : card.suggested_text;
-      const text = el("input", { name: "text", value: suggested !== null ? suggested : (card.text || "") });
+      // a line with the owner's text keeps it in the field; the suggestion stands beside it and goes into the field only
+      // when "use this" is pressed (which saves nothing and is not typing); without the owner's text it fills the field
+      const owned = card.text !== null && card.text !== undefined;
+      const text = el("input", { name: "text", value: owned ? card.text : (suggested !== null ? suggested : "") });
       let edited = false;
       text.addEventListener("input", () => { edited = true; });
       form.appendChild(text);
+      if (owned && suggested !== null) {
+        const beside = el("p", { "class": "suggested" }, "Suggested: " + suggested + " ");
+        const use = el("button", { type: "button", "data-label": "use this" }, "use this");
+        use.addEventListener("click", () => { text.value = suggested; });
+        beside.appendChild(use);
+        form.appendChild(beside);
+      }
       for (const reading of card.readings || []) form.appendChild(readingLine(reading, "reading", "mark", null));
       if (card.not_in_dictionary) {
         form.appendChild(readingLine({ label: "not in the dictionary", text: card.dictionary_text,
