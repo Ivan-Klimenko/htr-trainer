@@ -2,8 +2,9 @@
 
 (B) `ghtr read --lines FILE ... --batch N` states the read's generation batch (default 8, today's; at least 1, at most
 reading.BATCH_CEILING = 64); `read --test` refuses --batch (the official read's batch stays 8). The model reads each
-part's pictures N at a time (a real model is also given batch_size=N). The part size follows the batch: PART_SIZE
-rounded up to a multiple of N (50 -> 52 at N 4, 56 at N 8). read.json records "batch" and "part_size"; the agreement
+part's pictures N at a time (a real model is also given batch_size=N). The part size follows the batch: the larger of
+PART_SIZE and 8 x N, rounded up to a multiple of N (50 at N 2, 52 at N 4, 64 at N 8, 512 at N 64; corrected
+2026-12-03, release 8; before: PART_SIZE rounded up, 56 at N 8). read.json records "batch" and "part_size"; the agreement
 report carries each read's batch ("read_batches").
 (W) Within a part the pictures go to the model in order of width, narrowest first (widest last), so a batch pads
 little; the rows are written back in the lines file's order. read.json says "batched": "by width, narrowest first".
@@ -67,7 +68,14 @@ def _watch_reads(monkeypatch):
 
 # --- (B) the batch ------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("batch, part_size, sizes", [("2", 50, [2, 2, 1]), ("4", 52, [4, 1]), (None, 56, [5])])
+# corrected 2026-12-03 (release 8, research: the part is max(PART_SIZE, 8 x batch) rounded up to the batch, so the
+# width order pays over many batches; at most 512 lines at the ceiling of 64); before: default 56
+@pytest.mark.parametrize("batch, part_size, sizes", [
+    ("2", 50, [2, 2, 1]), ("4", 52, [4, 1]),
+    pytest.param(None, 64, [5], marks=pytest.mark.xfail(strict=True, reason="tests-first: a part of at least eight "
+                                                                             "batches (2026-12-03)")),
+    pytest.param("64", 512, [5], marks=pytest.mark.xfail(strict=True, reason="tests-first: a part of at least eight "
+                                                                              "batches (2026-12-03)"))])
 def test_a_named_read_states_its_batch_and_reads_in_batches(sample_setup, taller_reader, tmp_path, capsys,
                                                             monkeypatch, batch, part_size, sizes):
     """reading: Reads say how they were made"""
@@ -80,7 +88,7 @@ def test_a_named_read_states_its_batch_and_reads_in_batches(sample_setup, taller
     record = _record(sample_setup, "rb")
     n = int(batch or 8)
     assert (record["batch"], record["part_size"]) == (n, part_size)
-    assert part_size == math.ceil(reading.PART_SIZE / n) * n
+    assert part_size == math.ceil(max(reading.PART_SIZE, 8 * n) / n) * n <= 512
     assert [len(c) for c in calls] == sizes
 
 
