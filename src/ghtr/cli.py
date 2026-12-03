@@ -7,8 +7,10 @@ from pathlib import Path
 
 from .agree import AgreeError
 from .doubles import DoublesError
+from .inspect_sheet import InspectError
 from .label_register import RegisterError
 from .lexicon import LexiconError
+from .rebuild import RebuildError
 from .soups import SoupError
 from .models import ModelError
 from .named_desk import NamedDeskError
@@ -25,7 +27,7 @@ REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.C
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
             release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError, LexiconError,
-            SoupError, RegisterError, DoublesError)
+            SoupError, RegisterError, DoublesError, InspectError, RebuildError)
 
 
 def file_in(cfg, folder, name):
@@ -525,6 +527,15 @@ def build_catalogue(cfg, stamp_name, now, workers=1):
     return built
 
 
+def cmd_inspect_sheet(args):
+    from . import inspect_sheet
+
+    listing = inspect_sheet.sheet(from_args(args.config), args.source, args.reason, args.count, args.seed, args.name)
+    print(f"inspect {args.name}: {len(listing['drawn'])} of {listing['available']} lines with {args.reason!r} from "
+          f"{args.source} (seed {args.seed})")
+    return 0
+
+
 def cmd_soup_make(args):
     from . import soups
 
@@ -734,6 +745,12 @@ def cmd_trainset_near_copies(args):
 
 def cmd_trainset_check(args):
     cfg = from_args(args.config)
+    if args.rebuild:
+        from . import rebuild
+
+        lines, code = rebuild.check(cfg, args.name)
+        print("\n".join(lines))
+        return code
     last = latest_run(cfg, "catalogue")
     if last is None:
         raise InputRefused("catalogue: no build yet; the check compares the set with the newest catalogue")
@@ -1218,6 +1235,8 @@ def parser():
     trn.set_defaults(run=cmd_trainset_near_copies)
     trc = tr.add_parser("check", help="check a training set against its plan, its loader and the newest catalogue")
     trc.add_argument("name")
+    trc.add_argument("--rebuild", action="store_true", help="rebuild the set's rows in memory on its own catalogue "
+                                                             "build and compare them field by field (nothing written)")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
     tr2 = sub.add_parser("train", help="train under an approved card (a queue job's step)")
@@ -1242,6 +1261,16 @@ def parser():
                          "never official); a test version's read only")
     rd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     rd.set_defaults(run=cmd_read)
+    ins = sub.add_parser("inspect", help="inspection sheets").add_subparsers(dest="inspect_command", required=True)
+    isht = ins.add_parser("sheet", help="draw N lines a source gives a reason, each on its page crop (written once)")
+    isht.add_argument("--from", dest="source", required=True,
+                      help="KIND:NAME (agree:RUN, doubles:LISTING, trainset:SET, catalogue:BUILD)")
+    isht.add_argument("--reason", required=True, help="the reason the lines are drawn for (an unknown one lists them)")
+    isht.add_argument("--count", type=int, required=True, help="how many lines (all when fewer have the reason)")
+    isht.add_argument("--seed", type=int, required=True, help="the draw's seed (stated in the listing)")
+    isht.add_argument("--name", required=True, help="the sheet's name under the output root's inspect folder")
+    isht.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    isht.set_defaults(run=cmd_inspect_sheet)
     sp = sub.add_parser("soup", help="soups: averaged models and their rounds").add_subparsers(dest="soup_command",
                                                                                          required=True)
     sm = sp.add_parser("make", help="average named training runs into a soup run")

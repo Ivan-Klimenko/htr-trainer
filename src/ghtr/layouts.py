@@ -59,7 +59,7 @@ def check_classes(classes):
 def detector_objects(path, classes):
     """The object rows of a raw detector file (class id, x1 y1 ... x4 y4, conf), each as its upright box, numbered o1..
     in reading order (the box's centre: 20-pixel bands of y, then x); the row classes are read past."""
-    found = []
+    found, corners_seen = [], []
     for number, text in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         values = text.split()
         if not values:
@@ -67,6 +67,7 @@ def detector_objects(path, classes):
         if len(values) < 9:
             raise LayoutError(f"{Path(path).name} line {number}: not class and 8 corner numbers")
         cls = int(values[0])
+        corners_seen += [abs(float(v)) for v in values[1:9]]
         if not 0 <= cls < len(classes):
             raise LayoutError(f"{Path(path).name} line {number}: class id {cls} is not in the class list")
         if classes[cls] not in OBJECT_KINDS:
@@ -76,6 +77,8 @@ def detector_objects(path, classes):
         box = upright(points)
         centre = ((box[0][0] + box[2][0]) / 2, (box[0][1] + box[2][1]) / 2)
         found.append(((round(centre[1] / 20), centre[0]), {"kind": classes[cls], "corners": box, "conf": conf}))
+    if corners_seen and max(corners_seen) <= 1.0:   # fractions of the page, not pixels: refused, never scaled
+        raise LayoutError(f"{Path(path).name}: corners look like fractions, not pixels")
     found.sort(key=lambda x: x[0])
     return [{"id": f"o{i}", **row} for i, (_, row) in enumerate(found, 1)]
 

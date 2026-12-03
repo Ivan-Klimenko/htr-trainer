@@ -219,6 +219,7 @@ def agree(reads, method, r=1.0, check=None, turns=None):
         else:
             reason = None
         lines[-1]["kept"] = reason is None
+        lines[-1]["why"] = reason
         if cls is not None:
             by_class[cls]["kept" if reason is None else "dropped"] += 1
         if reason is not None:

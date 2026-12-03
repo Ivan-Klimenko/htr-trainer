@@ -1,4 +1,4 @@
-"""Inspection sheets and the training set's rebuild check (release 5, 2026-12-03; tests first).
+"""Inspection sheets and the training set's rebuild check (release 5, 2026-12-03).
 
 (I) `ghtr inspect sheet --from KIND:NAME --reason R --count N --seed S --name OUT` draws N lines at random (seeded, the
 seed stated) among the lines a source gives that reason, and draws each on its page crop with its current outline (a
@@ -27,9 +27,6 @@ from conftest import stamp_for, sync_exports
 from test_doubles import EXPORTS, PLANTED, SHAPES
 from test_read_lines_agree import _run
 from test_word_rule_language_lexicon import g
-
-INSPECT = pytest.mark.xfail(strict=True,
-                            reason="tests-first: release 5 (inspect sheet, trainset rebuild check) (2026-12-03)")
 
 NO_TEXT = "no owner text (machine labels come with the labels link)"
 
@@ -76,7 +73,6 @@ def _lines(s):
 
 # --- (I) inspection sheets --------------------------------------------------------------------------------------------
 
-@INSPECT
 def test_a_sheet_of_a_sets_left_out_lines_is_drawn_seeded_and_written_once(built, capsys):
     """training-set: The plan is what the trainer reads"""
     from PIL import Image
@@ -104,7 +100,6 @@ def test_a_sheet_of_a_sets_left_out_lines_is_drawn_seeded_and_written_once(built
     assert len(_listing(s, "i3")["drawn"]) == 9                                       # more asked than there are
 
 
-@INSPECT
 def test_a_sheet_of_doubles_draws_both_outlines_of_each_pair(built, capsys):
     """catalogue: Every piece of owner work is accounted for"""
     s = built
@@ -117,7 +112,6 @@ def test_a_sheet_of_doubles_draws_both_outlines_of_each_pair(built, capsys):
     assert all(len(d["outlines"]) == 2 and "a piece of a line" in d["caption"] for d in listing["drawn"])
 
 
-@INSPECT
 def test_a_sheet_of_a_catalogue_build_by_the_cutters_class(built, capsys):
     """catalogue: Every piece of owner work is accounted for"""
     s = built
@@ -127,7 +121,6 @@ def test_a_sheet_of_a_catalogue_build_by_the_cutters_class(built, capsys):
     assert listing["available"] == 2 and listing["drawn"][0]["label"] in ("docA/p1/l03", "docA/p1/l05")
 
 
-@INSPECT
 def test_a_sheet_of_an_agreement_run_by_kept_left_out_and_turn(built, capsys):
     """labels: Weak-agreement lines"""
     s = built
@@ -149,7 +142,6 @@ def test_a_sheet_of_an_agreement_run_by_kept_left_out_and_turn(built, capsys):
         assert _listing(s, f"ia_{reason.replace(' ', '_')}")["available"] == available, reason
 
 
-@INSPECT
 def test_an_unknown_reason_is_refused_naming_the_known_ones(built, capsys):
     """training-set: The plan is what the trainer reads"""
     s = built
@@ -165,7 +157,6 @@ def _tree(root):
     return sorted((str(p.relative_to(root)), p.stat().st_size) for p in root.rglob("*") if p.is_file())
 
 
-@INSPECT
 def test_a_rebuilt_set_with_the_same_code_and_inputs_is_identical_and_nothing_is_written(built, capsys):
     """training-set: The plan is what the trainer reads"""
     s = built
@@ -175,7 +166,6 @@ def test_a_rebuilt_set_with_the_same_code_and_inputs_is_identical_and_nothing_is
     assert _tree(s["output_root"]) == before
 
 
-@INSPECT
 def test_a_rebuilt_set_that_differs_names_its_rows(built, capsys, monkeypatch):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset
@@ -192,7 +182,6 @@ def test_a_rebuilt_set_that_differs_names_its_rows(built, capsys, monkeypatch):
     assert code == 2 and "C0001-train: 1 row differs" in out and "docA/p1/l01: text" in out, out
 
 
-@INSPECT
 def test_a_set_whose_catalogue_build_is_gone_is_refused(built, capsys):
     """training-set: The plan is what the trainer reads"""
     import shutil
@@ -205,7 +194,6 @@ def test_a_set_whose_catalogue_build_is_gone_is_refused(built, capsys):
 
 # --- (F) a raw detector file in fractions -------------------------------------------------------------------------
 
-@INSPECT
 def test_a_raw_detector_file_in_fractions_is_refused(sample_setup, tmp_path, capsys):
     """cuts-and-views: The cutter is applied, not trained here
 

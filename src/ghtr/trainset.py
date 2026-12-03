@@ -337,4 +337,5 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
 
         plan["experiment"] = params["experiment"]
         plan["experiment_cards"] = experiment_cards(cfg, params["experiment"])
-    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out, note)
+    return TrainingSet(name, rows, validation, plan, pictures, synthetic, synthetic_validation, machine_out, note,
+                       reasons=reasons)

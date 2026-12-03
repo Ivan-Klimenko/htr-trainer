@@ -17,6 +17,7 @@ class TrainingSet:
     synthetic_validation: list = field(default_factory=list)
     machine_out: list = field(default_factory=list)   # every line with a machine reading that is not in: label, reason
     picture_note: dict | None = None   # a legacy set's picture words, written beside the plan (outside its hash)
+    reasons: dict = field(default_factory=dict)   # line id -> why the set left it out (for inspection; never written)
 
 
 def check_params(params):
