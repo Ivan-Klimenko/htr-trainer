@@ -27,8 +27,10 @@ has no base label to fall back to:
 - "foreign letters" (any Latin or Cyrillic letter in either read);
 - "repeat loop" (a unit of 2+ characters repeated 4+ times in a row in either read, (.{2,}?)\\1{3,});
 - "length ratio" (the first read's length over the second's outside [0.67, 1.5]);
-- "too many differences" (10 or more differing places, or more than 40 % of the first read's letters (characters
-  other than spaces) in differing tokens; an insertion counts as a place with no letters).
+- corrected 2026-12-03 (release 8, research): "character agreement under A", the aligned character ratio of the two
+  raw NFC reads (difflib, matched / the longer, before any lexicon edit) under `--min-agreement A`, required under the
+  word rule; before: "too many differences" (10 or more differing places, or more than 40 % of the first read's
+  letters (characters other than spaces) in differing tokens; an insertion counts as a place with no letters).
 The report counts lines kept and guarded (by guard), and words decided, undecided and masked, in all, per class (with a
 check set) and per length band.
 (4) The language check, by letters, on every line (the kept text, else the first read's): the share of Georgian letters
@@ -99,8 +101,10 @@ def lexicon_setup(sample_setup, tmp_path):
 
 # --- (2) the word rule ----------------------------------------------------------------------------------------------
 
-TEN_A = [chr(0x10D1 + i) + g("a") for i in range(10)]
-TEN_B = [chr(0x10D1 + i) + g("e") for i in range(10)]
+# corrected 2026-12-03 (release 8: the character agreement guard replaces "too many differences"): twelve words with
+# another consonant and vowel each (agreement 0.74); before: ten words differing in their vowel only (0.88)
+TEN_A = [chr(0x10D1 + i) + g("a") for i in range(12)]
+TEN_B = [chr(0x10D1 + i + 12) + g("e") for i in range(12)]
 SAME = g("saxli Werili megobari sopeli kalaki Wqali deda mama")
 PAIRS = [  # (line, class, read A, read B)
     ("w:w0", "handwriting", g("saxli da Wqali"), g("saxli da Wqali")),  # no differing place
@@ -120,10 +124,13 @@ PAIRS = [  # (line, class, read A, read B)
     ("w:g2", "print", g("deda") + " mama", g("deda mama")),  # foreign letters
     ("w:g3", "junk", g("dedadedadedadeda"), g("dedadedadedadeda")),  # a repeat loop
     ("w:g4", "junk", g("deda"), g("deda da mama Wavida")),  # the length ratio
-    ("w:g5", "handwriting", g("deda mama"), g("dedi mami")),  # > 40 % of the letters differ
-    ("w:g6", "handwriting", SAME + " " + " ".join(TEN_A), SAME + " " + " ".join(TEN_B)),  # 10 differing places
+    ("w:g5", "handwriting", g("deda mama"), g("dedi mimi")),  # agreement 0.67 (corrected 2026-12-03; before: mami)
+    ("w:g6", "handwriting", SAME + " " + " ".join(TEN_A), SAME + " " + " ".join(TEN_B)),  # agreement 0.74
 ]
-GUARDED = {"an empty read": 1, "foreign letters": 1, "repeat loop": 1, "length ratio": 1, "too many differences": 2}
+GUARDED = {"an empty read": 1, "foreign letters": 1, "repeat loop": 1, "length ratio": 1,
+           "character agreement under 0.75": 2}
+WORDS_A = pytest.mark.xfail(strict=True,
+                            reason="tests-first: the word rule's character agreement (2026-12-03)")
 
 
 def _cell(kept, guarded, decided, undecided, masked):
@@ -136,8 +143,9 @@ def _agree_run(setup, capsys, name, undecided, tmp_path):
         _planted_read(setup, "B", 1, PAIRS)
     check = tmp_path / f"check_{name}.json"
     check.write_text(json.dumps({_label(line): cls for line, cls, _, _ in PAIRS}), encoding="utf-8")
+    # corrected 2026-12-03 (release 8: --min-agreement is required under the word rule): 0.75; before: none
     argv = ["labels", "agree", "--reads", "A,B", "--name", name, "--rule", "words", "--lexicon", "made-up-words",
-            "--check", str(check), "--config", str(setup["config"])]
+            "--min-agreement", "0.75", "--check", str(check), "--config", str(setup["config"])]
     if undecided:
         argv[-2:-2] = ["--undecided", undecided]
     code, out = _run(capsys, *argv)
@@ -149,6 +157,7 @@ def _agree_run(setup, capsys, name, undecided, tmp_path):
     return code, out, kept, json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
+@WORDS_A
 def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wm", "mask", tmp_path)
@@ -166,26 +175,30 @@ def test_the_word_rule_decides_by_the_lexicon_and_masks_the_undecided(lexicon_se
         assert (row["text"], row["doubt"], row["cut"], row["method"]) == (text, doubt, _cut(line), "wm"), line
     assert kept[_label("w:w1")]["words"] == {"decided": 1, "undecided": 0, "masked": 0}
     assert kept[_label("w:w5")]["words"] == {"decided": 0, "undecided": 2, "masked": 2}
-    assert kept[_label("w:w0")]["rule"] == ("words by lexicon made-up-words (count >= 5); undecided places masked "
-                                            "(A, B)")
+    # corrected 2026-12-03 (release 8: the rule names A); before: without it
+    assert kept[_label("w:w0")]["rule"] == ("words by lexicon made-up-words (count >= 5), character agreement at least "
+                                            "0.75; undecided places masked (A, B)")
     # corrected 2026-12-03 (research's additions: four more kept pairs, one undecided place each); before: kept 7,
     # words undecided 5 / masked 5, handwriting 7 kept, under 15: 4 kept 1 / 1, 15 to 40: 3 kept 4 / 4
     assert (report["kept"], report["guarded"]) == (11, GUARDED)
     assert report["words"] == {"decided": 2, "undecided": 9, "masked": 9}
     assert report["lexicon_floor"] == 5
-    assert report["by_class"] == {
-        "handwriting": _cell(11, {"too many differences": 2}, 2, 9, 9),
+    assert report["by_class"] == {                     # corrected 2026-12-03 (release 8): the guard's name
+        "handwriting": _cell(11, {"character agreement under 0.75": 2}, 2, 9, 9),
         "junk": _cell(0, {"an empty read": 1, "repeat loop": 1, "length ratio": 1}, 0, 0, 0),
         "print": _cell(0, {"foreign letters": 1}, 0, 0, 0)}
     assert report["by_band"] == {
-        "under 15": _cell(5, {"an empty read": 1, "foreign letters": 1, "length ratio": 1, "too many differences": 1},
+        "under 15": _cell(5, {"an empty read": 1, "foreign letters": 1, "length ratio": 1,
+                              "character agreement under 0.75": 1},
                           2, 2, 2),
         "15 to 40": _cell(6, {"repeat loop": 1}, 0, 7, 7),
-        "over 40": _cell(0, {"too many differences": 1}, 0, 0, 0)}
+        "over 40": _cell(0, {"character agreement under 0.75": 1}, 0, 0, 0)}
     guarded = {x["line"]: x.get("guard") for x in report["lines"]}
-    assert guarded[_label("w:g4")] == "length ratio" and guarded[_label("w:g6")] == "too many differences"
+    assert guarded[_label("w:g4")] == "length ratio"
+    assert guarded[_label("w:g6")] == "character agreement under 0.75"
 
 
+@WORDS_A
 def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup, tmp_path, capsys):
     """labels: Doubtful parts of machine labels"""
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wf", "first", tmp_path)
@@ -196,8 +209,9 @@ def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup
     assert all(r["doubt"] == [] for r in kept.values())
     # corrected 2026-12-03 (research's additions: four more undecided places); before: undecided 5
     assert report["words"] == {"decided": 2, "undecided": 9, "masked": 0}
-    assert kept[_label("w:w0")]["rule"] == ("words by lexicon made-up-words (count >= 5); undecided places as the "
-                                            "first read (A, B)")
+    # corrected 2026-12-03 (release 8: the rule names A); before: without it
+    assert kept[_label("w:w0")]["rule"] == ("words by lexicon made-up-words (count >= 5), character agreement at least "
+                                            "0.75; undecided places as the first read (A, B)")
     # corrected 2026-12-03 (research: --undecided has no default); before: a run without it masked as the default
     code, out, kept, report = _agree_run(lexicon_setup, capsys, "wd", None, tmp_path)
     assert code == 2 and "--rule words needs --undecided mask|first: the owner's choice" in out, out
@@ -207,6 +221,7 @@ def test_undecided_first_keeps_the_first_reads_words_without_doubt(lexicon_setup
 OUTSIDE = {"w:w7": [[7, 11]], "w:w8": [[4, 5]], "w:w9": [[5, 7]], "w:w10": [[0, 4]]}
 
 
+@WORDS_A
 @pytest.mark.parametrize("mode", ["mask", "first"])
 def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lexicon_setup, tmp_path, capsys, mode):
     """labels: Doubtful parts of machine labels
@@ -224,6 +239,7 @@ def test_differences_outside_letter_runs_and_insertions_are_undecided_places(lex
         assert row["words"] == {"decided": 0, "undecided": 1, "masked": 1 if mode == "mask" else 0}, line
 
 
+@WORDS_A
 def test_the_lexicon_lookup_is_exact_never_case_mapped(lexicon_setup, tmp_path, capsys):
     """labels: Labels are NFC and never case-mapped
 
@@ -254,6 +270,7 @@ def test_the_word_rule_needs_a_lexicon(lexicon_setup, capsys):
 
 # --- (1) the lexicon input ------------------------------------------------------------------------------------------
 
+@WORDS_A
 def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup, tmp_path, capsys):
     """labels: A labelling method comes with its whole list of changes"""
     code, out, _, report = _agree_run(lexicon_setup, capsys, "wl", "mask", tmp_path)
@@ -263,6 +280,7 @@ def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup,
                                  "sha256": lexicon_setup["sha256"], "licence": LICENCE, "source": SOURCE}
 
 
+@WORDS_A
 @pytest.mark.parametrize("case, message", [
     ("not listed", "lexicon other-words: not listed in lexicons.toml"),
     ("not registered", "lexicons: not registered in"),
@@ -302,9 +320,10 @@ def test_a_lexicon_not_registered_or_not_as_listed_is_refused(lexicon_setup, tmp
         lexicon_setup["put"](_tsv(LEXICON), source="decision:D0001")
     _planted_read(setup, "A", 0, PAIRS)
     _planted_read(setup, "B", 1, PAIRS)
-    # corrected 2026-12-03 (--undecided is now required): given, so the lexicon alone is refused
+    # corrected 2026-12-03 (--undecided is now required): given, so the lexicon alone is refused; release 8: and
+    # --min-agreement
     code, out = _run(capsys, "labels", "agree", "--reads", "A,B", "--name", "wr", "--rule", "words", "--lexicon",
-                     name, "--undecided", "mask", "--config", str(setup["config"]))
+                     name, "--undecided", "mask", "--min-agreement", "0.75", "--config", str(setup["config"]))
     assert code == 2 and message.format(found=found) in out, out
     assert not (lexicon_setup["output_root"] / "labels-agree" / "wr").exists()
 

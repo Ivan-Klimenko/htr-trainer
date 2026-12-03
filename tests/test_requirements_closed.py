@@ -18,7 +18,9 @@ SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_acceptance_summary.py": "0.2.24 summary",
             "test_cut_marks.py": "cut marks (card A, 2026-12-02)",
             "test_own_rule_read.py": "own-rule read at read time (2026-12-02)",
-            "test_soup_real_base.py": "release 8: a real soup's members share the base (2026-12-03)"}    # tests-first files of the step in progress
+            "test_soup_real_base.py": "release 8: a real soup's members share the base (2026-12-03)",
+            "test_word_rule_language_lexicon.py": "release 8: the word rule's character agreement (2026-12-03)",
+            "test_word_rule_agreement.py": "release 8: the word rule's character agreement (2026-12-03)"}    # tests-first files of the step in progress
 LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
