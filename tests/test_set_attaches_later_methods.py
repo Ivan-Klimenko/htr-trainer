@@ -12,8 +12,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 19 (2026-12-04)")
-
 
 from test_labels_register import AGREED, _register, _set, registered_setup  # noqa: F401
 from test_machine_import import _rebuild

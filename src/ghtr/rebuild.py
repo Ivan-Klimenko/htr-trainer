@@ -36,6 +36,8 @@ def rebuild(cfg, name, workers=1):
 
     plan, folder = own_catalogue(cfg, name)
     built = read_build(folder)
+    if plan.get("methods_attached_at_set_time"):    # release 19: the methods the set took at set time, again
+        trainset.attach_methods_after(cfg, built, only=plan["methods_attached_at_set_time"])
     params = dict(plan["params"])
     if "card" in plan:
         params.update({"card": plan["card"], "card_sha256": plan["card_sha256"]})

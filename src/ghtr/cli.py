@@ -768,7 +768,10 @@ def cmd_trainset_build(args):
         for card_id in args.card:                   # before anything is read at length or written
             trainset.check_method_build(cfg, cards.load(cfg, card_id).trainset_params(), build_name)
         built = catalogue.read_build(folder)
-        print(f"catalogue build {build_name}: used as it is ({len(built.lines)} lines); the set's pictures next")
+        attached = trainset.attach_methods_after(cfg, built)
+        print(f"catalogue build {build_name}: used as it is ({len(built.lines)} lines)"
+              + (f"; label methods attached at set time: {', '.join(attached)}" if attached else "")
+              + "; the set's pictures next")
     else:
         for card_id in args.card:                   # release 17: every card checked before a catalogue is built
             cards.load(cfg, card_id)

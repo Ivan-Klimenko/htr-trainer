@@ -100,9 +100,11 @@ def test_label_order(labels_setup):
     # corrected 2026-12-03 (release 2, research: a training line takes only the card's method; no fallback to another
     # method's base label): the base label is taken on a card naming base/1; on the arbiter/1 card the line is out by
     # name. before: the arbiter/1 card took the kept base/1 label, and dropped it as "base label not kept by its guard"
-    ts = _build(labels_setup)
-    assert not _by_label(ts, "docB/p1/l02")
-    assert ts.plan["exclusions"]["no reading of the card's label method arbiter/1"] == 1
+    # corrected 2026-12-04 (release 19): a build where no line holds a reading of the card's method gives a set with no
+    # machine row of it: such a set is now refused by name, nothing written (before: built, the line out by name)
+    from ghtr import trainset
+    with pytest.raises(trainset.TrainSetError, match=r"^label method arbiter/1 gives this set no machine row"):
+        _build(labels_setup)
     [l03] = _by_label(_build(labels_setup, {**PARAMS, "label_method": "base/1"}), "docB/p1/l02")
     assert l03["label_source"] == "base"
     put([], base_rows=[_row(method="base/1", guard="dropped")])

@@ -300,6 +300,30 @@ def trainset_folder_of(cfg, name):
     return existing_run(cfg, "trainsets", name)
 
 
+def attach_methods_after(cfg, catalogue, only=None):
+    """A written build holds the readings of the methods registered when it was built. The methods registered after it
+    (or `only` these, as a plan recorded them) are attached to its lines here, in memory, by labels.attach; nothing is
+    written to the build (release 19). -> their names, sorted; recorded for the plan."""
+    from . import labels
+
+    from datetime import datetime
+
+    from .roots import run_name
+
+    held = set(catalogue.record["machine_labels"]["methods"])
+    count = catalogue.record["ledger_count"]
+    build = run_name(datetime.fromisoformat(catalogue.record["built_at"]))      # the build's own run name
+    methods = labels.load_methods(cfg, count)
+    later = sorted(set(only) if only is not None else      # only a method registered from this very build rides in
+                   {name for name, row in methods.items()
+                    if name not in held and row.get("catalogue_build") == build})
+    if later:
+        by_key = {line["label"]: line_id for line_id, line in catalogue.lines.items()}
+        labels.attach(cfg, catalogue.lines, by_key, count, only=set(later))
+        catalogue.record["machine_labels"]["attached_at_set_time"] = later
+    return later
+
+
 def check_method_build(cfg, params, build):
     """A set on catalogue build `build` whose label method was registered from another build is refused (release 16:
     `labels register` records the agreement run's build); a method that records none is not checked."""
@@ -354,6 +378,19 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
         plan["machine"]["validation_labels"] = validation_labels(params["label_method"], validation,
                                                                  params.get("validation_label_method"))
     check_masks(plan["machine"], params)
+    method, validation_method = params.get("label_method"), params.get("validation_label_method")
+    if method and not any(m["method"] == method for line in catalogue.lines.values()    # release 19: a method the
+                          for m in line.get("machine", [])):                            # build does not hold at all
+        raise TrainSetError(f"label method {method} gives this set no machine row; nothing written (no line of the "
+                            "build holds a reading of it)")
+    if validation_method and not any(m["method"] == validation_method for line in catalogue.lines.values()
+                                     if line["role"] not in split_roles.TRAINING_ROLES
+                                     for m in line.get("machine", [])):
+        raise TrainSetError(f"validation label method {validation_method} gives this set no validation row; nothing "
+                            "written (no validation line of the build holds a reading of it)")
+    attached = catalogue.record.get("machine_labels", {}).get("attached_at_set_time")
+    if attached:
+        plan["methods_attached_at_set_time"] = list(attached)
     plan["files"]["machine_out.jsonl"] = hashlib.sha256(manifest_bytes(machine_out)).hexdigest()
     plan["out_by_document_tag"] = out_by_tag(catalogue, reasons, tags)
     plan["picture_check_disagreements"] = {"count": len(disagree), "lines": disagree}

@@ -67,10 +67,13 @@ def read_labels(cfg, methods):
     return rows
 
 
-def attach(cfg, lines, by_key, ledger_count):
+def attach(cfg, lines, by_key, ledger_count, only=None):
     """Each reading onto its line (line["machine"]), weak ones tagged; -> the record's summary, with every reading whose
-    line key matches no catalogue line listed (never only counted)."""
+    line key matches no catalogue line listed (never only counted). `only`: these methods alone (release 19: the
+    methods a written build does not hold, attached at set time)."""
     methods = load_methods(cfg, ledger_count)
+    if only is not None:
+        methods = {name: row for name, row in methods.items() if name in only}
     without_line = []
     for row in read_labels(cfg, methods):
         line_id = by_key.get(row["line"])
