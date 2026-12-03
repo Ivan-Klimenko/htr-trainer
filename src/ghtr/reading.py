@@ -482,20 +482,66 @@ def named_picture(line, params, kind, ends, pages, cfg=None):
         return None, f"picture cannot be made: {e}"
 
 
-def preflight(cfg, name, lines, params, kind, ends):
-    """Before any model read: every line's picture made (and dropped; each part makes its own again), every line whose
-    picture cannot be made for a cause other than the named ones listed by label; the read is refused with the whole
-    list, nothing written (release 10: no unnamed error ever stops a read)."""
+def _pictured(cfg, lines, params, kind, ends):
+    """[(line id, (got, why) of named_picture, or None and the error in words)] for lines, in this process."""
     pages = page_store(cfg)
-    refused = []
+    out = []
     for line in lines:
         try:
-            named_picture(line, params, kind, ends, pages, cfg)
-        except Exception as e:                      # named here, by line, never an unnamed stop
-            refused.append(f"{line['label']}: cannot make its picture: {e}")
+            out.append((line["id"], named_picture(line, params, kind, ends, pages, cfg), None))
+        except Exception as e:                      # named by the pre-flight, by line, never an unnamed stop
+            out.append((line["id"], None, str(e)))
+    return out
+
+
+def _sendable(cfg):
+    """The configuration as a worker process can take it: its read-only mappings as plain ones (rebuilt there)."""
+    from dataclasses import fields
+    from types import MappingProxyType
+
+    return type(cfg), {f.name: (dict(v), True) if isinstance(v, MappingProxyType) else (v, False)
+                       for f in fields(cfg) for v in [getattr(cfg, f.name)]}
+
+
+def _pictured_in_worker(job):
+    from types import MappingProxyType
+
+    (kind_of_cfg, values), *rest = job
+    cfg = kind_of_cfg(**{k: MappingProxyType(v) if proxy else v for k, (v, proxy) in values.items()})
+    return _pictured(cfg, *rest)
+
+
+def preflight(cfg, name, lines, params, kind, ends, workers=1, keep=()):
+    """Before any model read: every line's picture made, in `workers` processes page by page as the set build makes its
+    pictures (trainset.pictures_in_workers; 1: in this process); every line whose picture cannot be made for a cause
+    other than the named ones listed by label, and the read refused with the whole list, nothing written (release 10:
+    no unnamed error ever stops a read). -> {line id: (got, why)} for the ids in `keep` (the first part's, read as
+    made here; release 12), the rest dropped."""
+    keep = set(keep)
+    if workers <= 1:
+        made = _pictured(cfg, lines, params, kind, ends)
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+        from multiprocessing import get_context
+
+        by_page = {}
+        for line in lines:
+            by_page.setdefault((line.get("page_names") or [None])[0], []).append(line)
+        made = {}
+        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+            sent = _sendable(cfg)
+            futures = [pool.submit(_pictured_in_worker, (sent, group, params, kind, ends))
+                       for group in by_page.values()]
+            for future in futures:
+                made.update({line_id: (got, error) for line_id, got, error in future.result()})
+        made = [(line["id"], *made[line["id"]]) for line in lines]
+    by_id = {line["id"]: line for line in lines}
+    refused = [f"{by_id[line_id]['label']}: cannot make its picture: {error}"
+               for line_id, _, error in made if error is not None]
     if refused:
         raise ReadError(f"{name}: {len(refused)} line{'s' if len(refused) != 1 else ''} whose picture cannot be "
                         "made; nothing read or written:\n  " + "\n  ".join(refused))
+    return {line_id: got for line_id, got, _ in made if line_id in keep}
 
 
 def _write_record(folder, record):
@@ -504,7 +550,8 @@ def _write_record(folder, record):
     temporary.replace(folder / "read.json")
 
 
-def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, say=print, batch=DEFAULT_BATCH):
+def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, say=print, batch=DEFAULT_BATCH,
+               workers=1):
     """Read named catalogue lines with a training run's official model (its model.pt), each from the cut and picture
     its set build would make, by the run's own rule as run (receipt and plan; never one given here), in parts of
     PART_SIZE lines: a part's pictures are made, read and appended to reads.jsonl before the next part's are made.
@@ -512,7 +559,8 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
     whose picture cannot be made for a named cause is written not read; a read where no line could be pictured is
     refused and writes nothing; any other error stops the read, read.json saying "stopped". The model reads `batch`
     pictures at a time, narrowest first (the rows keep the file's order); a part is part_size_for(batch) lines;
-    each part's times are recorded (parts_log) -> the read record."""
+    each part's times are recorded (parts_log). The pre-flight makes every picture first, in `workers` processes, and
+    part 1 reads the pictures it made (release 12) -> the read record."""
     from datetime import datetime, timezone
 
     from .catalogue import read_build
@@ -531,7 +579,9 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
     missing = [i for i in ids if i not in lines]
     if missing:
         raise ReadError(f"{', '.join(missing)}: not a line of catalogue build {build}")
-    preflight(cfg, name, [lines[i] for i in ids], params, kind, ends)
+    if workers < 1:
+        raise ReadError(f"--workers {workers}: at least 1")
+    kept = preflight(cfg, name, [lines[i] for i in ids], params, kind, ends, workers, ids[:part_size])
     model, view, _, extra = model_of(cfg, run)
     if soup is not None:
         extra = {**extra, "soup": {**extra["soup"], "members": soup["members"]}}
@@ -548,7 +598,7 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
               "rule": {"picture_kind": kind, "ends": ends, "read_height": model.read_height(),
                        "from": SOUP_RULE_FROM if soup is not None else RULE_FROM},
               "package": release.stamp(), "lines": len(ids), "batch": batch, "batched": BATCHED,
-              "part_size": part_size, "parts": len(parts), "parts_log": [],
+              "part_size": part_size, "parts": len(parts), "parts_log": [], "workers": workers,
               "parts_done": 0, "state": "reading", "complete": False, "counts": {"read": 0, "not read": 0}}
     folder, waiting, heights = None, [], set()
     try:
@@ -557,7 +607,7 @@ def read_lines(cfg, train_run, catalogue_folder, ids, make_folder, name=None, sa
             made, out = [], []
             for line_id in part:
                 line = lines[line_id]
-                got, why = named_picture(line, params, kind, ends, pages, cfg)
+                got, why = kept.pop(line_id) if line_id in kept else named_picture(line, params, kind, ends, pages, cfg)
                 if why:
                     out.append({"line_id": line["id"], "label": line["label"], "cut": trainer_cut(line), "text": None,
                                 "not_read": why})

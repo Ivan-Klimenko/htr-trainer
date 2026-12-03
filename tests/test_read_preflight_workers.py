@@ -16,15 +16,11 @@ import pytest
 from test_read_lines_agree import _run, taller_reader  # noqa: F401  (run m1, the V2/2 model, and its catalogue)
 from test_read_parts_suggested import FIVE, _lines_file, _read_rows
 
-WORKERS = pytest.mark.xfail(strict=True, reason="tests-first: the pre-flight in workers; part 1 kept (2026-12-03)")
-
-
 def _read(sample_setup, m, tmp_path, capsys, name, workers, labels=FIVE):
     return _run(capsys, "read", "--train", "m1", "--lines", str(_lines_file(m, tmp_path, labels, f"{name}.txt")),
                 "--name", name, "--batch", "2", "--workers", str(workers), "--config", str(sample_setup["config"]))
 
 
-@WORKERS
 def test_two_workers_make_the_same_pictures_and_texts_as_one(sample_setup, taller_reader, tmp_path, capsys):
     """reading: Reads say how they were made"""
     m = taller_reader
@@ -41,7 +37,6 @@ def test_two_workers_make_the_same_pictures_and_texts_as_one(sample_setup, talle
     assert rows[2] == rows[1]
 
 
-@WORKERS
 def test_with_two_workers_a_refusal_still_names_every_line(sample_setup, taller_reader, tmp_path, capsys):
     """reading: Reads say how they were made
 
@@ -62,7 +57,6 @@ def test_with_two_workers_a_refusal_still_names_every_line(sample_setup, taller_
     assert not (sample_setup["output_root"] / "reads" / "rW").exists()
 
 
-@WORKERS
 @pytest.mark.parametrize("workers", [1, 2])
 def test_part_one_is_not_pictured_again(sample_setup, taller_reader, tmp_path, capsys, monkeypatch, workers):
     """reading: Reads say how they were made

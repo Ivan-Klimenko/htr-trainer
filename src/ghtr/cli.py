@@ -934,6 +934,8 @@ def cmd_read(args):
         return read_named_lines(cfg, args)
     if args.batch is not None:
         raise InputRefused("--batch goes with --lines: the official read's batch stays 8")
+    if args.workers is not None:
+        raise InputRefused("--workers goes with --lines: it makes a named read's pictures")
     if not args.test:
         raise InputRefused("read: give --test VERSION (or --lines FILE with --train RUN)")
     if bool(args.train) == bool(args.soup):
@@ -968,7 +970,8 @@ def read_named_lines(cfg, args):
     if last is None:
         raise InputRefused("read --lines: no catalogue build to read the lines from")
     record = reading.read_lines(cfg, run, last, reading.read_ids(args.lines),
-                                lambda: run_folder(cfg, "reads", args.name), name=args.name, batch=batch)
+                                lambda: run_folder(cfg, "reads", args.name), name=args.name, batch=batch,
+                                workers=args.workers if args.workers is not None else 1)
     rule = record["rule"]
     print(f"read {args.name}: {record['counts']['read']} of {record['lines']} lines read "
           f"({record['counts']['not read']} not read) of catalogue build {record['catalogue_build']} by "
@@ -1292,6 +1295,8 @@ def parser():
                                     "as run (its receipt and plan; no option sets it), on the latest catalogue build")
     rd.add_argument("--name", required=True, help="the read's name under the output root's reads folder")
     rd.add_argument("--batch", type=int, help="a named read's generation batch (default 8, at most 64); --lines only")
+    rd.add_argument("--workers", type=int, help="a named read's pre-flight: processes making the pictures, page by "
+                                                "page (default 1); --lines only")
     rd.add_argument("--read", choices=list(reading.READS),
                     help="as labelled (the official read, the default) or own rule (the model's own picture rule; "
                          "never official); a test version's read only")
