@@ -129,8 +129,8 @@ def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, talle
     """reading: Reads say how they were made
 
     Added 2026-12-03 (research): no catch-all; an error of another kind while making a picture (a planted ValueError
-    from the set build's row maker on the third line, in part 2) stops the read: exit 2, read.json "stopped", part 1
-    kept."""
+    from the set build's row maker on the fourth line, the second of part 2) stops the read: exit 2, read.json
+    "stopped", part 1 kept."""
     from ghtr import reading, real_rows
 
     m = taller_reader
@@ -138,7 +138,9 @@ def test_any_other_error_stops_the_read_and_marks_it_stopped(sample_setup, talle
     real_make_row = real_rows.make_row
 
     def make_row(line, *args, **kwargs):
-        if line["label"] == FIVE[2]:
+        # corrected 2026-12-03: the planted line must go through make_row (owner text); before: FIVE[2], docA/p1/l03,
+        # which has no text and goes through make_machine_row
+        if line["label"] == FIVE[3]:
             raise ValueError("made-up: an unrelated error")
         return real_make_row(line, *args, **kwargs)
 
