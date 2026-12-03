@@ -147,6 +147,10 @@ def pytest_sessionstart(session):
         import stray
 
         session.config._tree_before = stray.tree_state(stray.repository_root())
+        import tempfile
+
+        session.config._temp_folder = tempfile.gettempdir()          # the temporary folder the session started with
+        session.config._temp_before = stray.temp_entries(session.config._temp_folder)
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -158,4 +162,8 @@ def pytest_sessionfinish(session, exitstatus):
     found = stray.stray(before, stray.tree_state(stray.repository_root()))
     if found:
         print("\nstray writes into the repository during the tests: " + ", ".join(found))
+        session.exitstatus = 1
+    left = stray.temp_leftovers(session.config._temp_before, stray.temp_entries(session.config._temp_folder))
+    if left:                                         # release 9: a run leaves nothing in the temporary folder
+        print(f"\nleftovers in the temporary folder {session.config._temp_folder}: " + ", ".join(left))
         session.exitstatus = 1

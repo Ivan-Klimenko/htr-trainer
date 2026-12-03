@@ -44,6 +44,15 @@ class BuildRecord(BuildHookInterface):
                  for n in _package_files(root)}
         record = {"number": number, "commit": commit or "unknown", "dirty": status is None or status != "",
                   "tag": f"v{number}" if f"v{number}" in tags else None, "files": files}
-        out = Path(tempfile.mkdtemp(prefix="ghtr-build-record-")) / "_build.json"
+        self._record_folder = Path(tempfile.mkdtemp(prefix="ghtr-build-record-"))
+        out = self._record_folder / "_build.json"
         out.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         build_data["force_include"][str(out)] = "ghtr/_build.json"
+
+    def finalize(self, version, build_data, artifact_path):
+        """The record is in the wheel now: its temporary folder goes (release 9: no leftovers in the temp folder)."""
+        import shutil
+
+        folder = getattr(self, "_record_folder", None)
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)

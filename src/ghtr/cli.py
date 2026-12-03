@@ -238,16 +238,33 @@ def cmd_rehearse(args):
         level, device = 1, queue.device_for(None) if _os.environ.get(queue.DEVICE) else "cpu"
     if args.config or os.environ.get("GHTR_CONFIG"):
         return rehearse.run(from_args(args.config), level, device)
-    cfg = sample_config(tempfile.mkdtemp(prefix="ghtr-rehearse-", dir=args.work))
-    if level == 2:
-        if not args.base:
-            raise models.ModelError("level 2 on the package's sample needs --base: a registered base's record")
-        record = json.loads(Path(args.base).read_text(encoding="utf-8"))
-        target = cfg.model_root / models.BASES / f"{rehearse.LEVEL2_BASE}.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
-    code = rehearse.run(cfg, level, device)
-    print(f"report: {latest_run(cfg, 'rehearse') / 'report.txt'}")
+    if level == 2 and not args.base:
+        raise models.ModelError("level 2 on the package's sample needs --base: a registered base's record")
+    # the machine lives in a temporary directory removed at the end, also on failure (release 9); the browser's own
+    # temporary folders go inside it too; the report is copied out first, into the current folder
+    with tempfile.TemporaryDirectory(prefix="ghtr-rehearse-", dir=args.work) as machine:
+        scratch = Path(machine) / "tmp"
+        scratch.mkdir()
+        saved = os.environ.get("TMPDIR"), tempfile.tempdir
+        os.environ["TMPDIR"], tempfile.tempdir = str(scratch), str(scratch)
+        try:
+            cfg = sample_config(Path(machine) / "machine")
+            if level == 2:
+                record = json.loads(Path(args.base).read_text(encoding="utf-8"))
+                target = cfg.model_root / models.BASES / f"{rehearse.LEVEL2_BASE}.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+            code = rehearse.run(cfg, level, device)
+            run = latest_run(cfg, "rehearse")
+            kept = Path.cwd() / f"ghtr-rehearse-report-{run.name}.txt"
+            kept.write_bytes((run / "report.txt").read_bytes())
+        finally:
+            if saved[0] is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = saved[0]
+            tempfile.tempdir = saved[1]
+    print(f"report: {kept}")
     return code
 
 
@@ -757,7 +774,7 @@ def cmd_trainset_check(args):
     if args.rebuild:
         from . import rebuild
 
-        lines, code = rebuild.check(cfg, args.name)
+        lines, code = rebuild.check(cfg, args.name, workers=args.workers)
         print("\n".join(lines))
         return code
     last = latest_run(cfg, "catalogue")
@@ -1254,6 +1271,7 @@ def parser():
     trc.add_argument("name")
     trc.add_argument("--rebuild", action="store_true", help="rebuild the set's rows in memory on its own catalogue "
                                                              "build and compare them field by field (nothing written)")
+    trc.add_argument("--workers", type=int, default=1, help="--rebuild: processes making the pictures (default 1)")
     trc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     trc.set_defaults(run=cmd_trainset_check)
     tr2 = sub.add_parser("train", help="train under an approved card (a queue job's step)")

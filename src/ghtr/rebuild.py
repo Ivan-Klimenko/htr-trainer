@@ -29,7 +29,7 @@ def own_catalogue(cfg, name):
     raise RebuildError(f"{name}: its catalogue build (built at {built_at}) is not in the output root")
 
 
-def rebuild(cfg, name):
+def rebuild(cfg, name, workers=1):
     """The set rebuilt in memory: -> (its plan, its catalogue folder, the catalogue, the rebuilt TrainingSet)."""
     from . import trainset
     from .catalogue import read_build
@@ -40,7 +40,7 @@ def rebuild(cfg, name):
     if "card" in plan:
         params.update({"card": plan["card"], "card_sha256": plan["card_sha256"]})
     reference = (plan.get("against_reference") or {}).get("reference")
-    ts = trainset.build(cfg, built, name, params, datetime.fromisoformat(plan["built_at"]), reference)
+    ts = trainset.build(cfg, built, name, params, datetime.fromisoformat(plan["built_at"]), reference, workers=workers)
     return plan, folder, built, ts
 
 
@@ -85,11 +85,11 @@ def changed_records(cfg, plan):
     return sorted(name for name in set(built) | set(now) if built.get(name) != now.get(name))
 
 
-def check(cfg, name):
+def check(cfg, name, workers=1):
     """-> (the lines to print, the exit code): rows identical (0); rows that differ under the same records (2, a
     stop); rows that differ after some records changed (CHANGED_RECORDS, naming them); a plan that records no files
     cannot tell the cause (2)."""
-    plan, folder, _, ts = rebuild(cfg, name)
+    plan, folder, _, ts = rebuild(cfg, name, workers)
     found = differences(cfg, name, ts)
     if not found:
         return [f"{name}: rows identical ({len(ts.rows)} rows, {len(ts.validation)} validation rows) on catalogue "

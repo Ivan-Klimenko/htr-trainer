@@ -1,4 +1,4 @@
-"""No leftovers in the temporary folder (release 9, 2026-12-03; tests first).
+"""No leftovers in the temporary folder (release 9, 2026-12-03).
 
 The Mac's temporary folder held ~55 GB of suite leftovers: ghtr-rehearse-* (the rehearsal's machine, made by
 `ghtr rehearse` without a configuration), ghtr-build-record-* (the wheel's build record, made by hatch_build.py and never
@@ -25,8 +25,6 @@ import pytest
 
 from test_inspect_rebuild import _cli, built  # noqa: F401  (the sample's set built by the command)
 
-TEMP = pytest.mark.xfail(strict=True, reason="tests-first: no temp leftovers (2026-12-03)")
-
 ROOT = Path(__file__).resolve().parent.parent
 LEFTOVER = ("ghtr-rehearse-", "ghtr-build-record-", "playwright_chromiumdev_profile-", "playwright-artifacts-")
 
@@ -42,13 +40,16 @@ def _env(tmp, **extra):
 
 
 def _rehearse(tmp, **extra):
+    """corrected 2026-12-03: run from a working folder of its own beside the temporary one (the report is copied
+    there); before: from the temporary folder itself."""
+    work = tmp.parent / "work"
+    work.mkdir(exist_ok=True)
     return subprocess.run([sys.executable, "-m", "ghtr", "rehearse"], capture_output=True, text=True,
-                          env=_env(tmp, **extra), cwd=tmp, timeout=900)
+                          env=_env(tmp, **extra), cwd=work, timeout=900)
 
 
 # --- (T1) the rehearsal's machine and the build record ------------------------------------------------------------
 
-@TEMP
 def test_a_passing_rehearsal_leaves_no_machine_and_no_browser_folder(tmp_path):
     """rehearsal: One rehearsal command, two levels
 
@@ -59,9 +60,12 @@ def test_a_passing_rehearsal_leaves_no_machine_and_no_browser_folder(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert "rehearse level 1: PASS" in done.stdout
     assert _leftovers(temp) == []
+    # added 2026-12-03 (research): the report is copied out first, into the current folder, and the line names it
+    [report] = [x[len("report: "):] for x in done.stdout.splitlines() if x.startswith("report: ")]
+    assert Path(report).parent == tmp_path / "work" and Path(report).name.startswith("ghtr-rehearse-report-")
+    assert "rehearse level 1: PASS" in Path(report).read_text(encoding="utf-8")
 
 
-@TEMP
 def test_a_failing_rehearsal_leaves_no_machine(tmp_path):
     """rehearsal: One rehearsal command, two levels"""
     temp = tmp_path / "temp"
@@ -71,7 +75,6 @@ def test_a_failing_rehearsal_leaves_no_machine(tmp_path):
     assert _leftovers(temp) == []
 
 
-@TEMP
 def test_a_wheel_build_leaves_no_build_record_folder(tmp_path):
     """release: Every record names the version"""
     import shutil
@@ -90,7 +93,6 @@ def test_a_wheel_build_leaves_no_build_record_folder(tmp_path):
 
 # --- (T3) the session's own check -----------------------------------------------------------------------------------
 
-@TEMP
 def test_new_leftovers_are_named_by_the_sessions_check():
     """release: The repository is public, so what may enter it is checked"""
     import stray
@@ -103,7 +105,6 @@ def test_new_leftovers_are_named_by_the_sessions_check():
     assert stray.temp_leftovers(after, after) == []
 
 
-@TEMP
 def test_the_session_hook_uses_the_check():
     """release: The repository is public, so what may enter it is checked"""
     text = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
@@ -112,7 +113,6 @@ def test_the_session_hook_uses_the_check():
 
 # --- (W) the rebuild's workers -----------------------------------------------------------------------------------------
 
-@TEMP
 def test_the_rebuild_check_makes_its_pictures_in_workers(built, capsys, monkeypatch):
     """training-set: The plan is what the trainer reads"""
     from ghtr import trainset

@@ -25,3 +25,19 @@ def stray(before, after):
 
 def repository_root():
     return Path(__file__).resolve().parent.parent
+
+
+# --- No leftovers in the temporary folder (release 9) -------------------------------------------------------------------
+
+LEFTOVER_PREFIXES = ("ghtr-rehearse-", "ghtr-build-record-", "playwright_chromiumdev_profile-", "playwright-artifacts-")
+
+
+def temp_entries(folder):
+    """The names in a temporary folder that a run of this package could leave behind."""
+    folder = Path(folder)
+    return {p.name for p in folder.iterdir() if p.name.startswith(LEFTOVER_PREFIXES)} if folder.is_dir() else set()
+
+
+def temp_leftovers(before, after):
+    """The leftovers a session added: new ghtr-* / playwright* names, sorted."""
+    return sorted(n for n in set(after) - set(before) if n.startswith(LEFTOVER_PREFIXES))

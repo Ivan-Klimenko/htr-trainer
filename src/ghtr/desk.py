@@ -8,6 +8,7 @@ saved answer from the ledger (via the catalogue). Lines are named by section →
 import json
 import shutil
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
@@ -364,6 +365,28 @@ def write(folder, built):
     (folder / "desk.json").write_text(json.dumps(built.record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+@contextmanager
+def playwright_session():
+    """The browser library's session with its temporary folders (the browser's profile and artifacts) in a folder of
+    its own, removed at the end, also when the browser fails to start (release 9: no leftovers in the temp folder)."""
+    import os
+    import tempfile
+
+    from playwright.sync_api import sync_playwright
+
+    with tempfile.TemporaryDirectory(prefix="ghtr-browser-") as scratch:
+        saved = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = scratch                 # the library's driver takes it when it starts
+        try:
+            with sync_playwright() as p:
+                yield p
+        finally:
+            if saved is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = saved
+
+
 def browser(playwright):
     try:
         return playwright.chromium.launch(channel=BROWSER_CHANNEL)
@@ -374,11 +397,9 @@ def browser(playwright):
 
 def render(folder):
     """Run the page's own JavaScript over every card in the headless browser; -> {"rendered", "problems"}."""
-    from playwright.sync_api import sync_playwright
-
     folder = Path(folder)
     data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
-    with sync_playwright() as p:
+    with playwright_session() as p:
         b = browser(p)
         page = b.new_page()
         page.goto((folder / "index.html").resolve().as_uri())
@@ -440,9 +461,7 @@ window.deskStore = {
 
 def save_trace(folder):
     """Click every button of one card of every kind on a local copy of the page, with a store that records writes."""
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as p:
+    with playwright_session() as p:
         b = browser(p)
         page = b.new_page()
         page.add_init_script(RECORDER)
