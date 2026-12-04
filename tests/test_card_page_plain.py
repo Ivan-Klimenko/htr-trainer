@@ -15,6 +15,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.xfail(reason="tests-first: release 26 (2026-12-04)")
+
 from test_card_method_only import p2f_with_validation  # noqa: F401  (machine labels of method p2f/1)
 from test_card_page import Page, _page, _parse
 from test_cards import _edit_card, prepared  # noqa: F401
@@ -82,7 +84,7 @@ def test_the_agreement_runs_reads_are_counted_per_side_with_their_names_closed(p
                                         encoding="utf-8")
     code, out = _run(capsys, "card", "page", "C0001", "--config", str(s["config"]))
     assert code == 0, out
-    [folder] = (s["records_root"] / "pages" / "C0001").iterdir()
+    [folder] = (s["records_root"] / "pages" / "C0001").glob("*/*")    # corrected 2026-12-04 (release 26): <sha16>/<release>
     html = (folder / "page.html").read_text(encoding="utf-8")
     made = html[html.index("<h2>How the data were made</h2>"):html.index("<h2>All the data")]
     assert "side a: 3 reads, side b: 2 reads" in made
@@ -174,7 +176,7 @@ def test_a_relabel_page_has_three_machine_groups(p2f_with_validation, capsys, ca
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     code, out = _run(capsys, "card", "page", "C0001", "--old-labels", "old-train", "--config", str(s["config"]))
     assert code == 0, out
-    [folder] = (s["records_root"] / "pages" / "C0001").iterdir()
+    [folder] = (s["records_root"] / "pages" / "C0001").glob("*/*")    # corrected 2026-12-04 (release 26): <sha16>/<release>
     shown = {}
     for img in _parse(folder).images:
         if img["data-kind"].startswith("machine"):

@@ -19,6 +19,8 @@ from html.parser import HTMLParser
 
 import pytest
 
+pytestmark = pytest.mark.xfail(reason="tests-first: release 26 (2026-12-04)")
+
 from test_card_method_only import _build, p2f_with_validation  # noqa: F401  (machine labels of method p2f/1)
 from test_cards import NOW, _cfg, _edit_card, _ready, prepared  # noqa: F401  (the sample ledger, catalogue and test version)
 from test_read_lines_agree import _run
@@ -73,7 +75,10 @@ def _page(sample_setup, prepared, capsys, *extra, card_id="C0001", build=True): 
         _ready(prepared, card_id=card_id, approve=False)
     code, out = _run(capsys, "card", "page", card_id, *extra, "--config", str(sample_setup["config"]))
     card = cards.load(prepared["cfg"], card_id)
-    folder = sample_setup["records_root"] / "pages" / card_id / card.sha256[:16]
+    from ghtr import card_page
+
+    # corrected 2026-12-04 (release 26): one page per card version and release, in its own folder. before: pages/<card>/<sha16>
+    folder = sample_setup["records_root"] / "pages" / card_id / card.sha256[:16] / card_page.release_name()
     return code, out, folder
 
 
@@ -269,7 +274,7 @@ def test_the_readers_why_from_the_method_record(p2f_with_validation, capsys):  #
                     encoding="utf-8")
     code, out = _run(capsys, "card", "page", "C0001", "--config", str(s["config"]))
     assert code == 0, out
-    [folder] = (s["records_root"] / "pages" / "C0001").iterdir()
+    [folder] = (s["records_root"] / "pages" / "C0001").glob("*/*")    # corrected 2026-12-04 (release 26): <sha16>/<release>
     texts = " ".join(t for t, _ in _parse(folder).sections["How the data were made"])
     assert "p2f/1" in texts and "PLANTED-READERS-WHY" in texts
 
