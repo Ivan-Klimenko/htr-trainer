@@ -32,6 +32,12 @@ NO_TITLE = "no title on the card"
 TITLES = "card_titles.toml"            # [cards."<id>"] title, summary, source: for a card approved before the fields
 SOURCE_NAMES = {"arbiter": "machine-labelled by the two readers and the dictionary", "base": "machine-labelled",
                 "owner": "typed by the owner", "synthetic": "synthetic"}   # the set's label sources, in plain words
+TEST_SAMPLES = {"headline": 5, "old-style": 3, "foreign": 3}   # release 27: test samples per set of the version
+TEST_TITLES = {"headline": "Test · scored (the official score)", "old-style": "Test · read, not scored: old-style",
+               "foreign": "Test · read, not in the headline: foreign"}
+TEST_NOTES = {TEST_TITLES["headline"]: "These lines make the official score.",
+              TEST_TITLES["old-style"]: "Read by every model, not scored.",
+              TEST_TITLES["foreign"]: "Read by every model, counted in no number."}
 RUN = re.compile(r"the agreement run (\S+?) ")
 # Plain names for the set's known exclusion reasons (the wording of the page the owner agreed); a reason not listed
 # here prints its record's own text. Matched by the reason's start, in this order.
@@ -372,6 +378,17 @@ def label_html(text, mask):
     return "".join(out)
 
 
+def test_groups(rows, card_id):
+    """The test version's rows by set, in a fixed order, each picked by the card (cards.pick) up to TEST_SAMPLES of
+    its set -> [(title, rows)]; a set without lines has no group."""
+    out = []
+    for set_name, n in TEST_SAMPLES.items():
+        picked = cards.pick([r for r in rows if r.get("set") == set_name], card_id, n)
+        if picked:
+            out.append((TEST_TITLES[set_name], picked))
+    return out
+
+
 def samples(card, make_input, groups, old, files):
     """groups: [(kind, heading, folder, rows)] -> the section's html; the pictures into files."""
     out = []
@@ -379,7 +396,8 @@ def samples(card, make_input, groups, old, files):
         picked = cards.pick(rows, card.id, cards.PAGE_SAMPLES)
         if not picked:
             continue
-        out.append(f'<div class="kind"><h3>{esc(heading)}</h3>')
+        out.append(f'<div class="kind"><h3>{esc(heading)}</h3>'
+                   + (f'<p class="note">{esc(TEST_NOTES[heading])}</p>' if heading in TEST_NOTES else ""))
         for row in picked:
             picture = open_picture(folder, row)
             record = make_input(picture)
@@ -392,6 +410,7 @@ def samples(card, make_input, groups, old, files):
                      "data-row-label": row["label"],
                      "data-model-input": json.dumps(record, ensure_ascii=False, sort_keys=True)}
             if kind == "test":
+                attrs["data-set"] = row.get("set")
                 attrs["data-picture"] = "the owner's cut" if row.get("picture_rule") is not None else "a fixed picture"
             before = old.get(row["id"])
             changed = before is not None and before != row["text"]
@@ -435,7 +454,7 @@ def header(cfg, card, plan):
     if not title:
         out.append(f'<p class="note">{esc(NO_TITLE)}</p>')
     out.append(f'<p class="note">Cards: {esc(", ".join(seeds))}</p></header>')
-    return "".join(out)
+    return "\n".join(x for x in out if x)
 
 
 def make_page(cfg, card, tests_home, old_labels=None):
@@ -481,7 +500,7 @@ def make_page(cfg, card, tests_home, old_labels=None):
               ("synthetic", KINDS[2][1], ts, read_manifest(ts, "synthetic")),
               ("validation", KINDS[3][1], ts, read_manifest(ts, "validation"))]
     if current:
-        groups.append(("test", KINDS[4][1], Path(tests_home) / current, test_rows))
+        groups += [("test", title, Path(tests_home) / current, picked) for title, picked in test_groups(test_rows, card.id)]
     files = {}
     bodies = {
         cards.PAGE_SECTIONS[0]: what_it_is(card),

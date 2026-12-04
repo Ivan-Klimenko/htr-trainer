@@ -36,7 +36,7 @@ th{font-weight:600;color:var(--muted);font-size:.78rem;letter-spacing:.04em;text
 td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap} th.n{text-align:right}
 tr:last-child td{border-bottom:0}
 .note{color:var(--muted);font-size:.88rem}
-.kind{margin-top:18px} .kind h3{font-size:.98rem;margin:0 0 2px;font-family:var(--body);font-weight:600}
+.kind{margin-top:28px;padding-top:14px;border-top:2px solid var(--line)} .kind h3{font-size:1.05rem;margin:0 0 2px;font-family:var(--body);font-weight:600}
 .sample{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:6px;min-width:0}
 .strip{overflow-x:auto;background:var(--bg);border-radius:6px;padding:6px}
 .strip img{display:block;max-width:none;height:auto;border-radius:3px}

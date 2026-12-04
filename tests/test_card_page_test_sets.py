@@ -14,8 +14,6 @@ import pytest
 from test_card_page import _page, _parse
 from test_cards import prepared  # noqa: F401
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 27 (2026-12-04)")
-
 
 def _row(i, set_name):
     return {"id": f"t{i:03d}", "label": f"doc/p1/l{i}", "set": set_name, "text": "x", "picture_rule": {"cut": "c"}}
