@@ -65,7 +65,8 @@ def fingerprints(cfg):
             out[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     data = _read(cfg, TAGS)
     if data is not None and "lines" in data:
-        text = json.dumps(data["lines"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        state = {"lines": data["lines"], "withdrawn": data["withdrawn"]} if data.get("withdrawn") else data["lines"]
+        text = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         out[TAGS_LINES] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return out
 
@@ -120,7 +121,11 @@ def load_line_tags(cfg, count):
     if data is None or "lines" not in data:
         return None
     tags = {}
+    withdrawn = data.get("withdrawn") or {}                # release 21: a withdrawn tag no longer counts
     for label, row in data["lines"].items():
+        if label in withdrawn:
+            _check_source(cfg, label, withdrawn[label].get("source"), count)
+            continue
         if row.get("kind") not in LINE_KINDS:
             raise SplitError(f"{label}: unknown line kind {row.get('kind')!r} ({', '.join(LINE_KINDS)})")
         _check_source(cfg, label, row.get("source"), count)
@@ -535,3 +540,38 @@ def check_absent(plan, parts, catalogue, records, held, awaiting=frozenset()):
         if want.get(reason, 0) != said.get(reason, 0):
             raise TrainSetError(f"{reason}: {_lines(want.get(reason, 0))}, the plan says {said.get(reason, 0)}")
     return want
+
+
+def check_words(cfg, words, what):
+    """The owner's words a record rests on: -> its source string (refused without the file)."""
+    return _words(cfg, words, what)
+
+
+def line_tag_state(cfg):
+    """-> (the [lines] tables, the [withdrawn] tables) of the document tags, as written."""
+    data = _read(cfg, TAGS) or {}
+    return dict(data.get("lines") or {}), dict(data.get("withdrawn") or {})
+
+
+def live_line_tags(cfg):
+    """The line tags that count: every [lines] tag without a [withdrawn] entry (release 21)."""
+    tags, withdrawn = line_tag_state(cfg)
+    return {label: row for label, row in tags.items() if label not in withdrawn}
+
+
+def withdraw_line_tag(cfg, label, words, replaced_by):
+    """Withdraw a line tag by a dated entry beside it (release 21): the tag stays as written; nothing is deleted."""
+    from datetime import datetime, timezone
+
+    release.require(DOORS["line-tag"], cfg=cfg)
+    source = _words(cfg, words, f"withdrawing the line tag on {label}")
+    tags, withdrawn = line_tag_state(cfg)
+    if label not in tags:
+        raise RecordsError(f"{label}: no line tag to withdraw")
+    if label in withdrawn:
+        raise RecordsError(f"{label}: its line tag is already withdrawn")
+    entry = {"kind": tags[label]["kind"], "source": source, "replaced_by": replaced_by,
+             "at": datetime.now(timezone.utc).isoformat()}
+    _append(cfg, TAGS, f"[withdrawn.{_q(label)}]\n" + "".join(f"{k} = {_q(v)}\n" for k, v in entry.items()),
+            lambda data: data["withdrawn"][label] == entry or _broken(TAGS))
+    return entry

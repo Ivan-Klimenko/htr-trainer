@@ -24,6 +24,9 @@ ONE_TYPED = "the other line has the owner's text"
 BOX = "a box over several lines"
 PIECE = "a piece of a line"
 BOTH_TYPED = "both have the owner's text: for a look"
+JOIN_KEPT_OTHER = "the agreement run kept the other"                 # release 21: the join judges a pair
+NEITHER_KEPT = "neither kept by the agreement run"
+WHOLE_LINE = 1.5                        # the larger cut is one whole line under this many page median line heights
 KIND = "double"
 
 
@@ -124,7 +127,26 @@ def left_out(a, b, outline_a, outline_b, area_a, area_b):
     return small["label"], PIECE
 
 
-def pairs_of(lines, inside_share):
+def judged_left_out(a, b, outline_a, outline_b, area_a, area_b, kept, page_median):
+    """(the label left out or None, because), the agreement run judging (release 21): the owner's text first; then
+    exactly one of the two kept by the run stays; both kept: the larger stays when its height is under WHOLE_LINE times
+    the page's median line height (the other is a piece of it), else the smaller stays (the larger spans lines);
+    neither kept: nothing more is left out (both are out of any set by having no reading)."""
+    if typed(a) != typed(b) or typed(a):
+        return left_out(a, b, outline_a, outline_b, area_a, area_b)
+    ka, kb = a["label"] in kept, b["label"] in kept
+    if ka != kb:
+        return (b if ka else a)["label"], JOIN_KEPT_OTHER
+    if not ka:
+        return None, NEITHER_KEPT
+    b_smaller = area_b < area_a or (area_b == area_a and b["label"] > a["label"])
+    (large, large_outline), small = ((a, outline_a), b) if b_smaller else ((b, outline_b), a)
+    if frame_size(large_outline)[1] < WHOLE_LINE * page_median:
+        return small["label"], PIECE
+    return large["label"], BOX
+
+
+def pairs_of(lines, inside_share, kept=None):
     by_page = {}
     for line in lines.values():
         outline = outline_of(line)
@@ -133,6 +155,9 @@ def pairs_of(lines, inside_share):
     pairs = []
     for page in sorted(by_page):
         found = sorted(by_page[page], key=lambda x: x[0]["label"])
+        heights = sorted(frame_size(o)[1] for _, o, _ in found)
+        median = heights[len(heights) // 2] if len(heights) % 2 else (heights[len(heights) // 2 - 1]
+                                                                      + heights[len(heights) // 2]) / 2
         for i, (a, oa, aa) in enumerate(found):
             for b, ob, ab in found[i + 1:]:
                 if not aa or not ab:
@@ -144,23 +169,29 @@ def pairs_of(lines, inside_share):
                 how = (["overlap"] if iou > OVERLAP else []) + (["contained"] if inside > inside_share else [])
                 if not how:
                     continue
-                out, because = left_out(a, b, oa, ob, aa, ab)
+                out, because = (left_out(a, b, oa, ob, aa, ab) if kept is None
+                                else judged_left_out(a, b, oa, ob, aa, ab, kept, median))
                 pairs.append({"lines": [a["label"], b["label"]], "ids": [a["id"], b["id"]],
                               "cuts": [a["current_cut"], b["current_cut"]], "iou": round(iou, 6),
                               "inside": round(inside, 6), "found_by": how, "leave_out": out, "because": because})
     return pairs
 
 
-def listing(cfg, name, inside):
+def listing(cfg, name, inside, judge=None):
     """List the doubles of the latest catalogue build under <output root>/doubles/NAME (written once), "contained"
-    meaning more than `inside` of the smaller outline inside the larger."""
+    meaning more than `inside` of the smaller outline inside the larger; with `judge` (an agreement run, release 21)
+    the run's kept lines decide which line of a pair is left out."""
     from .catalogue import read_build
 
     inside = share(inside)
+    kept = None
+    if judge is not None:
+        run = existing_run(cfg, "labels-agree", judge)
+        kept = {json.loads(x)["line"] for x in (run / "agree.jsonl").read_text(encoding="utf-8").splitlines() if x}
     build = latest_run(cfg, "catalogue")
     if build is None:
         raise DoublesError("no catalogue build to list doubles in: build one first")
-    pairs = pairs_of(read_build(build).lines, inside)
+    pairs = pairs_of(read_build(build).lines, inside, kept)
     out = {}
     for pair in pairs:
         if pair["leave_out"]:
@@ -168,8 +199,15 @@ def listing(cfg, name, inside):
             if pair["because"] not in reasons:
                 reasons.append(pair["because"])
     folder = run_folder(cfg, "doubles", name)
-    record = {"name": name, "catalogue_build": build.name, "inside": inside, "rule": rule_of(inside), "pairs": pairs,
-              "left_out": dict(sorted(out.items())), "for_a_look": [p["lines"] for p in pairs if not p["leave_out"]]}
+    rule = rule_of(inside)
+    if judge is not None:
+        rule["judge"] = (f"judged by agreement run {judge}: the owner's text first; exactly one kept stays; both kept: "
+                         f"the larger stays when under {WHOLE_LINE:g} page median line heights, else the smaller; "
+                         "neither kept: nothing more left out")
+    record = {"name": name, "catalogue_build": build.name, "inside": inside, "rule": rule, "pairs": pairs,
+              "left_out": dict(sorted(out.items())),
+              "for_a_look": [p["lines"] for p in pairs if p["because"] == BOTH_TYPED],
+              **({"judge": judge} if judge is not None else {})}
     (folder / "doubles.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return record
 
@@ -187,3 +225,23 @@ def set_aside(cfg, name, words):
         owner_records.add_line_tag(cfg, label, KIND, words)
         tagged.append(label)
     return tagged
+
+
+def replace(cfg, old, new, words):
+    """Replace a set-aside listing's double tags by another listing's (release 21), one pile with its history: every
+    OLD line tagged double and not in NEW gets a dated withdrawn entry beside its tag (nothing deleted); every NEW line
+    not yet tagged is tagged; on the owner's words. -> (withdrawn, tagged)."""
+    lists = {}
+    for name in (old, new):
+        lists[name] = json.loads((existing_run(cfg, "doubles", name) / "doubles.json").read_text(encoding="utf-8"))
+    owner_records.check_words(cfg, words, f"replacing the doubles of {old} by {new}")
+    tags, withdrawn = owner_records.line_tag_state(cfg)
+    old_out, new_out = set(lists[old]["left_out"]), set(lists[new]["left_out"])
+    to_withdraw = sorted(label for label in old_out - new_out
+                         if (tags.get(label) or {}).get("kind") == KIND and label not in withdrawn)
+    to_tag = sorted(label for label in new_out if label not in tags)
+    for label in to_withdraw:
+        owner_records.withdraw_line_tag(cfg, label, words, new)
+    for label in to_tag:
+        owner_records.add_line_tag(cfg, label, KIND, words)
+    return len(to_withdraw), len(to_tag)

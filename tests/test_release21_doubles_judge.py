@@ -15,8 +15,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 21 (2026-12-04)")
-
 from ghtr import doubles
 from test_doubles import doubled  # noqa: F401  (pages with planted doubles, a catalogue build)
 from test_read_lines_agree import _run as _cli

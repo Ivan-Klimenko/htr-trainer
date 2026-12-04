@@ -607,9 +607,18 @@ def cmd_labels_register(args):
 def cmd_catalogue_doubles(args):
     from . import doubles
 
-    record = doubles.listing(from_args(args.config), args.name, args.inside)
+    record = doubles.listing(from_args(args.config), args.name, args.inside, judge=args.judge)
     print(f"doubles {args.name}: {len(record['pairs'])} pairs in catalogue build {record['catalogue_build']}, "
           f"{len(record['left_out'])} lines to leave out, {len(record['for_a_look'])} for a look")
+    return 0
+
+
+def cmd_catalogue_replace_doubles(args):
+    from . import doubles
+
+    withdrawn, tagged = doubles.replace(from_args(args.config), args.old, args.new, args.owner_words)
+    print(f"doubles {args.old} -> {args.new}: withdrawn {withdrawn}, tagged {tagged} (on the owner's words "
+          f"{args.owner_words})")
     return 0
 
 
@@ -1300,6 +1309,15 @@ def parser():
                                                     "lies inside the larger (no default: a stated parameter)")
     cd.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     cd.set_defaults(run=cmd_catalogue_doubles)
+    cd.add_argument("--judge", help="an agreement run whose kept lines decide which line of a pair is left out "
+                                    "(release 21)")
+    cr = cat.add_parser("replace-doubles", help="replace a set-aside listing's double tags by another listing's: "
+                                                "withdrawn entries beside the old tags, nothing deleted")
+    cr.add_argument("old")
+    cr.add_argument("new")
+    cr.add_argument("--owner-words", required=True, help="the owner's words (records/owner_words/NAME.txt)")
+    cr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    cr.set_defaults(run=cmd_catalogue_replace_doubles)
     ca = cat.add_parser("set-aside-doubles", help="record a listing's left-out lines as line tags of kind double")
     ca.add_argument("listing", help="the doubles listing's name")
     ca.add_argument("--owner-words", required=True, help="the owner's words (records/owner_words/NAME.txt)")
