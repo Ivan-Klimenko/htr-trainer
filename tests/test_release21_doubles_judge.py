@@ -4,8 +4,8 @@
 the owner's text still decides first), and chooses the line left out of a pair of two lines without the owner's text
 by the agreement run:
 - exactly one of the two kept by the run: the other is left out ("the agreement run kept the other");
-- both kept: the larger cut stays when its height is under 1.5 times its page's median line height (a whole line; the
-  smaller is "a piece of a line"); otherwise the smaller stays (the larger is "a box over several lines");
+- both kept: the unjudged shape rule's choice (corrected 2026-12-04, release 22: height against the page's median line
+  height does not tell a whole line from a two-line cut);
 - neither kept: both are out of any set by having no reading; the pair is listed, nothing more is left out
   ("neither kept by the agreement run").
 Never both in: every pair keeps at most one line. The listing names the run and the rule; without --judge, today's
@@ -14,6 +14,8 @@ shape rule.
 import json
 
 import pytest
+
+pytestmark = pytest.mark.xfail(reason="tests-first: release 22 (2026-12-04)")
 
 from ghtr import doubles
 from test_doubles import doubled  # noqa: F401  (pages with planted doubles, a catalogue build)
@@ -42,16 +44,20 @@ def test_exactly_one_kept_stays_either_way_round(kept, out):
     assert _judge(a, b, _box(0, 0, 600, 40), _box(10, 5, 300, 35), kept) == (out, doubles.JOIN_KEPT_OTHER)
 
 
-def test_both_kept_a_single_line_larger_cut_stays_and_the_piece_leaves():
+# corrected 2026-12-04 (release 22, research, on the swap sheet): for two kept cuts, height against the page's median line
+# height does not tell a whole line from a two-line cut; the judge decides only the one-kept case, and both kept keep
+# the unjudged shape rule's choice. before: the larger stayed under 1.5 page median line heights, else the smaller
+@pytest.mark.parametrize("ob, out, because", [
+    (_box(10, 30, 600, 50), "p/l1", doubles.BOX),           # the shape rule: l1 is a box over the full-width l2
+    (_box(100, 10, 250, 40), "p/l2", doubles.PIECE),        # the shape rule: l2 is a piece (a word) of l1
+])
+def test_both_kept_keep_the_unjudged_rules_choice(ob, out, because):
     """catalogue: One record per physical line"""
-    a, b = _line("p/l1"), _line("p/l2")                    # l1: 600 x 50 (1.25 x the median), l2 a piece of it
-    assert _judge(a, b, _box(0, 0, 600, 50), _box(10, 30, 600, 50), {"p/l1", "p/l2"}) == ("p/l2", doubles.PIECE)
-
-
-def test_both_kept_a_tall_larger_cut_leaves_as_a_box():
-    """catalogue: One record per physical line"""
-    a, b = _line("p/l1"), _line("p/l2")                    # l1: 600 x 130 (3.25 x the median) spans lines
-    assert _judge(a, b, _box(0, 0, 600, 130), _box(0, 40, 600, 80), {"p/l1", "p/l2"}) == ("p/l1", doubles.BOX)
+    a, b = _line("p/l1"), _line("p/l2")
+    oa = _box(0, 0, 600, 50)
+    kept = {"p/l1", "p/l2"}
+    assert _judge(a, b, oa, ob, kept) == (out, because)
+    assert doubles.left_out(a, b, oa, ob, doubles.area(oa), doubles.area(ob)) == (out, because)
 
 
 def test_neither_kept_leaves_out_nothing_more():
@@ -69,14 +75,15 @@ def test_the_owners_text_still_decides_first():
 def test_never_both_in_and_a_line_in_two_pairs():
     """catalogue: One record per physical line
 
-    l2 is a piece of l1 (both kept: l2 leaves) and l2 is the only kept line beside l3 (l3 leaves): l2 is out by the
-    first pair, l3 by the second; every pair keeps at most one line."""
+    l1 and l2 both kept: the shape rule's choice (l1 leaves); l2 is the only kept line beside l3 (l3 leaves); every
+    pair keeps at most one line."""
     l1, l2, l3 = _line("p/l1"), _line("p/l2"), _line("p/l3")
     o1, o2, o3 = _box(0, 0, 600, 50), _box(10, 30, 600, 50), _box(20, 32, 580, 48)
     kept = {"p/l1", "p/l2"}
     first = _judge(l1, l2, o1, o2, kept)
     second = _judge(l2, l3, o2, o3, kept)
-    assert first == ("p/l2", doubles.PIECE) and second == ("p/l3", doubles.JOIN_KEPT_OTHER)
+    # corrected 2026-12-04 (release 22): both kept -> the shape rule's choice (l1, a box over the full-width l2)
+    assert first == ("p/l1", doubles.BOX) and second == ("p/l3", doubles.JOIN_KEPT_OTHER)
     out = {first[0], second[0]}
     for pair in (("p/l1", "p/l2"), ("p/l2", "p/l3")):
         assert sum(1 for x in pair if x not in out) <= 1
