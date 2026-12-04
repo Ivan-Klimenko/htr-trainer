@@ -1,10 +1,11 @@
 """The word rule's guards on numbers, the document guard on real foreign letters, and the set command attaching a later
 method (release 20, 2026-12-04).
 
-(R) The "foreign letters" guard does not fire on a Roman numeral standing as a number: a run of the letters I V X L C
-D M bounded on both sides by a digit, "/", ".", "-", a space or the line's edge ("26/IV 40", "XVIII", "15.V.40", a lone
-"V" between spaces). Any other Latin or Cyrillic letter, or those letters inside a longer word ("Civil", "VIVA",
-"Data"), or text such as "Dr." or "No", is still foreign.
+(R) The "foreign letters" guard does not fire on a Roman numeral standing as a number: a well-formed numeral written
+with capital I, V and X only (I .. XXXIX), bounded on both sides by a digit, "/", ".", "-", a space or the line's edge
+("26/IV 40", "XVIII", "15.V.40", "3/IX-41", a lone "V" between spaces). Anything with L, C, D or M ("CIVIL", "MIX",
+"CD", "DIM"), an ill-formed run ("VX", "IIII"), lower case, any other Latin or Cyrillic letter, or those letters inside
+a longer word ("Civil", "VIVA", "Data"), or text such as "Dr." or "No", is still foreign.
 (D) The document guard counts only lines guarded for real foreign letters (after R): a document whose lines carry
 Roman-numeral dates is not held for them.
 (C) `ghtr trainset build --card C --catalogue BUILD`, with C's label method registered from BUILD after it was
@@ -41,6 +42,17 @@ NUMERALS = [  # (line, text both readers wrote, kept?)
     ("a:r08", "Dr. " + g("dedas"), False),
     ("a:r09", "No " + g("dedas"), False),
     ("a:r10", g("dedas") + " при", False),            # Cyrillic
+    # added 2026-12-04 (research): a numeral is a well-formed one of capital I, V, X only (1..39)
+    ("a:r11", g("dedas") + " CIVIL", False),
+    ("a:r12", g("dedas") + " MIX", False),
+    ("a:r13", g("dedas") + " CD", False),
+    ("a:r14", g("dedas") + " DIM", False),
+    ("a:r15", g("dedas") + " VX", False),
+    ("a:r16", g("dedas") + " IIII", False),
+    ("a:r17", g("dedas") + " iv", False),                         # lower case stays foreign
+    ("a:r18", g("dedas") + " XII", True),
+    ("a:r19", "XXI " + g("saukune"), True),
+    ("a:r20", g("dedas") + " 3/IX-41", True),
 ]
 
 
