@@ -131,13 +131,26 @@ def test_the_test_part_names_scored_read_and_kept_out_lines(sample_setup, prepar
     part = html[html.index("<h3>Test</h3>"):html.index("<h3>Outside")]
     headline = [r for r in rows if r["set"] == "headline"]
     own = sum(1 for r in headline if r.get("picture_rule") is not None)
-    assert "Scored lines on the owner&#x27;s cuts</td><td class=\"n\" data-source" in part
-    assert f">{own:,}</td>" in part
+    # corrected 2026-12-04 (release 25, second tests commit): every row of the agreed page, each from the version
+    # record's sets. before: only the owner's-cuts row was checked
+    want = {"Scored lines on the owner&#x27;s cuts": own, "Scored lines from fixed pictures": len(headline) - own}
+    sets = record.get("sets") or {}
+    if sets.get("old-style"):
+        want["Read, not scored: old-style"] = sets["old-style"]
+    if sets.get("foreign"):
+        want["Read, not in the headline: foreign"] = sets["foreign"]
+    for label, n in want.items():
+        assert f"<td>{label}</td><td class=\"n\" data-source=" in part, label
+        cell = part[part.index(f"<td>{label}</td>"):]
+        assert f">{n:,}</td>" in cell[:cell.index("</tr>")], label
     for group in record.get("left_out_groups") or []:
         assert group["reason"].replace('"', "&quot;").replace("'", "&#x27;") in part
 
 
-def test_a_relabel_page_has_three_machine_groups(p2f_with_validation, capsys):
+# corrected 2026-12-04 (release 25, second tests commit): the third group, unchanged lines; the sample fixture has two
+# machine lines, so the three groups are shown over two cases. before: changed and new only, in one case
+@pytest.mark.parametrize("case", ["one changed", "one new"])
+def test_a_relabel_page_has_three_machine_groups(p2f_with_validation, capsys, case):
     """cards: Sheets show the model's actual input"""
     import shutil
 
@@ -153,20 +166,22 @@ def test_a_relabel_page_has_three_machine_groups(p2f_with_validation, capsys):
     path.chmod(0o644)
     rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x]
     machine = [r for r in rows if r["label_source"] not in ("owner", "synthetic")]
-    assert len(machine) >= 2
-    changed = machine[0]
-    changed["text"] = changed["text"] + "ა"
-    rows.remove(machine[1])                                     # a machine line the old set did not train: "new"
+    assert len(machine) == 2
+    if case == "one changed":
+        machine[0]["text"] = machine[0]["text"] + "ა"
+        want = {"machine changed": [machine[0]["id"]], "machine unchanged": [machine[1]["id"]]}
+    else:
+        rows.remove(machine[1])                                 # a machine line the old set did not train: "new"
+        want = {"machine new": [machine[1]["id"]], "machine unchanged": [machine[0]["id"]]}
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     code, out = _run(capsys, "card", "page", "C0001", "--old-labels", "old-train", "--config", str(s["config"]))
     assert code == 0, out
     [folder] = (s["records_root"] / "pages" / "C0001").iterdir()
-    p = _parse(folder)
-    kinds = {img["data-kind"] for img in p.images}
-    assert {"machine changed", "machine new"} <= kinds and "machine" not in kinds
-    assert [img["data-row"] for img in p.images if img["data-kind"] == "machine changed"] == [changed["id"]]
-    assert [img["data-row"] for img in p.images if img["data-kind"] == "machine new"] == [machine[1]["id"]]
-    assert cards.PAGE_SAMPLES == 5
+    shown = {}
+    for img in _parse(folder).images:
+        if img["data-kind"].startswith("machine"):
+            shown.setdefault(img["data-kind"], []).append(img["data-row"])
+    assert shown == want and cards.PAGE_SAMPLES == 5
 
 
 def test_known_values_in_plain_form_and_numbers_with_separators(sample_setup, prepared, capsys):  # noqa: F811
