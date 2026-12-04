@@ -26,7 +26,6 @@ PIECE = "a piece of a line"
 BOTH_TYPED = "both have the owner's text: for a look"
 JOIN_KEPT_OTHER = "the agreement run kept the other"                 # release 21: the join judges a pair
 NEITHER_KEPT = "neither kept by the agreement run"
-WHOLE_LINE = 1.5                        # the larger cut is one whole line under this many page median line heights
 KIND = "double"
 
 
@@ -129,9 +128,9 @@ def left_out(a, b, outline_a, outline_b, area_a, area_b):
 
 def judged_left_out(a, b, outline_a, outline_b, area_a, area_b, kept, page_median):
     """(the label left out or None, because), the agreement run judging (release 21): the owner's text first; then
-    exactly one of the two kept by the run stays; both kept: the larger stays when its height is under WHOLE_LINE times
-    the page's median line height (the other is a piece of it), else the smaller stays (the larger spans lines);
-    neither kept: nothing more is left out (both are out of any set by having no reading)."""
+    exactly one of the two kept by the run stays; both kept: the unjudged shape rule's choice (release 22: height
+    against the page's median line height does not tell a whole line from a two-line cut); neither kept: nothing more
+    is left out (both are out of any set by having no reading). `page_median` is kept for the listing's record."""
     if typed(a) != typed(b) or typed(a):
         return left_out(a, b, outline_a, outline_b, area_a, area_b)
     ka, kb = a["label"] in kept, b["label"] in kept
@@ -139,11 +138,7 @@ def judged_left_out(a, b, outline_a, outline_b, area_a, area_b, kept, page_media
         return (b if ka else a)["label"], JOIN_KEPT_OTHER
     if not ka:
         return None, NEITHER_KEPT
-    b_smaller = area_b < area_a or (area_b == area_a and b["label"] > a["label"])
-    (large, large_outline), small = ((a, outline_a), b) if b_smaller else ((b, outline_b), a)
-    if frame_size(large_outline)[1] < WHOLE_LINE * page_median:
-        return small["label"], PIECE
-    return large["label"], BOX
+    return left_out(a, b, outline_a, outline_b, area_a, area_b)   # release 22: both kept, the shape rule's choice
 
 
 def pairs_of(lines, inside_share, kept=None):
@@ -202,8 +197,7 @@ def listing(cfg, name, inside, judge=None):
     rule = rule_of(inside)
     if judge is not None:
         rule["judge"] = (f"judged by agreement run {judge}: the owner's text first; exactly one kept stays; both kept: "
-                         f"the larger stays when under {WHOLE_LINE:g} page median line heights, else the smaller; "
-                         "neither kept: nothing more left out")
+                         "the shape rule's choice; neither kept: nothing more left out")
     record = {"name": name, "catalogue_build": build.name, "inside": inside, "rule": rule, "pairs": pairs,
               "left_out": dict(sorted(out.items())),
               "for_a_look": [p["lines"] for p in pairs if p["because"] == BOTH_TYPED],
