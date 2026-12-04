@@ -405,6 +405,13 @@ def agree(reads, method, r=1.0, check=None, turns=None):
 
 TOKEN = re.compile(f"(?P<word>[{GEORGIAN_LETTERS}]+)|(?P<digits>[0-9]+)|(?P<other>\\S)")
 FOREIGN = re.compile("[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0400-\u04ff]")   # Latin and Cyrillic letters
+NUMERAL = re.compile(r"(?:(?<=^)|(?<=[0-9/.\- ]))(?:X{0,3}(?:IX|IV|V?I{0,3}))(?=$|[0-9/.\- ])")   # release 20
+
+
+def foreign_in(text):
+    """Whether a text holds Latin or Cyrillic letters, a Roman numeral standing as a number aside (release 20): a
+    well-formed numeral of capital I, V, X only (I .. XXXIX), bounded by a digit, "/", ".", "-", a space or the edge."""
+    return bool(FOREIGN.search(NUMERAL.sub(lambda m: "" if m.group() else m.group(), text)))
 LOOP = re.compile(r"(.{2,}?)\1{3,}")
 RATIO = (0.67, 1.5)                     # the first read's length over the second's
 GUARDS = ("an empty read", "foreign letters", "repeat loop", "length ratio")   # then "character agreement under A"
@@ -429,7 +436,7 @@ def guard_of(a, b, at_least=None):
     character rule computes it, before any lexicon edit), under `at_least`."""
     if not a.strip() or not b.strip():
         return GUARDS[0]
-    if FOREIGN.search(a) or FOREIGN.search(b):
+    if foreign_in(a) or foreign_in(b):
         return GUARDS[1]
     if LOOP.search(a) or LOOP.search(b):
         return GUARDS[2]

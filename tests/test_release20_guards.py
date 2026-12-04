@@ -16,8 +16,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 20 (2026-12-04)")
-
 from test_agree_document_foreign import GEO, _agree, _catalogue, _plant
 from test_read_lines_agree import _label, _run
 from test_word_rule_language_lexicon import g, lexicon_setup  # noqa: F401  (the registered made-up lexicon)
