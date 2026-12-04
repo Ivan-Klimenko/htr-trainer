@@ -874,6 +874,16 @@ def cmd_card_sheet(args):
     return 0
 
 
+def cmd_card_page(args):
+    from . import card_page
+
+    cfg = from_args(args.config)
+    card = cards.load(cfg, args.card)
+    folder = card_page.make_page(cfg, card, records_home(cfg, "tests"), args.old_labels)
+    print(f"card {card.id}: page {folder / 'page.html'}")
+    return 0
+
+
 def cmd_card_approve(args):
     cfg = from_args(args.config)
     cards.approve(cfg, args.card, args.words, args.via)
@@ -1548,6 +1558,11 @@ def parser():
     tsr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     tsr.set_defaults(run=cmd_records_text_source)
     cd = sub.add_parser("card", help="experiment cards").add_subparsers(dest="card_command", required=True)
+    cpg = cd.add_parser("page", help="write the card's page (fixed sections, sources, samples), once")
+    cpg.add_argument("card")
+    cpg.add_argument("--old-labels", help="a training set whose labels the samples show beside the new ones")
+    cpg.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
+    cpg.set_defaults(run=cmd_card_page)
     cfi = cd.add_parser("finish", help="fill a one-pass card's steps and checkpoints from its built set")
     cfi.add_argument("card")
     cfi.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")

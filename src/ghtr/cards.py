@@ -23,6 +23,10 @@ from .roots import InputRefused, existing_run, records_home, write_record
 FIELDS = ("purpose", "outcomes", "reference", "differences", "duration", "stop", "bars", "predictions", "cost", "data",
           "recipe", "evaluation", "sources")
 SHEET_ROWS = 30
+PAGE_SECTIONS = ("What it is", "What differs from the reference card", "How the data were made",
+                 "All the data and where each part goes", "How it is scored", "Settings", "Stops, time and cost",
+                 "Known limits", "Samples as the model receives them")   # the card page's sections, in order (release 24)
+PAGE_SAMPLES = 5                                   # the card page's samples of each kind (the agreed page: four to six)
 SHEET_FONT = "NotoSansGeorgian[wdth,wght].ttf"
 INK, GREY, PAPER = (20, 20, 20), (170, 170, 170), (255, 255, 255)
 
