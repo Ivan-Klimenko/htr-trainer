@@ -11,19 +11,19 @@ import pytest
 
 pytestmark = pytest.mark.xfail(reason="tests-first: release 23 (2026-12-04)")
 
-from test_agree_document_foreign import _agree, _docs
+from test_agree_document_foreign import _agree, _docs, _pairs, _rows
 from test_read_lines_agree import _label
 from test_word_rule_language_lexicon import lexicon_setup  # noqa: F401  (the registered made-up lexicon)
 
 
-def _exempt(setup, value="document guard"):
+def _exempt(setup, value="document guard", doc="docx"):
     records = setup["records_root"]
     (records / "decisions").mkdir(exist_ok=True)
     (records / "decisions" / "D0424.json").write_text(json.dumps(
-        {"id": "D0424", "date": "2026-12-04", "decision": "docx is exempt from the document guard",
+        {"id": "D0424", "date": "2026-12-04", "decision": f"{doc} is exempt from the document guard",
          "words": "made-up words for the sample: yes, exempt it"}), encoding="utf-8")
     (records / "document_tags.toml").write_text(
-        f'[documents.docx]\nscript = "Georgian"\nexempt = "{value}"\nsource = "decision:D0424"\n', encoding="utf-8")
+        f'[documents.{doc}]\nscript = "Georgian"\nexempt = "{value}"\nsource = "decision:D0424"\n', encoding="utf-8")
 
 
 def test_an_exempt_document_is_not_held_and_its_lines_are_still_guarded(lexicon_setup, capsys):
@@ -53,3 +53,21 @@ def test_an_unknown_exemption_is_refused(lexicon_setup, capsys):
     _exempt(lexicon_setup, "everything")
     code, out, _, _ = _agree(lexicon_setup, capsys, "badexempt", pairs, "--document-foreign", "0.2")
     assert code == 2 and "docx: unknown exemption 'everything'" in out, out
+
+
+def test_an_exempt_document_without_foreign_lines_is_listed_with_share_0_and_nothing_else_changes(lexicon_setup, capsys):
+    """labels: Weak-agreement lines"""
+    x, y, z, w = _rows("x", 10, 3), _rows("y", 10, 1), _rows("z", 4, 2), _rows("w", 10, 0)
+    pairs = _pairs(lexicon_setup, x[:5] + y[:5] + z + w[:5], x[5:] + y[5:] + w[5:])
+    code, out, kept0, report0 = _agree(lexicon_setup, capsys, "plain", pairs, "--document-foreign", "0.2")
+    assert code == 0, out
+    _exempt(lexicon_setup, doc="docw")
+    code, out, kept1, report1 = _agree(lexicon_setup, capsys, "wexempt", pairs, "--document-foreign", "0.2")
+    assert code == 0, out
+    assert kept1 == kept0
+    assert report1["document_foreign"]["exempt"] == [{"document": "docw", "share": 0.0, "source": "decision:D0424"}]
+    assert report1["document_foreign"]["documents"] == report0["document_foreign"]["documents"]
+    assert [d["document"] for d in report0["document_foreign"]["documents"]] == ["docx"]
+    for key in ("guarded", "kept", "dropped"):
+        assert report1[key] == report0[key]
+    assert [(x["line"], x["guard"]) for x in report1["lines"]] == [(x["line"], x["guard"]) for x in report0["lines"]]

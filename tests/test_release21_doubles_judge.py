@@ -6,8 +6,8 @@ by the agreement run:
 - exactly one of the two kept by the run: the other is left out ("the agreement run kept the other");
 - both kept: the unjudged shape rule's choice (corrected 2026-12-04, release 22: height against the page's median line
   height does not tell a whole line from a two-line cut);
-- neither kept: both are out of any set by having no reading; the pair is listed, nothing more is left out
-  ("neither kept by the agreement run").
+- neither kept: the unjudged shape rule's choice stays (corrected 2026-12-04, release 23: so a later join cannot bring
+  both back; every pair keeps its mark at all times).
 Never both in: every pair keeps at most one line. The listing names the run and the rule; without --judge, today's
 shape rule.
 """
@@ -58,10 +58,19 @@ def test_both_kept_keep_the_unjudged_rules_choice(ob, out, because):
     assert doubles.left_out(a, b, oa, ob, doubles.area(oa), doubles.area(ob)) == (out, because)
 
 
-def test_neither_kept_leaves_out_nothing_more():
+# corrected 2026-12-04 (release 23, research): neither kept: the shape rule's choice stays, so a later join cannot
+# bring both back. before: nothing more left out (None, "neither kept by the agreement run")
+@pytest.mark.xfail(reason="tests-first: release 23 (2026-12-04)")
+@pytest.mark.parametrize("ob, out, because", [
+    (_box(10, 5, 300, 35), "p/l2", doubles.PIECE),
+    (_box(-10, -5, 610, 90), "p/l2", doubles.BOX),
+])
+def test_neither_kept_keeps_the_shape_rules_choice(ob, out, because):
     """catalogue: One record per physical line"""
     a, b = _line("p/l1"), _line("p/l2")
-    assert _judge(a, b, _box(0, 0, 600, 40), _box(10, 5, 300, 35), set()) == (None, doubles.NEITHER_KEPT)
+    oa = _box(0, 0, 600, 40)
+    assert _judge(a, b, oa, ob, set()) == (out, because)
+    assert doubles.left_out(a, b, oa, ob, doubles.area(oa), doubles.area(ob)) == (out, because)
 
 
 def test_the_owners_text_still_decides_first():
