@@ -60,7 +60,6 @@ def test_both_kept_keep_the_unjudged_rules_choice(ob, out, because):
 
 # corrected 2026-12-04 (release 23, research): neither kept: the shape rule's choice stays, so a later join cannot
 # bring both back. before: nothing more left out (None, "neither kept by the agreement run")
-@pytest.mark.xfail(reason="tests-first: release 23 (2026-12-04)")
 @pytest.mark.parametrize("ob, out, because", [
     (_box(10, 5, 300, 35), "p/l2", doubles.PIECE),
     (_box(-10, -5, 610, 90), "p/l2", doubles.BOX),

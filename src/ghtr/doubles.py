@@ -25,7 +25,6 @@ BOX = "a box over several lines"
 PIECE = "a piece of a line"
 BOTH_TYPED = "both have the owner's text: for a look"
 JOIN_KEPT_OTHER = "the agreement run kept the other"                 # release 21: the join judges a pair
-NEITHER_KEPT = "neither kept by the agreement run"
 KIND = "double"
 
 
@@ -128,17 +127,15 @@ def left_out(a, b, outline_a, outline_b, area_a, area_b):
 
 def judged_left_out(a, b, outline_a, outline_b, area_a, area_b, kept, page_median):
     """(the label left out or None, because), the agreement run judging (release 21): the owner's text first; then
-    exactly one of the two kept by the run stays; both kept: the unjudged shape rule's choice (release 22: height
-    against the page's median line height does not tell a whole line from a two-line cut); neither kept: nothing more
-    is left out (both are out of any set by having no reading). `page_median` is kept for the listing's record."""
+    exactly one of the two kept by the run stays; both kept or neither kept: the unjudged shape rule's choice (release
+    22: height against the page's median line height does not tell a whole line from a two-line cut; release 23: a
+    pair keeps its mark, so a later join cannot bring both back). `page_median` is kept for the listing's record."""
     if typed(a) != typed(b) or typed(a):
         return left_out(a, b, outline_a, outline_b, area_a, area_b)
     ka, kb = a["label"] in kept, b["label"] in kept
     if ka != kb:
         return (b if ka else a)["label"], JOIN_KEPT_OTHER
-    if not ka:
-        return None, NEITHER_KEPT
-    return left_out(a, b, outline_a, outline_b, area_a, area_b)   # release 22: both kept, the shape rule's choice
+    return left_out(a, b, outline_a, outline_b, area_a, area_b)   # both or neither kept: the shape rule (releases 22, 23)
 
 
 def pairs_of(lines, inside_share, kept=None):
@@ -197,7 +194,7 @@ def listing(cfg, name, inside, judge=None):
     rule = rule_of(inside)
     if judge is not None:
         rule["judge"] = (f"judged by agreement run {judge}: the owner's text first; exactly one kept stays; both kept: "
-                         "the shape rule's choice; neither kept: nothing more left out")
+                         "the shape rule's choice; neither kept: the shape rule's choice")
     record = {"name": name, "catalogue_build": build.name, "inside": inside, "rule": rule, "pairs": pairs,
               "left_out": dict(sorted(out.items())),
               "for_a_look": [p["lines"] for p in pairs if p["because"] == BOTH_TYPED],

@@ -108,7 +108,8 @@ def test_a_document_at_or_above_the_share_loses_its_kept_lines_over_the_joined_p
     assert report["document_foreign"] == {
         "at_least": 0.2, "lines_at_least": 10, "kind": "handwritten",
         "documents": [{"document": "docx", "share": 0.3, "handwritten lines": 10, "handwritten foreign letters": 3,
-                       "all lines": 10, "all foreign letters": 3, "kept before": 7}]}
+                       "all lines": 10, "all foreign letters": 3, "kept before": 7}],
+        "exempt": []}                       # corrected 2026-12-04 (release 23): the report lists exempt documents
     assert "document's foreign-letter share at least 0.2" in report["rule"]
     assert report["guards"]["order"][-1] == guard
     assert report["reads"] == [["A1", "B1"], ["A2", "B2"]]

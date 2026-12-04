@@ -114,11 +114,13 @@ def from_record(rows):
 SCRIPTS = tuple(SCOPE["groups"]) + ("mixed",)
 
 
+EXEMPTIONS = ("document guard",)               # release 23: a document the owner exempts from `labels agree`'s document guard
 KINDS = ("handwritten", "typed", "printed")     # a document's kind; typed and printed documents leave Georgian sets
 
 
 def load_tags(path, decisions_dir, ledger_count):
-    """Document tags (records file, changed only by decisions): document -> {"script", "source"}; no file, no tags."""
+    """Document tags (records file, changed only by decisions): document -> {"script", "kind", "source"} (and "exempt"
+    when the owner exempted it: release 23); no file, no tags."""
     if not Path(path).is_file():
         return {}
     with Path(path).open("rb") as f:
@@ -129,12 +131,16 @@ def load_tags(path, decisions_dir, ledger_count):
             raise SplitError(f"{doc}: unknown script {row.get('script')!r}")
         if row.get("kind") not in (None,) + KINDS:
             raise SplitError(f"{doc}: unknown kind {row.get('kind')!r}")
+        if row.get("exempt") not in (None,) + EXEMPTIONS:
+            raise SplitError(f"{doc}: unknown exemption {row.get('exempt')!r}")
         check_source(doc, row.get("source"), decisions_dir, ledger_count)
         author = not_the_owners(row["source"], decisions_dir)
         if author:
             raise SplitError(f"{doc}: tag source {row['source']} was written by {author}; a tag needs the owner's "
                              "decision")
         tags[doc] = {"script": row["script"], "kind": row.get("kind"), "source": row["source"]}
+        if row.get("exempt"):
+            tags[doc]["exempt"] = row["exempt"]
     return tags
 
 

@@ -9,8 +9,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 23 (2026-12-04)")
-
 from test_agree_document_foreign import _agree, _docs, _pairs, _rows
 from test_read_lines_agree import _label
 from test_word_rule_language_lexicon import lexicon_setup  # noqa: F401  (the registered made-up lexicon)

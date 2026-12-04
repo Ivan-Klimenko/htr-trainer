@@ -1099,8 +1099,17 @@ def cmd_labels_agree(args):
                            "cutter's kind of each line)")
     if words:
         listed, record = lexicon.load(cfg, args.lexicon)
+        exempt = None
+        if d is not None:                          # release 23: documents the owner exempted from the document guard
+            from .split import load_tags
+
+            count = json.loads((build_folder / "build.json").read_text(encoding="utf-8")).get("ledger_count")
+            if count is None:                      # a build record without the count: the ledger as it is now
+                count = len(ledger.read(records_home(cfg, "ledger")))
+            tags = load_tags(records_home(cfg, "document_tags.toml"), records_home(cfg, "decisions"), count)
+            exempt = {doc: t["source"] for doc, t in tags.items() if t.get("exempt") == "document guard"}
         kept, report = agree.agree_words(reads, args.name, listed, record, args.undecided, check, turns=turns,
-                                         at_least=r, document_at_least=d, kinds=kinds)
+                                         at_least=r, document_at_least=d, kinds=kinds, exempt=exempt)
     else:
         kept, report = agree.agree(reads, args.name, r, check, turns=turns)
     folder = run_folder(cfg, "labels-agree", args.name)

@@ -258,9 +258,10 @@ def kinds_of(folder):
     return out
 
 
-def held_documents(rows_a, by_b, kinds, at_least):
+def held_documents(rows_a, by_b, kinds, at_least, exempt=None):
     """Documents with at least DOCUMENT_LINES_AT_LEAST handwritten lines whose share of handwritten lines guarded
-    "foreign letters" is at or above `at_least` -> {document: counts}."""
+    "foreign letters" is at or above `at_least` -> {document: counts}. A document in `exempt` (document -> the tag's
+    source: the owner's decision, release 23) is never held; see exempt_documents."""
     counts = {}
     for row_a in rows_a:
         a = unicodedata.normalize("NFC", row_a["text"] or "")
@@ -274,7 +275,26 @@ def held_documents(rows_a, by_b, kinds, at_least):
         cell[3] += foreign
     return {doc: {"share": round(c[1] / c[0], 6), "handwritten lines": c[0], "handwritten foreign letters": c[1],
                   "all lines": c[2], "all foreign letters": c[3], "kept before": 0}
-            for doc, c in counts.items() if c[0] >= DOCUMENT_LINES_AT_LEAST and c[1] / c[0] >= at_least}
+            for doc, c in counts.items() if c[0] >= DOCUMENT_LINES_AT_LEAST and c[1] / c[0] >= at_least
+            and doc not in (exempt or {})}
+
+
+def exempt_documents(rows_a, by_b, kinds, exempt):
+    """The exempt documents found in the reads -> [{document, share of handwritten lines guarded "foreign letters"
+    (0 without handwritten lines), source}], by document."""
+    counts = {}
+    for row_a in rows_a:
+        doc = document_of(row_a["label"])
+        if doc not in exempt or kinds.get(row_a["line_id"]) != DOCUMENT_KIND:
+            continue
+        a = unicodedata.normalize("NFC", row_a["text"] or "")
+        b = unicodedata.normalize("NFC", by_b[row_a["line_id"]]["text"] or "")
+        cell = counts.setdefault(doc, [0, 0])
+        cell[0] += 1
+        cell[1] += guard_of(a, b) == GUARDS[1]
+    found = {document_of(r["label"]) for r in rows_a} & set(exempt)
+    return [{"document": doc, "share": round(counts[doc][1] / counts[doc][0], 6) if doc in counts else 0.0,
+             "source": exempt[doc]} for doc in sorted(found)]
 
 
 # --- the language check -----------------------------------------------------------------------------------------------
@@ -504,11 +524,12 @@ def _words_add(cell, guard, counts):
 
 
 def agree_words(reads, method, words, lexicon_record, undecided, check=None, floor=None, turns=None,
-                at_least=None, document_at_least=None, kinds=None):
+                at_least=None, document_at_least=None, kinds=None, exempt=None):
     """The word rule: reads [(name, folder), (name, folder)] or several such pairs joined, the lexicon's words and
     record, "mask" or "first" -> (the kept rows, the report). A guarded line is out: an unread line has no base label
     to fall back to. `document_at_least` D (with `kinds`: line id -> the cutter's kind): a document whose share of
-    handwritten lines guarded "foreign letters" is at or above D loses its other kept lines."""
+    handwritten lines guarded "foreign letters" is at or above D loses its other kept lines; a document in `exempt`
+    (document -> source, the owner's decision) is never held, its lines still guarded one by one (release 23)."""
     from .lexicon import FLOOR
 
     floor = FLOOR if floor is None else floor
@@ -535,7 +556,7 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
     if document_at_least is not None:
         rule += (f"; a document's foreign-letter share at least {document_at_least:g} (of its {DOCUMENT_KIND} lines, "
                  f"at least {DOCUMENT_LINES_AT_LEAST}) leaves it out")
-        held = held_documents(rows_a, by_b, kinds, document_at_least)
+        held = held_documents(rows_a, by_b, kinds, document_at_least, exempt)
     kept, lines, total = [], [], _words_cell()
     by_class, by_band = {}, {b: _words_cell() for b in BANDS}
     for row_a in rows_a:
@@ -585,7 +606,8 @@ def agree_words(reads, method, words, lexicon_record, undecided, check=None, flo
               "document_foreign": None if document_at_least is None else {
                   "at_least": document_at_least, "lines_at_least": DOCUMENT_LINES_AT_LEAST, "kind": DOCUMENT_KIND,
                   "documents": [{"document": doc, **cell} for doc, cell in
-                                sorted(held.items(), key=lambda kv: (-kv[1]["share"], kv[0]))]}}
+                                sorted(held.items(), key=lambda kv: (-kv[1]["share"], kv[0]))],
+                  "exempt": exempt_documents(rows_a, by_b, kinds, exempt or {})}}
     if check:
         report["by_class"] = by_class
     return kept, report
