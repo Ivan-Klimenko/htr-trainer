@@ -13,6 +13,8 @@ SET, a sample whose label differs from SET's shows the old label beside the new.
 import html
 import io
 import json
+import re
+import tomllib
 from pathlib import Path
 
 from . import cards, models, testset
@@ -26,6 +28,11 @@ KINDS = (("owner", "Training · typed by the owner"), ("machine", "Training · m
          ("synthetic", "Training · synthetic"), ("validation", "Validation"),
          ("test", "Test · as labelled (the official reading)"))
 NOTHING = "nothing"
+NO_TITLE = "no title on the card"
+TITLES = "card_titles.toml"            # [cards."<id>"] title, summary, source: for a card approved before the fields
+SOURCE_NAMES = {"arbiter": "machine-labelled by the two readers and the dictionary", "base": "machine-labelled",
+                "owner": "typed by the owner", "synthetic": "synthetic"}   # the set's label sources, in plain words
+RUN = re.compile(r"the agreement run (\S+?) ")
 # Plain names for the set's known exclusion reasons (the wording of the page the owner agreed); a reason not listed
 # here prints its record's own text. Matched by the reason's start, in this order.
 EXCLUSION_NAMES = (
@@ -75,6 +82,29 @@ def v(value, source, tag="span", cls=None):
     return f'<{tag}{c} data-source="{esc(source)}">{esc(value)}</{tag}>'
 
 
+def number(value):
+    """A count with thousands separators; anything else as it is."""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return f"{value:,}"
+    if isinstance(value, float):
+        return f"{value:,.0f}" if value.is_integer() and abs(value) >= 1000 else repr(value)
+    return str(value)
+
+
+def plain_value(key, value, recipe):
+    """The plain form of a known setting (the agreed page's wording); the raw value stays in the details."""
+    if key == "choose" and str(value).startswith("mean of the checkpoints") and recipe.get("mean_steps"):
+        return "the exact average of steps " + " / ".join(number(s) for s in recipe["mean_steps"])
+    if key == "view":
+        kind = ("the taller kind, read at stored height" if str(value).startswith("V2")
+                else "plain, as cut" if str(value) in cards.T_VIEWS else str(value))
+        width = recipe.get("max_width")
+        return kind + (f"; width limit {number(width)} px" if width else "")
+    return str(value)
+
+
 def section(title, body):
     return f"<section>\n<h2>{esc(title)}</h2>\n{body or '<p>' + NOTHING + '</p>'}\n</section>\n"
 
@@ -93,8 +123,26 @@ def table(rows, head=("Part", "Count")):
         return ""
     out = [f'<div class="scroll"><table><thead><tr><th>{esc(head[0])}</th><th class="n">{esc(head[1])}</th></tr>'
            "</thead><tbody>"]
-    out += [f'<tr><td>{esc(label)}</td>{v(value, source, "td", "n")}</tr>' for label, value, source in rows]
+    out += [f'<tr><td>{esc(label)}</td>{v(number(value), source, "td", "n")}</tr>' for label, value, source in rows]
     return "".join(out) + "</tbody></table></div>"
+
+
+def grid(head, rows, numeric):
+    """head: column titles; rows: [[(text, source or None), ...]]; numeric: column indexes right-aligned."""
+    if not rows:
+        return ""
+    th = "".join(f'<th class="n">{esc(h)}</th>' if i in numeric else f"<th>{esc(h)}</th>" for i, h in enumerate(head))
+    body = []
+    for row in rows:
+        cells = []
+        for i, (text, source) in enumerate(row):
+            cls = "n" if i in numeric else None
+            if source:
+                cells.append(v(number(text), source, "td", cls))
+            else:
+                cells.append(f'<td class="{cls}">{esc(text)}</td>' if cls else f"<td>{esc(text)}</td>")
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    return f'<div class="scroll"><table><thead><tr>{th}</tr></thead><tbody>' + "".join(body) + "</tbody></table></div>"
 
 
 def what_it_is(card):
@@ -110,7 +158,24 @@ def what_differs(card):
     return f"<p><b>Reference:</b> {esc(f['reference'])}</p>" + items(f["differences"])
 
 
-def how_made(cfg, card, plan, plan_src, methods, methods_src):
+def agreement_reads(cfg, src, record):
+    """(side a names, side b names, report source) of the method's agreement run, or None."""
+    m = RUN.search(str(record.get("threshold_source") or ""))
+    if not m:
+        return None
+    try:
+        path = existing_run(cfg, "labels-agree", m.group(1)) / "report.json"
+    except InputRefused:
+        return None
+    if not path.is_file():
+        return None
+    reads = json.loads(path.read_text(encoding="utf-8")).get("reads")
+    if isinstance(reads, dict) and "a" in reads and "b" in reads:
+        return list(reads["a"]), list(reads["b"]), src.of(path)
+    return None
+
+
+def how_made(cfg, card, plan, plan_src, methods, methods_src, src):
     out = []
     build = (plan.get("catalogue_build") or {}).get("build")
     if build:
@@ -119,39 +184,63 @@ def how_made(cfg, card, plan, plan_src, methods, methods_src):
     if method:
         record = methods.get(method, {})
         out.append(f"<h3>The label method</h3><p>{v(method, methods_src)}</p>")
+        reads = agreement_reads(cfg, src, record)
         for key, label in (("changes", "What it changes"), ("readers_chosen", "Why these readers"),
                            ("threshold_source", "How lines were decided"), ("source", "Whose decision")):
             value = record.get(key)
-            if value:
-                value = "; ".join(value) if isinstance(value, list) else value
+            if not value:
+                continue
+            value = "; ".join(value) if isinstance(value, list) else value
+            if key == "threshold_source" and reads:
+                a, b, report_src = reads
+                out.append(f"<p><b>{esc(label)}:</b> "
+                           + v(f"side a: {len(a)} reads, side b: {len(b)} reads", report_src) + "</p>"
+                           + "<details><summary>The reads and the rule as recorded</summary>"
+                           + f"<p>{v('side a: ' + ', '.join(a), report_src)}</p>"
+                           + f"<p>{v('side b: ' + ', '.join(b), report_src)}</p>"
+                           + f"<p>{v(value, methods_src)}</p></details>")
+            else:
                 out.append(f"<p><b>{esc(label)}:</b> {v(value, methods_src)}</p>")
     else:
         out.append("<p>No machine labels: the owner's lines and the synthetic lines only.</p>")
     by_source = (plan.get("rows") or {}).get("by_source") or {}
-    rows = []
-    for name, cell in sorted(by_source.items()):
-        rows.append((f"{name}: rows", cell.get("rows"), plan_src))
-        rows.append((f"{name}: showings per pass", cell.get("samples"), plan_src))
-    out.append("<h3>Who wrote the labels</h3>" + (table(rows, ("Labels by", "Count")) or f"<p>{NOTHING}</p>"))
+    rows = [[(SOURCE_NAMES.get(name, name), None), (cell.get("rows"), plan_src), (cell.get("samples"), plan_src)]
+            for name, cell in sorted(by_source.items())]
+    out.append("<h3>Who wrote the labels</h3>"
+               + (grid(("Labels by", "Rows", "Showings per pass"), rows, {1, 2}) or f"<p>{NOTHING}</p>"))
     return "".join(out)
 
 
-def where_data_goes(plan, plan_src, test_rows, test_src):
+def where_data_goes(plan, plan_src, test_rows, test_record, test_src):
     out = []
-    r = plan.get("rows") or {}
-    rows = [(label, r.get(key), plan_src) for key, label in
-            (("real", "Real training rows"), ("synthetic", "Synthetic training rows"),
-             ("samples", "Showings per pass"))if r.get(key) is not None]
+    by_source = (plan.get("rows") or {}).get("by_source") or {}
+    rows = [[(f"Training: {SOURCE_NAMES.get(name, name)}", None), (cell.get("rows"), plan_src), ("trained", None),
+             ("showings per pass: ", None)] for name, cell in sorted(by_source.items())]
+    for row, (name, cell) in zip(rows, sorted(by_source.items())):
+        row[3] = (f"{number(cell.get('samples'))} showings per pass", plan_src)
     val = plan.get("validation") or {}
     if val.get("rows") is not None:
-        rows.append(("Validation rows", val["rows"], plan_src))
-        rows.append(("Validation documents", len(val.get("documents") or []), plan_src))
-    out.append("<h3>Training and validation</h3>" + (table(rows) or f"<p>{NOTHING}</p>"))
+        rows.append([("Validation", None), (val["rows"], plan_src), ("validated on", None),
+                     (f"never trained; on {number(len(val.get('documents') or []))} documents", plan_src)])
+    out.append("<h3>Training and validation</h3>"
+               + (grid(("Part", "Lines", "Used?", "How"), rows, {1}) or f"<p>{NOTHING}</p>"))
     out.append("<h3>Left out of training and validation</h3>" + left_out(plan, plan_src))
     if test_rows is None:
         out.append(f"<h3>Test</h3><p>{NOTHING}</p>")
     else:
-        out.append("<h3>Test</h3>" + table([("Test lines of the current version", len(test_rows), test_src)]))
+        headline = [r for r in test_rows if r.get("set") == "headline"]
+        own = sum(1 for r in headline if r.get("picture_rule") is not None)
+        sets = (test_record or {}).get("sets") or {}
+        rows = [[("Scored lines on the owner's cuts", None), (own, test_src), ("scored", None)],
+                [("Scored lines from fixed pictures", None), (len(headline) - own, test_src), ("scored", None)]]
+        if sets.get("old-style"):
+            rows.append([("Read, not scored: old-style", None), (sets["old-style"], test_src), ("read", None)])
+        if sets.get("foreign"):
+            rows.append([("Read, not in the headline: foreign", None), (sets["foreign"], test_src), ("read", None)])
+        for group in (test_record or {}).get("left_out_groups") or []:
+            rows.append([(group.get("reason", group.get("group")), test_src), (group.get("count"), test_src),
+                         ("not in the test", None)])
+        out.append("<h3>Test</h3>" + grid(("Part", "Lines", "Used?"), rows, {1}))
     roles = {}
     for cell in (plan.get("split") or {}).values():
         roles[cell.get("role")] = roles.get(cell.get("role"), 0) + 1
@@ -217,16 +306,15 @@ def settings(card, card_src, plan, plan_src):
     lines = [
         ("Model", joined(r.get("model"), r.get("base") and f"base {r['base']}",
                          r.get("lora_rank") and f"LoRA rank {r['lora_rank']}")),
-        ("Length", joined(r.get("steps") and f"{r['steps']} steps", r.get("steps_rule"))),
+        ("Length", joined(r.get("steps") and f"{number(r['steps'])} steps", r.get("steps_rule"))),
         ("Batch and rate", joined(r.get("batch") and f"batch {r['batch']}", r.get("lr") and f"learning rate {r['lr']}",
                                   r.get("schedule"))),
-        ("Saved model", joined(r.get("choose"), r.get("mean_steps") and "steps " + ", ".join(map(str, r["mean_steps"])))),
-        ("Pictures", joined(r.get("view") or d.get("picture_ends"), r.get("line_height") and f"height {r['line_height']}",
-                            r.get("max_width") and f"width limit {r['max_width']}")),
+        ("Saved model", r.get("choose") and plain_value("choose", r["choose"], r)),
+        ("Pictures", (r.get("view") and plain_value("view", r["view"], r)) or d.get("picture_ends")),
         ("Validation", joined(r.get("val_every") and f"every {r['val_every']} steps")),
     ]
-    from_plan = {"Length": samples is not None and f"{samples} showings per pass",   # the set's own counts
-                 "Validation": validation is not None and f"on {validation} lines"}
+    from_plan = {"Length": samples is not None and f"{number(samples)} showings per pass",   # the set's own counts
+                 "Validation": validation is not None and f"on {number(validation)} lines"}
     top = "".join(f'<div><div class="k">{esc(k)}</div>{v(x, card_src, "div", "v")}'
                   + (v(from_plan[k], plan_src, "div", "v") if from_plan.get(k) else "") + "</div>"
                   for k, x in lines if x)
@@ -296,6 +384,8 @@ def samples(card, make_input, groups, old, files):
                      "height": max(1, height // 2), "data-kind": kind, "data-row": row["id"],
                      "data-row-label": row["label"],
                      "data-model-input": json.dumps(record, ensure_ascii=False, sort_keys=True)}
+            if kind == "test":
+                attrs["data-picture"] = "the owner's cut" if row.get("picture_rule") is not None else "a fixed picture"
             before = old.get(row["id"])
             changed = before is not None and before != row["text"]
             if changed:
@@ -305,13 +395,42 @@ def samples(card, make_input, groups, old, files):
             out.append(f'<div class="label">{label_html(row["text"], row.get("mask"))}</div>')
             if changed:
                 out.append(f'<div class="old"><span class="oldk">the old label: </span>{esc(before)}</div>')
+            seen = f'<span>{esc(attrs["data-picture"])}</span>' if "data-picture" in attrs else ""
             out.append(f'<div class="meta"><span>line <b>{esc(row["label"])}</b></span>'
-                       f'<span>the model receives <b>{esc(width)} × {esc(height)}</b> px</span></div></div>')
+                       f'<span>the model receives <b>{esc(number(width))} × {esc(number(height))}</b> px</span>'
+                       f'{seen}</div></div>')
         out.append("</div>")
     if not out:
         return ""
     return ('<p class="note">Each picture is the one the trainer opens, shown at half the size the model receives it; '
             "under it is the text the model must write.</p>" + "".join(out))
+
+
+def header(cfg, card, plan):
+    """The card's title and summary (its own fields, else records/card_titles.toml), the experiment's cards with their
+    seeds, the release that writes the page."""
+    from . import __version__
+
+    title, summary = card.fields.get("title"), card.fields.get("summary")
+    path = records_home(cfg, TITLES)
+    if (not title or not summary) and path.is_file():
+        entry = tomllib.loads(path.read_text(encoding="utf-8")).get("cards", {}).get(card.id, {})
+        title, summary = title or entry.get("title"), summary or entry.get("summary")
+    names = plan.get("experiment_cards") or [card.id]
+    seeds = []
+    for name in names:
+        try:
+            seed = card.value("seed") if name == card.id else cards.load(cfg, name).value("seed")
+        except (cards.CardError, KeyError):
+            seed = None
+        seeds.append(f"{name}" + (f" (seed {seed})" if seed is not None else ""))
+    out = [f'<header><div class="eyebrow">{esc(TITLE)} · release {esc(__version__)}</div>',
+           f"<h1>{esc(title or card.id)}</h1>"]
+    out.append(f"<p>{esc(summary)}</p>" if summary else "")
+    if not title:
+        out.append(f'<p class="note">{esc(NO_TITLE)}</p>')
+    out.append(f'<p class="note">Cards: {esc(", ".join(seeds))}</p></header>')
+    return "".join(out)
 
 
 def make_page(cfg, card, tests_home, old_labels=None):
@@ -334,17 +453,26 @@ def make_page(cfg, card, tests_home, old_labels=None):
         current = testset.current(tests_home) if Path(tests_home).is_dir() else None
     except testset.TestSetError:
         current = None
-    test_rows, test_src = None, None
+    test_rows, test_record, test_src = None, None, None
     if current:
-        test_rows = testset.read_version(tests_home, current)[0]
+        test_rows, test_record = testset.read_version(tests_home, current)
         test_src = src.of(Path(tests_home) / current / "version.json")
     old = {}
     if old_labels:
         old_folder = existing_run(cfg, "trainsets", old_labels)
         old = {r["id"]: r["text"] for part in ("train", "validation") for r in read_manifest(old_folder, part)}
     train = read_manifest(ts, "train")
-    groups = [("owner", KINDS[0][1], ts, [r for r in train if r["label_source"] == "owner"]),
-              ("machine", KINDS[1][1], ts, [r for r in train if r["label_source"] not in ("owner", "synthetic")]),
+    machine = [r for r in train if r["label_source"] not in ("owner", "synthetic")]
+    if old_labels:                              # a relabel card: three machine groups against the named set
+        machine_groups = [
+            ("machine changed", "Training · machine-labelled, label changed", ts,
+             [r for r in machine if r["id"] in old and old[r["id"]] != r["text"]]),
+            ("machine new", "Training · machine-labelled, new lines", ts, [r for r in machine if r["id"] not in old]),
+            ("machine unchanged", "Training · machine-labelled, label unchanged", ts,
+             [r for r in machine if r["id"] in old and old[r["id"]] == r["text"]])]
+    else:
+        machine_groups = [("machine", KINDS[1][1], ts, machine)]
+    groups = [("owner", KINDS[0][1], ts, [r for r in train if r["label_source"] == "owner"]), *machine_groups,
               ("synthetic", KINDS[2][1], ts, read_manifest(ts, "synthetic")),
               ("validation", KINDS[3][1], ts, read_manifest(ts, "validation"))]
     if current:
@@ -353,8 +481,8 @@ def make_page(cfg, card, tests_home, old_labels=None):
     bodies = {
         cards.PAGE_SECTIONS[0]: what_it_is(card),
         cards.PAGE_SECTIONS[1]: what_differs(card),
-        cards.PAGE_SECTIONS[2]: how_made(cfg, card, plan, plan_src, methods, methods_src),
-        cards.PAGE_SECTIONS[3]: where_data_goes(plan, plan_src, test_rows, test_src),
+        cards.PAGE_SECTIONS[2]: how_made(cfg, card, plan, plan_src, methods, methods_src, src),
+        cards.PAGE_SECTIONS[3]: where_data_goes(plan, plan_src, test_rows, test_record, test_src),
         cards.PAGE_SECTIONS[4]: how_scored(card, card_src, current, test_src),
         cards.PAGE_SECTIONS[5]: settings(card, card_src, plan, plan_src),
         cards.PAGE_SECTIONS[6]: stops(card, card_src),
@@ -363,8 +491,7 @@ def make_page(cfg, card, tests_home, old_labels=None):
     }
     head = (f"<title>{esc(TITLE)}</title>\n"
             f'<link rel="stylesheet" href="{esc(FONTS)}">\n<style>{STYLE}</style>\n')
-    top = (f'<div class="page">\n<header><div class="eyebrow">{esc(TITLE)}</div>'
-           f"<h1>{esc(card.id)}</h1></header>\n")
+    top = f'<div class="page">\n' + header(cfg, card, plan) + "\n"
     page = head + top + "".join(section(t, bodies[t]) for t in cards.PAGE_SECTIONS) + "</div>\n"
     files["page.html"] = page.encode("utf-8")
     folder = page_folder(cfg, card)
