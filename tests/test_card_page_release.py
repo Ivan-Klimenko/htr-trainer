@@ -6,8 +6,6 @@ import pytest
 from test_card_page import _page
 from test_cards import _ready, prepared  # noqa: F401
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 26 (2026-12-04)")
-
 
 def test_the_page_folder_names_the_release(sample_setup, prepared, capsys):  # noqa: F811
     """cards: A card before every run, approved by the owner"""

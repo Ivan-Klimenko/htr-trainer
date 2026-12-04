@@ -15,8 +15,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 26 (2026-12-04)")
-
 from test_card_method_only import p2f_with_validation  # noqa: F401  (machine labels of method p2f/1)
 from test_card_page import Page, _page, _parse
 from test_cards import _edit_card, prepared  # noqa: F401

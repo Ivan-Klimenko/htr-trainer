@@ -54,8 +54,15 @@ EXCLUSION_NAMES = (
 )
 
 
+def release_name():
+    """The release writing the page (release 26: one page per card version and release, each kept)."""
+    from . import __version__
+
+    return __version__
+
+
 def page_folder(cfg, card):
-    return records_home(cfg, "pages") / card.id / card.sha256[:16]
+    return records_home(cfg, "pages") / card.id / card.sha256[:16] / release_name()
 
 
 def esc(value):
@@ -409,8 +416,6 @@ def samples(card, make_input, groups, old, files):
 def header(cfg, card, plan):
     """The card's title and summary (its own fields, else records/card_titles.toml), the experiment's cards with their
     seeds, the release that writes the page."""
-    from . import __version__
-
     title, summary = card.fields.get("title"), card.fields.get("summary")
     path = records_home(cfg, TITLES)
     if (not title or not summary) and path.is_file():
@@ -424,7 +429,7 @@ def header(cfg, card, plan):
         except (cards.CardError, KeyError):
             seed = None
         seeds.append(f"{name}" + (f" (seed {seed})" if seed is not None else ""))
-    out = [f'<header><div class="eyebrow">{esc(TITLE)} · release {esc(__version__)}</div>',
+    out = [f'<header><div class="eyebrow">{esc(TITLE)} · release {esc(release_name())}</div>',
            f"<h1>{esc(title or card.id)}</h1>"]
     out.append(f"<p>{esc(summary)}</p>" if summary else "")
     if not title:

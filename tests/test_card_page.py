@@ -19,8 +19,6 @@ from html.parser import HTMLParser
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 26 (2026-12-04)")
-
 from test_card_method_only import _build, p2f_with_validation  # noqa: F401  (machine labels of method p2f/1)
 from test_cards import NOW, _cfg, _edit_card, _ready, prepared  # noqa: F401  (the sample ledger, catalogue and test version)
 from test_read_lines_agree import _run
