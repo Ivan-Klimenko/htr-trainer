@@ -131,6 +131,12 @@ def pictures_in_workers(catalogue, params, pages_dir, workers):
 
 
 PRINTED_OUT = "printed by the cutter's class"
+NO_LETTER_OUT = "no letter in the machine label"   # keep_out "no letter" (release 28; owner 2026-12-04 13:50 "3. yes")
+
+
+def no_letter(text):
+    """True for a label with no letter at all (only digits, punctuation, signs or spaces)."""
+    return not any(ch.isalpha() for ch in text or "")
 
 
 def kept_out(line, keep_out, inside_at_least=None):
@@ -206,6 +212,8 @@ def rows_of(catalogue, params, tags, pages_dir, empty_on=False, waiting=frozense
         reading = None
         if not why and has_readings:
             reading, why = machine_outcome(line, method, line["role"], validation_method)
+            if reading is not None and not why and "no letter" in keep_out and no_letter(reading["text"]):
+                reading, why = None, NO_LETTER_OUT
             if reading is None and why is None:
                 continue                                  # neither in nor counted: the accounting check stops the build
         if why and has_readings:

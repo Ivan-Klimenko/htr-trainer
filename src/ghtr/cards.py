@@ -267,7 +267,7 @@ def check_legacy(cfg, card_id):
         raise CardError(f"{card_id}: names no end rule (picture_ends); only a listed legacy card may omit it")
 
 
-KEEP_OUT = ("printed", "turned", "stamp")   # machine lines the set leaves out by the cutter's class, turn (release 3)
+KEEP_OUT = ("printed", "turned", "stamp", "no letter")   # machine lines the set leaves out by the cutter's class, turn (release 3)
                                                 # or a stamp box (release 4, with inside_at_least)
 
 

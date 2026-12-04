@@ -12,8 +12,6 @@ import pytest
 from test_card_method_only import p2f_with_validation  # noqa: F401
 from test_keep_out_validation_method import _build_with, _labels, _line
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 28 (2026-12-04)")
-
 NO_LETTER = "no letter in the machine label"
 
 
