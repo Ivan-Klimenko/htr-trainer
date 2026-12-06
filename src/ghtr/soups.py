@@ -55,6 +55,14 @@ def member(cfg, folder):
             "view": plan["picture_kind"], "picture_ends": (plan.get("picture_rule") or {}).get("ends")}
 
 
+def compared(key, value):
+    """What two members must share: the processor by its settings' values (the real model's receipt holds each as a
+    value with its source, release 11; the source sentence says why, not how pictures are seen: release 29)."""
+    if key == "processor" and isinstance(value, dict):
+        return {k: v["value"] if isinstance(v, dict) and "value" in v else v for k, v in value.items()}
+    return value
+
+
 def check_members(found):
     """Members share the model, its character set and processor, and the start (the tiny model) or the base (the real
     model: the concatenated adapter is the mean of the changes whatever the LoRA initialisations)."""
@@ -67,7 +75,7 @@ def check_members(found):
         keys.append(("charset", "have different character sets"))
     keys.append(("processor", "see pictures differently"))
     for key, what in keys:
-        if len({json.dumps(m[key], sort_keys=True) for m in found}) > 1:
+        if len({json.dumps(compared(key, m[key]), sort_keys=True) for m in found}) > 1:
             named = ", ".join(f"{m['run']} ({key} {str(m[key])[:12]})" for m in found)
             raise SoupError(f"members {what}: {named}")
 

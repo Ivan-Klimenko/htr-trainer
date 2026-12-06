@@ -9,8 +9,6 @@ values) is compared as before.
 """
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 29 (2026-12-06)")
-
 
 def _member(run, width, source, model=None):
     from ghtr import models
