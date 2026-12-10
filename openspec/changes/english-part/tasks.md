@@ -1,0 +1,4 @@
+- [ ] Tests first (planted faults): pool registration and check, share draw, language check with an English part, English test registry apart, English read from stored pictures, English score, Latin-on-Georgian count.
+- [ ] Code: english.py (import, register, draw, test register, read, score); trainset / cards / real_rows / scoring wiring; CLI.
+- [ ] Full suite and rehearsal pass; independent review from a fresh clone; findings below.
+- [ ] Archive; release 0.2.69.

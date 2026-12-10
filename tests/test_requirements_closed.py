@@ -24,8 +24,12 @@ LATER = {}    # later steps' requirements, each with its step, until its test ar
 
 
 def requirements():
+    """Every requirement of the baseline and of each later change (openspec/changes/<change>/specs, archived or not:
+    a change's ADDED and MODIFIED requirements, by title)."""
     out = set()
-    for spec in sorted(SPECS.glob("*/spec.md")):
+    changes = ROOT / "openspec" / "changes"
+    for spec in sorted(set(SPECS.glob("*/spec.md")) | set(changes.glob("*/specs/*/spec.md"))
+                       | set(changes.glob("archive/*/specs/*/spec.md"))):
         for block in re.split(r"(?m)^### Requirement: ", spec.read_text(encoding="utf-8"))[1:]:
             out.add((spec.parent.name, block.splitlines()[0].strip()))
     return out
