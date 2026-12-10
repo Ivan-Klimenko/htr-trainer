@@ -75,15 +75,19 @@ def check_language(rows, english=None):
     `english` section) may also hold that part's own rows, and no other row of another script (owner 2026-12-10)."""
     foreign = {}
     allowed = set(english.get("ids", [])) if english else set()
+    found = []
     for row in rows:
         if english and row.get("label_source") == "english":
             if row["id"] not in allowed:
                 raise TrainSetError(f"{row['label']}: not a row of the English part")
+            found.append(row["id"])
             continue
         if row["script"] not in ("Georgian", "none"):
             foreign.setdefault(row["script"], []).append(row["label"])
     for name, labels in sorted(foreign.items()):
         raise TrainSetError(f"rows of script {name}: {len(labels)} ({', '.join(sorted(labels))})")
+    if english and (len(found) != english["rows"] or set(found) != allowed):
+        raise TrainSetError(f"the English part holds {len(found)} rows; its plan says {english['rows']}")
 
 
 def check_labels(rows):

@@ -44,7 +44,10 @@ def _rows(path):
 
 
 def _empty_target(folder):
-    folder = Path(folder)
+    folder = Path(folder).resolve()
+    for parent in (folder, *folder.parents):
+        if (parent / ".git").exists():
+            raise EnglishError(f"{folder} is inside a git checkout ({parent}); pools never go into a repository")
     if folder.exists() and any(folder.iterdir()):
         raise EnglishError(f"{folder} is not empty; a pool is written once")
     (folder / "pictures").mkdir(parents=True, exist_ok=True)
@@ -148,9 +151,23 @@ def _share(name, share):
     return share
 
 
+def split(n, origins):
+    """n rows over the origins in the pool's proportion, by largest remainder (ties by origin name), never more than an
+    origin holds. -> {origin: rows}; the counts add up to n."""
+    total = sum(origins.values())
+    quota = {o: n * c / total for o, c in origins.items()}
+    got = {o: min(int(q), origins[o]) for o, q in quota.items()}
+    order = sorted(origins, key=lambda o: (-(quota[o] - int(quota[o])), o))
+    while sum(got.values()) < n:
+        for o in order:
+            if sum(got.values()) < n and got[o] < origins[o]:
+                got[o] += 1
+    return got
+
+
 def draw(cfg, values, other_samples):
     """A card's English part: n = round(share × other samples per pass / (1 − share)) rows of the pool, each origin in
-    the pool's proportion (the last origin takes the rest), chosen by a key of the pool, the share and the row (never a
+    the pool's proportion (largest remainder), chosen by a key of the pool, the share and the row (never a
     training seed). -> (rows, pictures, the plan's section)."""
     name = values.get("pool")
     share = _share(name, values.get("share"))
@@ -158,16 +175,13 @@ def draw(cfg, values, other_samples):
     n = round(share * other_samples / (1 - share))
     if n > len(pool):
         raise EnglishError(f"english pool {name}: share {share} needs {n} rows; the pool has {len(pool)}")
+    if n == 0:
+        raise EnglishError(f"english pool {name}: share {share} gives no rows ({other_samples} other samples)")
     key = lambda r: hashlib.sha256(f"english-share:{name}:{share!r}:{r['id']}".encode()).hexdigest()   # noqa: E731
     origins = _origins(pool)
-    kept, given = set(), 0
-    for i, origin in enumerate(origins):
-        want = n - given if i == len(origins) - 1 else round(n * origins[origin] / len(pool))
-        want = min(want, origins[origin])
+    kept = set()
+    for origin, want in split(n, origins).items():
         kept |= {r["id"] for r in sorted((r for r in pool if r["origin"] == origin), key=key)[:want]}
-        given += want
-    if given != n:
-        raise EnglishError(f"english pool {name}: share {share} needs {n} rows; its origins give {given}")
     rows, pictures = [], {}
     for r in pool:
         if r["id"] not in kept:
@@ -214,13 +228,16 @@ def register_test(cfg, name, pool_folder, owner_words):
     source = _words_source(cfg, f"English test {name}", owner_words)
     pool_folder = Path(pool_folder)
     data = (pool_folder / "pool.jsonl").read_bytes()
+    pool = _rows(pool_folder / "pool.jsonl")
+    for r in pool:                                       # every line checked before anything is written
+        if not str(r.get("text", "")).strip() or unicodedata.normalize("NFC", r["text"]) != r["text"]:
+            raise EnglishError(f"{r.get('key')}: the text is empty or not NFC")
+        if hashlib.sha256((pool_folder / r["picture"]).read_bytes()).hexdigest() != r["sha256"]:
+            raise EnglishError(f"{r['picture']} is not the picture the pool lists")
     rows = []
     folder = home / name
     (folder / "pictures").mkdir(parents=True)
-    for r in _rows(pool_folder / "pool.jsonl"):
-        picture = (pool_folder / r["picture"]).read_bytes()
-        if hashlib.sha256(picture).hexdigest() != r["sha256"]:
-            raise EnglishError(f"{r['picture']} is not the picture the pool lists")
+    for r in pool:
         shutil.copyfile(pool_folder / r["picture"], folder / r["picture"])
         rows.append({"id": r["id"], "label": f"english:{r['id']}", "text": r["text"], "origin": r["origin"],
                      "key": r.get("key"), "picture": r["picture"], "sha256": r["sha256"]})
@@ -258,6 +275,8 @@ def read(cfg, train_run, name, folder):
             raise EnglishError(f"{name}: {r['picture']} is not the picture the test lists")
         pictures.append(loader.picture_of_bytes(data, {"view": VIEW}))
     readings = model.read(pictures) if rows else []
+    if len(readings) != len(rows):
+        raise EnglishError(f"{name}: the model gave {len(readings)} readings for {len(rows)} lines")
     folder.mkdir(parents=True, exist_ok=True)
     record = {"model_sha256": model.hash(), "model": model.name, **extra, "view": VIEW, "english_test": name,
               "lines": len(rows), "read_height": model.read_height(), "package": release.stamp(),
@@ -326,7 +345,7 @@ def _per_line(seeds, measure):
 
 def score(cfg, reads, name):
     """Score English reads ({model: [read folders, one per seed]}) on one English test: character and word error
-    rates with an interval over lines; each later model against the first, paired by line. -> {"text", "record"}."""
+    rates, each with an interval over lines; each later model against the first, paired by line, for both rates. -> {"text", "record"}."""
     from .scoring import write_readout
 
     release.require("an English read-out", cfg=cfg)
@@ -352,22 +371,24 @@ def score(cfg, reads, name):
         return got[int(0.025 * (len(got) - 1))], got[int(0.975 * (len(got) - 1))]
 
     table = {m: [chars[m][i] for i in ids] for m in loaded}
+    wtable = {m: [words[m][i] for i in ids] for m in loaded}
     for m, recs in loaded.items():
-        cer = _rate(table[m], every)
+        cer, wer = _rate(table[m], every), _rate(wtable[m], every)
         low, high = interval(_rate(table[m], d) for d in draws)
-        wer = _rate([words[m][i] for i in ids], every)
-        lines.append(f"english: {m} CER {cer:.2f} % [{low:.2f}, {high:.2f}], WER {wer:.2f} % on {test} "
-                     f"({len(ids)} lines, {len(recs)} seed(s))")
+        wlow, whigh = interval(_rate(wtable[m], d) for d in draws)
+        lines.append(f"english: {m} CER {cer:.2f} % [{low:.2f}, {high:.2f}], WER {wer:.2f} % [{wlow:.2f}, {whigh:.2f}] "
+                     f"on {test} ({len(ids)} lines, {len(recs)} seed(s))")
     names = list(loaded)
     for other in names[1:]:
         first = names[0]
-        diff = _rate(table[other], every) - _rate(table[first], every)
-        low, high = interval(_rate(table[other], d) - _rate(table[first], d) for d in draws)
-        verdict = "lower error" if high < 0 else "higher error" if low > 0 else "no difference shown"
-        lines.append(f"{other} - {first}: {diff:+.2f} [{low:+.2f}, {high:+.2f}] (lines; {DRAWS:,} draws, seed {SEED}): "
-                     f"{verdict}")
+        for what, t in (("", table), ("WER ", wtable)):
+            diff = _rate(t[other], every) - _rate(t[first], every)
+            low, high = interval(_rate(t[other], d) - _rate(t[first], d) for d in draws)
+            verdict = "lower error" if high < 0 else "higher error" if low > 0 else "no difference shown"
+            lines.append(f"{other} - {first}: {what}{diff:+.2f} [{low:+.2f}, {high:+.2f}] "
+                         f"(lines; {DRAWS:,} draws, seed {SEED}): {verdict}")
     text = "\n".join(lines) + "\n"
     record = {"english_test": test, "models": {m: [rec["model_sha256"] for rec, _ in recs] for m, recs in loaded.items()},
               "package": release.stamp()}
-    write_readout(run_folder(cfg, "scores", name), text, record)
+    write_readout(run_folder(cfg, "english_scores", name), text, record)
     return {"text": text, "record": record}

@@ -15,6 +15,8 @@ import io
 import json
 
 import pytest
+from test_cards import prepared  # noqa: F401
+from test_score import two_reads  # noqa: F401
 
 TEXTS = [("Hello my friend", "IAM"), ("A MOVE to stop Mr. Gaitskell", "IAM"), ("from nominating any more", "IAM"),
          ("to Rome to attend the", "synthetic"), ("increase: სამი", "synthetic"), ("of the people", "IAM"),
@@ -351,3 +353,151 @@ def test_latin_on_georgian_count(sample_setup):
     got = scoring.latin_on_georgian(rows)
     assert got == {"letters": 1, "lines": ["d1/p1/l01"]}
     assert scoring.latin_on_georgian_line("M", [rows]) == "M: Latin letters written on Georgian lines 1 (1 line: d1/p1/l01)"
+
+
+# --- Found by the second reader (2026-12-10) ------------------------------------------------------------------------
+
+def test_english_share_split_follows_the_pool(sample_setup, tmp_path):
+    """training-set: The English share is drawn by a stated formula"""
+    from ghtr import english
+
+    assert english.split(5, {"A": 30, "B": 30, "C": 30, "D": 10}) == {"A": 2, "B": 2, "C": 1, "D": 0}
+    assert english.split(10, {"A": 60, "B": 30, "C": 10}) == {"A": 6, "B": 3, "C": 1}
+    assert english.split(7, {"A": 1, "B": 9}) == {"A": 1, "B": 6}            # largest remainder: 0.7 before 0.3
+    texts = [(f"line {i}", "A" if i < 60 else "B" if i < 90 else "C") for i in range(100)]
+    cfg, _, _ = _pool(sample_setup, tmp_path, texts=texts)
+    rows, _, section = english.draw(cfg, {"pool": "en1", "share": 0.1}, 90)
+    assert len(rows) == 10 and section["rows"] == 10
+    assert section["origins"] == {"A": 6, "B": 3, "C": 1}
+    with pytest.raises(english.EnglishError, match="gives no rows"):
+        english.draw(cfg, {"pool": "en1", "share": 0.001}, 90)
+
+
+def test_english_draw_with_four_origins_gives_n_rows(sample_setup, tmp_path):
+    """training-set: The English share is drawn by a stated formula"""
+    from ghtr import english
+
+    texts = [(f"line {i}", "ABCD"[min(i // 30, 3)]) for i in range(100)]          # 30 / 30 / 30 / 10
+    cfg, _, _ = _pool(sample_setup, tmp_path, texts=texts)
+    rows, _, section = english.draw(cfg, {"pool": "en1", "share": 0.05}, 95)
+    assert len(rows) == 5 and section["origins"] == {"A": 2, "B": 2, "C": 1, "D": 0}
+
+
+def test_english_part_count_is_the_plans(sample_setup, tmp_path):
+    """training-set: Main model is Georgian only; languages are their own recipe"""
+    from ghtr import trainset
+
+    _pool(sample_setup, tmp_path)
+    ts = _set(sample_setup, tmp_path / "a", {"pool": "en1", "share": 0.2})
+    first = next(r for r in ts.synthetic if r["label_source"] == "english")
+    fewer = [r for r in ts.rows + ts.synthetic if r is not first]
+    with pytest.raises(trainset.TrainSetError, match="its plan says"):
+        trainset.check_language(fewer, english=ts.plan["english"])
+
+
+def test_english_score_word_rates_and_intervals(sample_setup, tmp_path):
+    """scoring: English is scored by its own error rates"""
+    import re
+
+    from ghtr import english
+
+    cfg = _cfg(sample_setup)
+    a = _read_folder(tmp_path / "a", [("Hello, my friend", "Hello my friend"), ("the cat sat", "the cat sat"),
+                                      ("of the people", "of the peple")])
+    b = _read_folder(tmp_path / "b", [("Hello, my friend", "Hello, my friend"), ("the cat sat", "the cat sat"),
+                                      ("of the people", "of the people")], model="n" * 64)
+    text = english.score(cfg, {"A": [a], "B": [b]}, "en-score")["text"]
+    got = re.search(r"english: A CER 5\.00 % \[([\d.]+), ([\d.]+)\], WER 22\.22 % \[([\d.]+), ([\d.]+)\]", text)
+    assert got, text                                                    # 2 word errors of 9 words
+    low, high, wlow, whigh = map(float, got.groups())
+    assert 0 <= low < 5 < high <= 7.70 and 0 <= wlow < 22.22 < whigh <= 33.34     # the worst line: 1 of 13, 1 of 3
+    paired = re.search(r"B - A: -5\.00 \[([-+\d.]+), ([-+\d.]+)\]", text)
+    assert paired and -7.70 <= float(paired.group(1)) < -5 < float(paired.group(2)) <= 0
+    wpaired = re.search(r"B - A: WER -22\.22 \[([-+\d.]+), ([-+\d.]+)\]", text)
+    assert wpaired and -33.34 <= float(wpaired.group(1)) < -22.22 < float(wpaired.group(2)) <= 0
+    assert (sample_setup["output_root"] / "english_scores" / "en-score").is_dir()   # apart from the Georgian scores
+
+
+def test_latin_count_over_seeds_names_each_line_once(sample_setup):
+    """scoring: Latin letters written on Georgian lines are counted"""
+    from ghtr import scoring
+
+    run = [{"label": "d1/p1/l01", "set": "headline", "text": "სამი", "read": "სამი a"}]
+    assert scoring.latin_on_georgian_line("M", [run, run, run]) == (
+        "M: Latin letters written on Georgian lines 3 over 3 seeds (1 line: d1/p1/l01)")
+
+
+def test_every_georgian_readout_counts_latin_letters(two_reads):
+    """scoring: Latin letters written on Georgian lines are counted"""
+    from ghtr import scoring
+
+    out = scoring.readout(two_reads["cfg"], {"A": [two_reads["reads"][0]], "B": [two_reads["reads"][1]]}, "s1")
+    lines = out["text"].splitlines()
+    assert sum(1 for x in lines if x.startswith("A: Latin letters written on Georgian lines ")) == 1
+    assert sum(1 for x in lines if x.startswith("B: Latin letters written on Georgian lines ")) == 1
+
+
+def _english_card(sample_setup, values='{ pool = "en1", share = 0.2 }'):
+    path = sample_setup["records_root"] / "cards" / "C0001.toml"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("[data]\n", f"[data]\nenglish = {values}\n", 1)
+    text = text.replace("[sources]\n", '[sources]\nenglish = "owner_words:en1"\n', 1)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_card_sheet_and_page_show_the_english_part(sample_setup, prepared, tmp_path, capsys):  # noqa: F811
+    """training-set: The English share is drawn by a stated formula"""
+    from test_card_page import _page
+
+    from ghtr.config import load
+
+    _pool(sample_setup, tmp_path)
+    _english_card(sample_setup)
+    prepared = dict(prepared, cfg=load(sample_setup["config"]))
+    code, out, folder = _page(sample_setup, prepared, capsys)
+    assert code == 0, out
+    from ghtr import cards
+
+    card = cards.load(prepared["cfg"], "C0001")
+    sheet = cards.make_sheet(prepared["cfg"], card, prepared["tests_home"])
+    assert sheet["english"] and all(e["label_source"] == "english" and e["origin"] in ("IAM", "synthetic")
+                                    for e in sheet["english"])
+    assert all(e["label_source"] != "english" for e in sheet["synthetic"])
+    assert "Training · English" in (folder / "page.html").read_text(encoding="utf-8")
+    without = dict(sheet, english=[])
+    with pytest.raises(cards.CardError, match="trains on English lines, but its sheet shows none"):
+        cards.check_sheet_shows(card, without)
+
+
+def test_card_english_value_is_checked(sample_setup):
+    """training-set: The English share is drawn by a stated formula"""
+    from ghtr import cards
+
+    cfg = _cfg(sample_setup)
+    _english_card(sample_setup, '{ pool = "en1", share = 0.2, extra = 1 }')
+    with pytest.raises(cards.CardError, match="exactly pool"):
+        cards.load(cfg, "C0001").trainset_params()
+
+
+def test_english_test_bad_picture_writes_nothing(sample_setup, tmp_path):
+    """test-sets: An English test is kept apart from the Georgian tests"""
+    from ghtr import english
+
+    cfg = _cfg(sample_setup)
+    _lines(tmp_path / "tlines", TEXTS[:6])
+    english.make_pool(tmp_path / "tlines", tmp_path / "tpool")
+    last = json.loads((tmp_path / "tpool" / "pool.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    (tmp_path / "tpool" / last["picture"]).write_bytes(_png(99))
+    with pytest.raises(english.EnglishError, match="is not the picture the pool lists"):
+        english.register_test(cfg, "iam_test_v1", tmp_path / "tpool", owner_words="en1")
+    assert not (sample_setup["records_root"] / "english_tests" / "iam_test_v1").exists()
+
+
+def test_english_pool_never_inside_a_repository(tmp_path):
+    """training-set: English pools are named and hashed"""
+    from ghtr import english
+
+    _lines(tmp_path / "lines")
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    with pytest.raises(english.EnglishError, match="inside a git checkout"):
+        english.make_pool(tmp_path / "lines", tmp_path / "repo" / "data" / "pool")

@@ -288,13 +288,17 @@ def latin_on_georgian(rows):
 
 
 def latin_on_georgian_line(model, seeds, shown=10):
-    """The read-out's line for one model (its seeds' rows pooled)."""
-    got = latin_on_georgian([r for run in seeds for r in run])
-    text = f"{model}: Latin letters written on Georgian lines {got['letters']}"
-    if got["lines"]:
-        k = len(got["lines"])
+    """The read-out's line for one model: letters added up over its seeds, each line named once."""
+    per_seed = [latin_on_georgian(run) for run in seeds]
+    letters = sum(g["letters"] for g in per_seed)
+    named = list(dict.fromkeys(x for g in per_seed for x in g["lines"]))
+    text = f"{model}: Latin letters written on Georgian lines {letters}"
+    if len(seeds) > 1:
+        text += f" over {len(seeds)} seeds"
+    if named:
+        k = len(named)
         more = f" and {k - shown} more" if k > shown else ""
-        text += f" ({k} line{'s' if k != 1 else ''}: {', '.join(got['lines'][:shown])}{more})"
+        text += f" ({k} line{'s' if k != 1 else ''}: {', '.join(named[:shown])}{more})"
     return text
 
 

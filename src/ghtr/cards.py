@@ -91,7 +91,10 @@ class Card:
         if self.optional("synthetic"):
             params["synthetic"] = {**self.value("synthetic"), "seed": self.value("seed"), "package": self.id}
         if self.optional("english"):                      # the card's English part (owner 2026-12-10)
-            params["english"] = dict(self.value("english"))
+            value = self.value("english")
+            if not isinstance(value, dict) or set(value) != {"pool", "share"} or not isinstance(value["pool"], str):
+                raise CardError(f"{self.id}: english is a table of exactly pool (a name) and share: {value!r}")
+            params["english"] = dict(value)
         return params
 
 

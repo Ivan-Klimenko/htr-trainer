@@ -1165,6 +1165,7 @@ def cmd_english(args):
             if bool(args.train) == bool(args.soup):
                 raise SystemExit("english read: give one of --train RUN or --soup SOUP")
             run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
+            english.test_rows(cfg, args.test)            # a test that does not exist uses up no run name
             record = english.read(cfg, run, args.test, run_folder(cfg, "english_reads", args.name))
             print(f"english read {args.name}: {record['lines']} lines of {args.test} "
                   f"by {'model ' + args.train if args.train else 'soup ' + args.soup}")
