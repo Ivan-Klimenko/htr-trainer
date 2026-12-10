@@ -1143,6 +1143,45 @@ def cmd_score(args):
     return 0
 
 
+def cmd_english(args):
+    """`ghtr english ...`: English pools, the English test, its reads and scores (owner 2026-12-10)."""
+    from . import english
+
+    cfg = from_args(args.config) if args.english_command != "make-pool" else None
+    try:
+        if args.english_command == "make-pool":
+            rows = english.make_pool(args.lines, args.out)
+            print(f"english make-pool: {len(rows)} lines into {args.out}")
+        elif args.english_command == "register-pool":
+            entry = english.register_pool(cfg, args.name, args.folder, owner_words=args.owner_words,
+                                          made_by=args.made_by)
+            print(f"english register-pool {args.name}: {entry['rows']} rows, pool {entry['pool_sha256'][:12]}, "
+                  f"origins {entry['origins']}")
+        elif args.english_command == "register-test":
+            folder = check_input(cfg, "english", "read") / args.folder
+            record = english.register_test(cfg, args.name, folder, owner_words=args.owner_words)
+            print(f"english register-test {args.name}: {record['lines']} lines")
+        elif args.english_command == "read":
+            if bool(args.train) == bool(args.soup):
+                raise SystemExit("english read: give one of --train RUN or --soup SOUP")
+            run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
+            record = english.read(cfg, run, args.test, run_folder(cfg, "english_reads", args.name))
+            print(f"english read {args.name}: {record['lines']} lines of {args.test} "
+                  f"by {'model ' + args.train if args.train else 'soup ' + args.soup}")
+        else:
+            reads = {}
+            for item in args.read:
+                model, _, name = item.partition("=")
+                if not name:
+                    raise InputRefused(f"--read {item!r}: give it as MODEL=READ_NAME")
+                reads.setdefault(model, []).append(existing_run(cfg, "english_reads", name))
+            print(english.score(cfg, reads, args.name)["text"], end="")
+    except english.EnglishError as e:
+        print(f"english {args.english_command}: {e}")
+        return 1
+    return 0
+
+
 def cmd_queue_add(args):
     cfg = from_args(args.config)
     name = queue.add(cfg, json.loads(Path(args.job).read_text(encoding="utf-8")))
@@ -1492,6 +1531,37 @@ def parser():
     sc.add_argument("--test", help="the test version scored (default: the reads' own, which must agree)")
     sc.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     sc.set_defaults(run=cmd_score)
+    en = sub.add_parser("english", help="English pools, the English test, its reads and scores").add_subparsers(
+        dest="english_command", required=True)
+    emp = en.add_parser("make-pool", help="a pool folder from a lines folder (lines.jsonl: file, text, origin, key)")
+    emp.add_argument("lines", help="the lines folder")
+    emp.add_argument("--out", required=True, help="the new pool folder (empty or absent)")
+    emp.set_defaults(run=cmd_english)
+    erp = en.add_parser("register-pool", help="name a pool folder of the english input (written once)")
+    erp.add_argument("name")
+    erp.add_argument("--folder", required=True, help="the pool's folder in the english input")
+    erp.add_argument("--owner-words", required=True, help="records/owner_words/<name>.txt the pool rests on")
+    erp.add_argument("--made-by", required=True, help="how the pool was made, in words")
+    erp.add_argument("--config")
+    erp.set_defaults(run=cmd_english)
+    ert = en.add_parser("register-test", help="an English test from a pool folder (written once, own registry)")
+    ert.add_argument("name", help="iam_… or english_…")
+    ert.add_argument("--folder", required=True, help="the pool folder in the english input")
+    ert.add_argument("--owner-words", required=True)
+    ert.add_argument("--config")
+    ert.set_defaults(run=cmd_english)
+    erd = en.add_parser("read", help="read an English test with a trained model or a soup")
+    erd.add_argument("--test", required=True)
+    erd.add_argument("--train")
+    erd.add_argument("--soup")
+    erd.add_argument("--name", required=True, help="the read's name under the output root's english_reads folder")
+    erd.add_argument("--config")
+    erd.set_defaults(run=cmd_english)
+    esc = en.add_parser("score", help="English error rates (never the official score)")
+    esc.add_argument("--read", action="append", required=True, help="MODEL=READ_NAME, once per read (seeds: repeat)")
+    esc.add_argument("--name", required=True)
+    esc.add_argument("--config")
+    esc.set_defaults(run=cmd_english)
     qu = sub.add_parser("queue", help="the job queue").add_subparsers(dest="queue_command", required=True)
     for name, helptext, func, extra in (("add", "add a job file", cmd_queue_add, "job"),
                                         ("work", "run pending jobs on one GPU (or cpu)", cmd_queue_work, None),

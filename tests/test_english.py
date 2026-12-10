@@ -16,8 +16,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 30 (2026-12-10)")
-
 TEXTS = [("Hello my friend", "IAM"), ("A MOVE to stop Mr. Gaitskell", "IAM"), ("from nominating any more", "IAM"),
          ("to Rome to attend the", "synthetic"), ("increase: სამი", "synthetic"), ("of the people", "IAM"),
          ("is to be made at a", "IAM"), ("machines to automate", "synthetic"), ("Labour Party", "IAM"),
@@ -140,10 +138,10 @@ def test_a_tampered_english_picture_stops_the_build(sample_setup, tmp_path):
     from ghtr import trainset
 
     _, folder, _ = _pool(sample_setup, tmp_path)
-    first = json.loads((folder / "pool.jsonl").read_text(encoding="utf-8").splitlines()[0])
-    (folder / first["picture"]).write_bytes(_png(99))
+    for line in (folder / "pool.jsonl").read_text(encoding="utf-8").splitlines():     # whichever rows the share keeps
+        (folder / json.loads(line)["picture"]).write_bytes(_png(99))
     with pytest.raises(trainset.TrainSetError, match="is not the picture the pool lists"):
-        _set(sample_setup, tmp_path, {"pool": "en1", "share": 0.5})
+        _set(sample_setup, tmp_path, {"pool": "en1", "share": 0.2})
 
 
 # --- The share draw -------------------------------------------------------------------------------------------------
@@ -156,7 +154,7 @@ def test_english_share_draw(sample_setup, tmp_path):
     _pool(sample_setup, tmp_path)
     plain = _set(sample_setup, tmp_path / "a")
     other = plain.plan["rows"]["samples"]
-    share = 0.3
+    share = 0.2
     ts = _set(sample_setup, tmp_path / "b", {"pool": "en1", "share": share})
     n = round(share * other / (1 - share))
     english_rows = [r for r in ts.synthetic if r["label_source"] == "english"]
@@ -190,7 +188,7 @@ def test_english_part_only_latin_rows(sample_setup, tmp_path):
     from ghtr import trainset
 
     _pool(sample_setup, tmp_path)
-    ts = _set(sample_setup, tmp_path / "a", {"pool": "en1", "share": 0.3})
+    ts = _set(sample_setup, tmp_path / "a", {"pool": "en1", "share": 0.2})
     trainset.check_language(ts.rows + ts.synthetic, english=ts.plan["english"])      # its own rows pass
     stray = dict(ts.rows[0], label="docE/p1/l01", text="Hello my friend", script="Latin")
     with pytest.raises(trainset.TrainSetError, match=r"rows of script Latin: 1 \(docE/p1/l01\)"):

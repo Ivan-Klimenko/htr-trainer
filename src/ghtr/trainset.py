@@ -304,6 +304,18 @@ def synthetic_part(cfg, params, count, real_samples=0):
         raise TrainSetError(str(e)) from None
 
 
+def english_part(cfg, params, other_samples):
+    """-> (English rows, their pictures, the plan's English section) as the card asks; nothing without `english`."""
+    if not params.get("english"):
+        return [], {}, None
+    from . import english
+
+    try:
+        return english.draw(cfg, params["english"], other_samples)
+    except english.EnglishError as e:
+        raise TrainSetError(str(e)) from None
+
+
 def trainset_folder_of(cfg, name):
     return existing_run(cfg, "trainsets", name)
 
@@ -374,12 +386,17 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     synthetic, synthetic_validation, made, section = synthetic_part(cfg, params, count,
                                                                     sum(r["weight"] for r in rows))
     pictures.update(made)
-    check_language(rows + synthetic)
+    english_rows, english_made, english_section = english_part(
+        cfg, params, sum(r["weight"] for r in rows) + sum(r["weight"] for r in synthetic))
+    synthetic, pictures = synthetic + english_rows, {**pictures, **english_made}   # read as the synthetic rows are
+    check_language(rows + synthetic, english=english_section)
     check_labels(rows + validation + synthetic + synthetic_validation)
     reference_rows = read_manifest(existing_run(cfg, "trainsets", reference), "train") if reference else None
     plan = make_plan(name, params, now, catalogue, rows, validation, reasons, never, reference, reference_rows,
                      (synthetic, synthetic_validation, section))
     plan["never_train"]["rows_out"], plan["writer_cap"]["rows_out"] = len(never_out), len(capped)
+    if english_section is not None:                 # the card's English part (owner 2026-12-10)
+        plan["english"] = english_section
     plan["inputs_read"] = inputs_read(cfg)           # recorded only: which records a later rebuild check finds changed
     plan["machine"] = machine_plan(params, machine_in, machine_out, with_readings)
     if params.get("label_method"):                  # the validation labels' method(s), in one line
@@ -412,7 +429,10 @@ def build(cfg, catalogue, name, params, now, reference=None, workers=1):
     else:
         plan["picture_rule"] = set_rule(params, plan["picture_kind"])
         plan["validation_picture_rule"] = set_rule(params, plan["picture_kind"])   # validation by the same rule
-    plan = {"pending_sources": pending_sources(cfg, params, section, count), **plan}   # first, for the morning sheet
+    pending = pending_sources(cfg, params, section, count)
+    if english_section is not None and english_section.get("pending"):
+        pending.append(english_section["pending"])
+    plan = {"pending_sources": pending, **plan}   # first, for the morning sheet
     plan["config_sha256"] = hashlib.sha256(cfg.path.read_bytes()).hexdigest()
     if params.get("experiment"):                   # one set per experiment, shared by its seeds
         from .cards import experiment_cards

@@ -273,6 +273,31 @@ def rows_of(cfg, folder, version_rows):
     return [{**r, "read": reads.get(r["id"])} for r in version_rows]
 
 
+def latin_on_georgian(rows):
+    """Latin letters a model wrote on headline lines whose label holds no Latin letter (owner 2026-12-10: the bar "no
+    Latin letters on Georgian lines"). -> {"letters", "lines": [labels]}."""
+    letters, lines = 0, []
+    for r in rows:
+        if r.get("set") != "headline" or any(group_of(ch) == "Latin" for ch in r["text"]):
+            continue
+        n = sum(1 for ch in (r.get("read") or "") if group_of(ch) == "Latin")
+        if n:
+            letters += n
+            lines.append(r["label"])
+    return {"letters": letters, "lines": lines}
+
+
+def latin_on_georgian_line(model, seeds, shown=10):
+    """The read-out's line for one model (its seeds' rows pooled)."""
+    got = latin_on_georgian([r for run in seeds for r in run])
+    text = f"{model}: Latin letters written on Georgian lines {got['letters']}"
+    if got["lines"]:
+        k = len(got["lines"])
+        more = f" and {k - shown} more" if k > shown else ""
+        text += f" ({k} line{'s' if k != 1 else ''}: {', '.join(got['lines'][:shown])}{more})"
+    return text
+
+
 def fold_counts(version, version_rows):
     """How many headline reference characters the Mtavruli fold touches on this test."""
     texts = "".join(unicodedata.normalize("NFC", r["text"]) for r in version_rows if r["set"] == "headline")
@@ -365,6 +390,7 @@ def readout(cfg, reads, name, test_version=None):
                   if r["set"] == "headline"]
         lines.append(f"{m}: ⁇ absorbed {sum(c[0] for c in counts)} read characters, "
                      f"longest {max((c[1] for c in counts), default=0)}")
+        lines.append(latin_on_georgian_line(m, seeds))
     names = list(rows)
     for other in names[1:]:
         iv = interval(rows[names[0]], rows[other], DRAWS, SEED)

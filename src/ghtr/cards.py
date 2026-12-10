@@ -90,6 +90,8 @@ class Card:
             params["picture_kind"] = self.value("view")
         if self.optional("synthetic"):
             params["synthetic"] = {**self.value("synthetic"), "seed": self.value("seed"), "package": self.id}
+        if self.optional("english"):                      # the card's English part (owner 2026-12-10)
+            params["english"] = dict(self.value("english"))
         return params
 
 
@@ -321,6 +323,8 @@ def entry(folder, row, make_input):
            "label_source": row.get("label_source"), "target": target_text(row)}
     if row.get("label_source") == "synthetic":
         out["font_id"], out["group"] = row["font_id"], row["group"]
+    if row.get("label_source") == "english":
+        out["origin"] = row["origin"]
     return out
 
 
@@ -338,7 +342,14 @@ def machine_entries(folder, card, make_input):
 
 def synthetic_entries(folder, card, make_input):
     """Synthetic rows picked by the same sampling as the real ones, read through the trainer's loader."""
-    return [entry(folder, r, make_input) for r in pick(read_manifest(folder, "synthetic"), card.id)]
+    rows = [r for r in read_manifest(folder, "synthetic") if r.get("label_source") != "english"]
+    return [entry(folder, r, make_input) for r in pick(rows, card.id)]
+
+
+def english_entries(folder, card, make_input):
+    """The English part's rows picked by the same sampling, read through the trainer's loader."""
+    rows = [r for r in read_manifest(folder, "synthetic") if r.get("label_source") == "english"]
+    return [entry(folder, r, make_input) for r in pick(rows, card.id)]
 
 
 def check_sheet_shows(card, sheet):
@@ -346,6 +357,8 @@ def check_sheet_shows(card, sheet):
         raise CardError(f"{card.id}: the card trains on machine labels, but its sheet shows none")
     if card.optional("synthetic") and not sheet["synthetic"]:
         raise CardError(f"{card.id}: the card trains on synthetic lines, but its sheet shows none")
+    if card.optional("english") and not sheet.get("english"):
+        raise CardError(f"{card.id}: the card trains on English lines, but its sheet shows none")
 
 
 def draw_text(pen, xy, text, mask, font):
@@ -372,6 +385,9 @@ def draw_sheet(tiles):
         draw_text(pen, (10, y), row["text"], row.get("mask", []), font)
         if row.get("label_source") in ("arbiter", "base"):    # whose label it is
             pen.text((20 + pen.textlength(row["text"], font=font), y), f"  {row['label_source']} label",
+                     font=font, fill=GREY)
+        if row.get("label_source") == "english":             # which English source it comes from
+            pen.text((20 + pen.textlength(row["text"], font=font), y), f"  English: {row['origin']}",
                      font=font, fill=GREY)
         if row.get("label_source") == "synthetic":           # which font and group drew it
             pen.text((20 + pen.textlength(row["text"], font=font), y), f"  synthetic: {row['font_id']}, {row['group']}",
@@ -409,6 +425,8 @@ def make_sheet(cfg, card, tests_home):
              "test": [entry(Path(tests_home) / current, r, make_input) for r in test_rows],
              "synthetic": synthetic_entries(ts_folder, card, make_input),
              "machine": machine_entries(ts_folder, card, make_input)}
+    if card.optional("english"):                     # only a card with an English part: other sheets stay as they were
+        sheet["english"] = english_entries(ts_folder, card, make_input)
     if plan.get("picture_rule"):                     # a named rule only: a legacy sheet stays as it was
         sheet["picture_rule"] = plan["picture_rule"]
         version_record = testset.read_version(tests_home, current)[1] if current else {}
@@ -418,6 +436,7 @@ def make_sheet(cfg, card, tests_home):
     synthetic = {r["id"]: r for r in read_manifest(ts_folder, "synthetic")}
     tiles = [(open_picture(ts_folder, r), r) for r in training + extra]
     tiles += [(open_picture(ts_folder, synthetic[s["id"]]), synthetic[s["id"]]) for s in sheet["synthetic"]]
+    tiles += [(open_picture(ts_folder, synthetic[s["id"]]), synthetic[s["id"]]) for s in sheet.get("english", [])]
     shown, train_rows = {r["id"] for r in training + extra}, {r["id"]: r for r in rows}
     tiles += [(open_picture(ts_folder, train_rows[m["id"]]), train_rows[m["id"]]) for m in sheet["machine"]
               if m["id"] not in shown]
@@ -461,7 +480,8 @@ def both_forms(cfg, version_record, test_rows, rule):
 
 def layout(tiles, before_test, training, extra, sheet):
     """Every tile of the sheet in order: its part, its line and its caption."""
-    parts = (["training"] * len(training) + ["extra weight"] * len(extra) + ["synthetic"] * len(sheet["synthetic"]))
+    parts = (["training"] * len(training) + ["extra weight"] * len(extra) + ["synthetic"] * len(sheet["synthetic"])
+             + ["English"] * len(sheet.get("english", [])))
     parts += ["machine"] * (before_test - len(parts)) + ["test"] * (len(tiles) - before_test)
     return [{"part": part, "label": row.get("label", row.get("id")), "caption": row.get("caption", part)}
             for part, (_, row) in zip(parts, tiles)]
@@ -781,7 +801,8 @@ def check_sheet_input(cfg, card, sheet):
     rows = {r["id"]: r for r in read_manifest(folder, "train") + read_manifest(folder, "synthetic")}
     check_sheet_shows(card, sheet)
     make_input = models.input_maker(cfg, card)
-    for item in sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []) + sheet.get("machine", []):
+    for item in (sheet["training"] + sheet["extra_weight"] + sheet.get("synthetic", []) + sheet.get("english", [])
+                 + sheet.get("machine", [])):
         made = make_input(open_picture(folder, rows[item["id"]]))
         if item["model_input"] != made:
             raise CardError(f"{item['label']}: the sheet picture is not the processor's output")

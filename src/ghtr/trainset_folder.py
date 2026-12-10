@@ -119,7 +119,7 @@ def check_folder(cfg, folder, catalogue):
             if line is not None and line["role"] not in allowed:
                 raise TrainSetError(f"{row['label']}: a {line['role']} line in the {part} rows")
     check_owner_records(cfg, plan, {"training": rows, "validation": validation}, catalogue, pages_dir)
-    check_language(rows + synthetic)
+    check_language(rows + synthetic, english=plan.get("english"))
     check_labels(rows + validation + synthetic)
     count = catalogue.record["ledger_count"]
     check_against_tags(rows + validation, load_tags(records_home(cfg, "document_tags.toml"),

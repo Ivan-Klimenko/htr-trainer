@@ -70,10 +70,16 @@ def near_copy_screen(catalogue, pages_dir, listed=None, copies=frozenset()):
     return held, sorted(released - set(held))
 
 
-def check_language(rows):
-    """A main training set holds Georgian lines only (and lines of no letters)."""
+def check_language(rows, english=None):
+    """A main training set holds Georgian lines only (and lines of no letters). A set with an English part (its plan's
+    `english` section) may also hold that part's own rows, and no other row of another script (owner 2026-12-10)."""
     foreign = {}
+    allowed = set(english.get("ids", [])) if english else set()
     for row in rows:
+        if english and row.get("label_source") == "english":
+            if row["id"] not in allowed:
+                raise TrainSetError(f"{row['label']}: not a row of the English part")
+            continue
         if row["script"] not in ("Georgian", "none"):
             foreign.setdefault(row["script"], []).append(row["label"])
     for name, labels in sorted(foreign.items()):

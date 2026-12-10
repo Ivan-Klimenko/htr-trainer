@@ -31,7 +31,8 @@ NOTHING = "nothing"
 NO_TITLE = "no title on the card"
 TITLES = "card_titles.toml"            # [cards."<id>"] title, summary, source: for a card approved before the fields
 SOURCE_NAMES = {"arbiter": "machine-labelled by the two readers and the dictionary", "base": "machine-labelled",
-                "owner": "typed by the owner", "synthetic": "synthetic"}   # the set's label sources, in plain words
+                "owner": "typed by the owner", "synthetic": "synthetic",
+                "english": "English: IAM handwriting or synthetic English"}   # the set's label sources, in plain words
 TEST_SAMPLES = {"headline": 5, "old-style": 3, "foreign": 3}   # release 27: test samples per set of the version
 TEST_TITLES = {"headline": "Test · scored (the official score)", "old-style": "Test · read, not scored: old-style",
                "foreign": "Test · read, not in the headline: foreign"}
@@ -486,7 +487,7 @@ def make_page(cfg, card, tests_home, old_labels=None):
         old_folder = existing_run(cfg, "trainsets", old_labels)
         old = {r["id"]: r["text"] for part in ("train", "validation") for r in read_manifest(old_folder, part)}
     train = read_manifest(ts, "train")
-    machine = [r for r in train if r["label_source"] not in ("owner", "synthetic")]
+    machine = [r for r in train if r["label_source"] not in ("owner", "synthetic", "english")]
     if old_labels:                              # a relabel card: three machine groups against the named set
         machine_groups = [
             ("machine changed", "Training · machine-labelled, label changed", ts,
@@ -497,8 +498,11 @@ def make_page(cfg, card, tests_home, old_labels=None):
     else:
         machine_groups = [("machine", KINDS[1][1], ts, machine)]
     groups = [("owner", KINDS[0][1], ts, [r for r in train if r["label_source"] == "owner"]), *machine_groups,
-              ("synthetic", KINDS[2][1], ts, read_manifest(ts, "synthetic")),
+              ("synthetic", KINDS[2][1], ts, [r for r in read_manifest(ts, "synthetic") if r["label_source"] != "english"]),
               ("validation", KINDS[3][1], ts, read_manifest(ts, "validation"))]
+    english_rows = [r for r in read_manifest(ts, "synthetic") if r["label_source"] == "english"]
+    if english_rows:                            # a card with an English part (owner 2026-12-10); others as before
+        groups.insert(-1, ("english", "Training · English", ts, english_rows))
     if current:
         groups += [("test", title, Path(tests_home) / current, picked) for title, picked in test_groups(test_rows, card.id)]
     files = {}

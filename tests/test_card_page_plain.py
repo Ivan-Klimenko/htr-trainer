@@ -97,7 +97,8 @@ def test_label_sources_have_plain_names_and_two_columns(sample_setup, prepared, 
 
     assert card_page.SOURCE_NAMES == {"arbiter": "machine-labelled by the two readers and the dictionary",
                                       "base": "machine-labelled", "owner": "typed by the owner",
-                                      "synthetic": "synthetic"}
+                                      "synthetic": "synthetic",
+                                      "english": "English: IAM handwriting or synthetic English"}   # 2026-12-10
     code, out, folder = _page(sample_setup, prepared, capsys)
     assert code == 0, out
     html = (folder / "page.html").read_text(encoding="utf-8")
