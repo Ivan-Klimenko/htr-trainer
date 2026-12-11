@@ -251,9 +251,33 @@ def check_budget(made):
     return total
 
 
-def model_words(hints_record, hints_name):
-    """How the page names a hints set's model: the model's name and the hints' name."""
-    return f"{hints_record.get('model') or hints_record['model_sha256'][:12]} (hints {hints_name})"
+def _member_card(cfg, run):
+    """A soup member's card, from its training result under the output root; None when it cannot be found."""
+    from .roots import InputRefused
+
+    try:
+        return json.loads((existing_run(cfg, "train", str(run)) / "result.json").read_text(encoding="utf-8")).get("card")
+    except (InputRefused, OSError, ValueError):
+        return None
+
+
+def model_words(cfg, hints_record, hints_name, with_hints=True):
+    """How the page names the model that made a hints set, in plain words from its record (real desk, 2026-12-12): a
+    soup by its name and members ("soup-P-10 (average of 10 card P models)", the card when every member's training
+    result names the same one), a trained run by its name and card; else the model's name (with the hints' name when
+    `with_hints`, so two hints sets of one model stay apart). Never the base model's name alone when the record says
+    more."""
+    soup = hints_record.get("soup")
+    if soup:
+        members = soup.get("members") or []
+        cards = {_member_card(cfg, m) for m in members}
+        card = next(iter(cards)) if len(cards) == 1 and None not in cards else None
+        return f"{soup['name']} (average of {len(members)} {f'card {card} ' if card else ''}models)"
+    if hints_record.get("card"):
+        run = Path(str(hints_record.get("train_run") or "")).name or hints_name
+        return f"{run} (a card {hints_record['card']} model)"
+    name = hints_record.get("model") or hints_record["model_sha256"][:12]
+    return f"{name} (hints {hints_name})" if with_hints else name
 
 
 def earlier_saves(cfg, built_catalogue):
@@ -286,8 +310,8 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
         variants_bytes = (variants_folder / "hints.json").read_bytes()
         variants_record = _json(variants_folder / "hints_record.json")
         variants = {"hints": json.loads(variants_bytes), "model": variants_record.get("model"),
-                    "by": model_words(variants_record, variants_name),
-                    "main_by": model_words(hints_record, hints_name)}
+                    "by": model_words(cfg, variants_record, variants_name),
+                    "main_by": model_words(cfg, hints_record, hints_name)}
     removals = _json(removals_path) if removals_path else []
     tests_home = records_home(cfg, "tests")
     previous = newest_version(cfg)
@@ -295,7 +319,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
     exits, document_exits, left = scope_exits(previous, scope, exits_path, built_catalogue)
     made = desk.build(cfg, built_catalogue, tests_home, json.loads(hints_bytes),
                       previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left,
-                      hint_model=hints_record.get("model"), variants=variants,
+                      hint_model=model_words(cfg, hints_record, hints_name, with_hints=False), variants=variants,
                       earlier=earlier_saves(cfg, built_catalogue))
     total = check_budget(made)
     inputs = {"catalogue": {"run": last.name, **{k: built_catalogue.record[k] for k in ("ledger_head", "ledger_count")}},

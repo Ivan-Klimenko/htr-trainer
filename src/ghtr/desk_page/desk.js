@@ -44,6 +44,12 @@
   }
 
   // --- A save: where each named field comes from ----------------------------------------------------------------------
+  // The illegible mark is ⁇ (U+2047); a phone keyboard gives "??", so in a line's reading (a save to "answers") a run of
+  // two or more question marks is saved as one ⁇ and the card says so (real desk, 2026-12-12): "??" never reaches the
+  // ledger or a label. A message's text is the owner's words and is saved as typed.
+  const DOUBT = "\u2047";
+  const doubt = (text) => String(text).replace(/\?{2,}/g, DOUBT);
+  const readsLine = (kind) => kind.buttons.some((b) => b.writes.collection === "answers");
   const FIELD = {
     text: (card, ctx) => ctx.value("text"),
     tag: (card, ctx) => ctx.value("tag"),
@@ -62,6 +68,7 @@
       if (name in fields) continue;
       fields[name] = FIELD[name] ? FIELD[name](card, ctx) : "";
     }
+    if (button.writes.collection === "answers" && typeof fields.text === "string") fields.text = doubt(fields.text);
     const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
                      at: new Date().toISOString(), fields: JSON.parse(JSON.stringify(fields)) };
     await store.log(record);        // every owner save is logged first ...
@@ -271,23 +278,38 @@
     if (img.complete && img.naturalWidth) shown();
     img.addEventListener("load", shown);
     window.addEventListener("resize", draw);
+    // Handles overlap on a thin line (a line ~13 CSS pixels tall under handles of radius 14): the browser gives the
+    // press to the topmost circle, so the press goes to the handle whose drawn centre is nearest instead, corners
+    // before edges on a tie. A handle pressed at its centre is always the one dragged, and it moves exactly its own
+    // corners (real desk, 2026-12-12).
+    const nearest = (e, fallback) => {
+      let best = fallback, bestD = Infinity;
+      for (const name of ["0", "1", "2", "3", "top", "right", "bottom", "left"]) {
+        const r = handles[name].getBoundingClientRect();
+        const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+        if (d <= r.width / 2 && d < bestD) { best = name; bestD = d; }
+      }
+      return best;
+    };
+    let start = null;                                  // one drag at a time over this box
     for (const [name, h] of Object.entries(handles)) {
-      const which = name.length === 1 ? [Number(name)] : SIDES[name];
-      let start = null;
       h.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         h.setPointerCapture(e.pointerId);
-        start = { x: e.clientX, y: e.clientY, at: JSON.parse(JSON.stringify(cut.now)), k: perCss() / f.scale };
+        const grabbed = nearest(e, name);
+        start = { x: e.clientX, y: e.clientY, at: JSON.parse(JSON.stringify(cut.now)), k: perCss() / f.scale,
+                  which: grabbed.length === 1 ? [Number(grabbed)] : SIDES[grabbed], pointer: e.pointerId };
       });
       h.addEventListener("pointermove", (e) => {
-        if (!start) return;
+        if (!start || e.pointerId !== start.pointer) return;
         const dx = (e.clientX - start.x) * start.k, dy = (e.clientY - start.y) * start.k;
-        for (const i of which) cut.now[i] = inside([start.at[i][0] + dx, start.at[i][1] + dy]);
+        for (const i of start.which) cut.now[i] = inside([start.at[i][0] + dx, start.at[i][1] + dy]);
         draw();
       });
-      const end = () => { start = null; };
+      const end = (e) => { if (start && e.pointerId === start.pointer) start = null; };
       h.addEventListener("pointerup", end);
       h.addEventListener("pointercancel", end);
+      h.addEventListener("lostpointercapture", end);
     }
     // the old desk's step buttons: a quarter of the line's height at a time, along the line and across it
     const steps = el("div", { "class": "steps" });
@@ -394,6 +416,20 @@
       }
       inputs[name] = input;
       form.appendChild(fieldRow(kind, name, input));
+      if (name === "text" && readsLine(kind)) {      // the old desk's button: the mark at the cursor
+        const mark = el("button", { type: "button", "class": "small", "data-insert": DOUBT,
+                                    "aria-label": "Type " + DOUBT + " for a letter you cannot read" },
+                        DOUBT + " a letter I cannot read");
+        mark.addEventListener("click", () => {
+          const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+          input.value = input.value.slice(0, a) + DOUBT + input.value.slice(b);
+          input.focus();
+          input.setSelectionRange(a + 1, a + 1);
+        });
+        const row = el("div", { "class": "act" });
+        row.appendChild(mark);
+        form.appendChild(row);
+      }
       if (name === "text" && card.prefill) form.appendChild(el("p", { "class": "prefill muted" }, prefillWords(card)));
     }
     const note = el("textarea", { "class": "note", name: "note" });

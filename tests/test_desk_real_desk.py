@@ -11,8 +11,6 @@ from test_desk_production import made_live  # noqa: F401
 from test_full_desk_page import (live, _built, _cards, _cut_card, _hints, _page,  # noqa: F401
                                  _handle_point, _page_pixels_per_css_pixel)
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 36, real desk (2026-12-12)")
-
 DOUBT = chr(0x2047)
 
 # The four outlines whose drags render refused (as the catalogue holds them: corners 1 and 2 from both the saved and the
@@ -152,11 +150,12 @@ def test_the_doubt_button_types_the_mark_and_question_marks_save_as_it(live, cap
     """desk: The illegible mark is ⁇, never a silent ??
 
     The card says how to mark a letter that cannot be read; its ⁇ button types the mark at the cursor; typed "??" (or
-    more question marks) is saved as one ⁇ and shown so."""
+    more question marks) is saved as one ⁇ and shown so. A message to Claude is the owner's words: saved as typed."""
     from ghtr import desk
 
     kinds = desk.load_kinds()
-    typed = [k for k, v in kinds.items() if isinstance(v, dict) and "text" in (v.get("labels") or {})]
+    typed = [k for k, v in kinds.items() if isinstance(v, dict) and "text" in (v.get("labels") or {})
+             and any(b["writes"]["collection"] == "answers" for b in v.get("buttons", []))]   # a line's reading
     assert {"read", "testread"} <= set(typed)
     for kind in typed:
         ask = kinds[kind]["ask"]
@@ -177,6 +176,12 @@ def test_the_doubt_button_types_the_mark_and_question_marks_save_as_it(live, cap
         [save] = page.evaluate("window.__saves")
         assert save["fields"]["text"] == "x" + DOUBT + "y" + DOUBT + "z", save
         assert "x" + DOUBT + "y" + DOUBT + "z" in page.inner_text(f"{sel} .saved-now")
+        message = page.locator('[data-card]:has(button[data-label="Send message"])').first
+        assert message.locator(f'button[data-insert="{DOUBT}"]').count() == 0     # a message is not a reading
+        message.locator('input[name="text"]').fill("why??")
+        message.locator('button[data-label="Send message"]').click()
+        page.wait_for_function("window.__saves.length === 2")
+        assert page.evaluate("window.__saves[1]")["fields"]["text"] == "why??"   # the owner's words, as typed
 
 
 def _record(live, extra):

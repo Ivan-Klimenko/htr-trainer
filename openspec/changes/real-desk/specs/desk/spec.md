@@ -16,9 +16,10 @@ be saved as the card had them. `desk render`'s expectation SHALL be the same rul
 - **THEN** the saved record moves corner 0 and no other corner
 
 ### Requirement: The illegible mark is ⁇, never a silent ??
-A card with a text field SHALL offer a ⁇ button that types ⁇ (U+2047) at the cursor, and SHALL say in plain words that
-typed "??" is saved as ⁇; the page SHALL save any run of two or more question marks in the text as one ⁇, so "??" never
-reaches the ledger, the catalogue or a label.
+A card whose text is a line's reading (a save to `answers`) SHALL offer a ⁇ button that types ⁇ (U+2047) at the
+cursor, and SHALL say in plain words that typed "??" is saved as ⁇; the page SHALL save any run of two or more question
+marks in that text as one ⁇, so "??" never reaches the ledger, the catalogue or a label. A message to Claude is the
+owner's words and SHALL be saved as typed.
 
 - **Source:** the coordinator's directive of 2026-12-12, item 2; the project's convention (⁇ or ignore, never a guess);
   the old desk's "? word" button.
