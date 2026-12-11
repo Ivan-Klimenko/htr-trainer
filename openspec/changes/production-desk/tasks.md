@@ -4,3 +4,4 @@
 - [x] Full suite and rehearsal; independent review from a fresh clone; findings and what was done in review.md (8, all fixed).
 - [ ] Release; then the switch: read the old page's database once more → ledger sync → catalogue → hints (GPU job) → build → render → publish over the old page → verify.
 - [ ] The check-in loop written into the agent's heartbeat.
+- [ ] Release 32, the desk's scope (tests first: tests/test_desk_scope.py): (a) test documents' lines, (b) lines with an owner save, (c) a named round file; hints only for the scope; a card / byte / picture budget; the publish set in calls within the artifact limits; a line leaving the scope needs a recorded reason.

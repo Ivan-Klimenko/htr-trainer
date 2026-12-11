@@ -89,3 +89,28 @@ export `ledger sync` reads, keeping the package's collections and dropping every
 #### Scenario: A save from the live page
 - **WHEN** the owner presses Save text and the export of the page's store is synced
 - **THEN** the ledger holds one save with the key and text, routed to its line
+
+### Requirement: The desk has a scope
+The desk SHALL hold (a) every line of a test document of the current test version, (b) every line with an owner save
+in the ledger and (c) the lines of a named round file (`--round FILE`: {"cards": [{"line", "reason"}]}), each card
+stating why it is on the desk, plus the document tag and script tag cards of those lines' documents and the message
+box; every other line SHALL get no card and no hint and be counted by reason in build.json and at the top of the page.
+`ghtr desk hints` SHALL read only the lines in scope. A build over the budget (cards, page bytes, a picture's bytes)
+SHALL be refused before anything is written, and the publish set SHALL be split into calls within the artifact limits
+(files and bytes a call). A line leaving the scope SHALL need a recorded reason (`--scope-exits FILE`).
+
+- **Source:** the real catalogue (45,100 lines, 2026-12-03): a card and a hint for every line is neither a page nor a
+  night's GPU time; the coordinator's default scope, to be stated to the owner (2026-12-11); the baseline requirement
+  "A desk never shrinks silently".
+- **Test:** `test_a_training_line_without_saves_is_off_the_desk`, `test_a_line_the_owner_saved_is_on_it`,
+  `test_a_round_file_adds_lines_with_their_reason`, `test_known_bad_an_over_budget_scope_is_refused`,
+  `test_publish_set_is_split_into_calls_within_the_artifact_limits`,
+  `test_known_bad_a_line_leaving_the_scope_without_a_reason`, `test_hints_read_only_in_scope_lines`.
+
+#### Scenario: Known-bad: a round ends and its lines vanish
+- **WHEN** the next build has no round file and no recorded exits for the round's lines
+- **THEN** it is refused, naming the lines: "N lines leave the desk's scope without a recorded reason"
+
+#### Scenario: Known-bad: a scope over the budget
+- **WHEN** the scope gives more cards, bytes or a bigger picture than the budget
+- **THEN** the build is refused and no folder is made
