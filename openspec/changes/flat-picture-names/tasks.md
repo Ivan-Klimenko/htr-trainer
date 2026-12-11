@@ -1,0 +1,4 @@
+- [x] The cause read from the 0.2.73 desk build (relayed by the coordinator, 2026-12-11).
+- [x] Tests first: flat names for real-shaped ids; the desk built from real-shaped ids; a planted write failure.
+- [ ] Code: names.picture_path in the desk and the training rows; the desk build all or nothing.
+- [ ] Full suite; push.
