@@ -146,11 +146,12 @@ def test_a_touch_drag_on_a_thin_line_moves_its_own_corner(live, capsys, monkeypa
             _check(card, handle, _save_and_read(page, card), k, dx, dy)
 
 
-def test_the_doubt_button_types_the_mark_and_question_marks_save_as_it(live, capsys):
+def test_the_doubt_button_types_the_mark(live, capsys):
     """desk: The illegible mark is ⁇, never a silent ??
 
-    The card says how to mark a letter that cannot be read; its ⁇ button types the mark at the cursor; typed "??" (or
-    more question marks) is saved as one ⁇ and shown so. A message to Claude is the owner's words: saved as typed."""
+    The card says how to mark a letter that cannot be read and its ⁇ button types the mark at the cursor. A message to
+    Claude is the owner's words: saved as typed, never asked about. (What "??" in a reading does: the question-marks
+    tests.)"""
     from ghtr import desk
 
     kinds = desk.load_kinds()
@@ -159,29 +160,24 @@ def test_the_doubt_button_types_the_mark_and_question_marks_save_as_it(live, cap
     assert {"read", "testread"} <= set(typed)
     for kind in typed:
         ask = kinds[kind]["ask"]
-        assert DOUBT in ask and "??" in ask and "button" in ask, (kind, ask)
+        assert DOUBT in ask and "button" in ask, (kind, ask)
     folder = _built(live, capsys, variants=False)
     with _page(folder) as page:
         field = page.locator('[data-card] input[name="text"]').first
         card_id = field.evaluate("e => e.closest('[data-card]').dataset.card")
         sel = f'[data-card="{card_id}"]'
-        assert DOUBT in page.inner_text(f"{sel} .ask") and "??" in page.inner_text(f"{sel} .ask")
+        assert DOUBT in page.inner_text(f"{sel} .ask")
         field.fill("ab")
         field.evaluate("e => e.setSelectionRange(1, 1)")                    # the cursor between a and b
         page.click(f'{sel} button[data-insert="{DOUBT}"]')
         assert field.input_value() == "a" + DOUBT + "b"
-        field.fill("x??y???z")
-        page.click(f'{sel} button[data-label="Save text"]')
-        page.wait_for_function("window.__saves.length === 1")
-        [save] = page.evaluate("window.__saves")
-        assert save["fields"]["text"] == "x" + DOUBT + "y" + DOUBT + "z", save
-        assert "x" + DOUBT + "y" + DOUBT + "z" in page.inner_text(f"{sel} .saved-now")
         message = page.locator('[data-card]:has(button[data-label="Send message"])').first
         assert message.locator(f'button[data-insert="{DOUBT}"]').count() == 0     # a message is not a reading
         message.locator('input[name="text"]').fill("why??")
         message.locator('button[data-label="Send message"]').click()
-        page.wait_for_function("window.__saves.length === 2")
-        assert page.evaluate("window.__saves[1]")["fields"]["text"] == "why??"   # the owner's words, as typed
+        page.wait_for_function("window.__saves.length === 1")
+        assert page.evaluate("window.__saves[0]")["fields"]["text"] == "why??"   # the owner's words, as typed
+        assert page.locator(".marks-ask").count() == 0
 
 
 def _record(live, extra):

@@ -11,8 +11,9 @@ the hint names the base model ("qwen3vl-8b-lora") instead of the model that made
 - A pointer that lands on overlapping handles grabs the handle whose centre is nearest, so the handle the owner drags
   moves exactly its own corners in the saved record, in the card's own order. Fixtures: the four real outlines, one
   stored turned 270 degrees, and a strongly leaning parallelogram; the page and render are both tested.
-- The reading card gets a ⁇ button that types the mark at the cursor; typed "??" is saved as ⁇, and the card says so in
-  plain words.
+- The reading card gets a ⁇ button that types the mark at the cursor. A reading with "??" is never rewritten silently:
+  the card asks whether the marks are letters the owner cannot read (saved as ⁇) or real question marks (saved as
+  typed), and the record names the choice (directive "??: ask, never convert silently", 2026-12-12).
 - The hint names the hints' own model in plain words from the hints record: a soup by its name and members ("soup-P-10
   (average of 10 card P models)"), a trained run by its name and card.
 

@@ -17,13 +17,23 @@ be saved as the card had them. `desk render`'s expectation SHALL be the same rul
 
 ### Requirement: The illegible mark is ⁇, never a silent ??
 A card whose text is a line's reading (a save to `answers`) SHALL offer a ⁇ button that types ⁇ (U+2047) at the
-cursor, and SHALL say in plain words that typed "??" is saved as ⁇; the page SHALL save any run of two or more question
-marks in that text as one ⁇, so "??" never reaches the ledger, the catalogue or a label. A message to Claude is the
-owner's words and SHALL be saved as typed.
+cursor and SHALL ask for ⁇ in its words ("Write ⁇ where a letter cannot be read (the ⁇ button types it)."). The page
+SHALL never rewrite the owner's text silently: when a reading about to be saved holds two or more "?" in a row, the card
+SHALL ask first, in plain words, with two buttons: "?? = letters I can't read (save as ⁇)", which saves every such run
+as one ⁇, and "real question marks (save as typed)", which saves the text as typed. The record SHALL keep the text as
+finally chosen and add the field `question_marks` naming the choice. A single "?" SHALL never ask; a message to Claude
+is the owner's words and SHALL be saved as typed. `desk render` SHALL drive the question on one reading card and report
+a "??" saved without asking.
 
-- **Source:** the coordinator's directive of 2026-12-12, item 2; the project's convention (⁇ or ignore, never a guess);
-  the old desk's "? word" button.
-- **Test:** `test_the_doubt_button_types_the_mark_and_question_marks_save_as_it`.
+- **Source:** the coordinator's directives of 2026-12-12, item 2 and "??: ask, never convert silently" (handwritten
+  letters can hold real double question marks; the transcription convention is the owner's); the old desk's "? word"
+  button.
+- **Test:** `test_the_doubt_button_types_the_mark`, `test_double_question_marks_ask_and_either_choice_is_saved`,
+  `test_render_drives_the_question_once`, `test_known_bad_a_silent_conversion_is_caught`.
+
+#### Scenario: Known-bad: a silent conversion
+- **WHEN** the page saves "??" as ⁇ without asking
+- **THEN** `desk render` reports the reading's "??" as saved without asking
 
 ### Requirement: The hint names the hints' own model in plain words
 The hint and the prefill SHALL name the model that made the hints, from the hints record: a soup as "<soup name>
