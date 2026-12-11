@@ -1,6 +1,6 @@
-- [ ] The owner's yes to this proposal (Q1–Q3 defaults unless they say otherwise).
-- [ ] Tests first (planted faults): commands chain on the sample, render failure, the page record and publish set, verify against a foreign file, the version record, experiment cards refused, the hints job.
-- [ ] Code: cli `desk hints / build / render / verify`; records/desk_page.toml; records/desk_versions/; the data-card check.
+- [x] The owner's yes to this proposal (Q1–Q3 defaults): records/owner_words/2026-12-11-production-desk-yes.txt.
+- [x] Tests first (planted faults; tests/test_desk_production.py): commands chain on the sample, render failure, the page record and publish set, verify against a foreign file, the version record, experiment cards refused, the hints job.
+- [x] Code: desk_production.py; cli `desk hints / hints-job / build / render / publish-set / published / verify / page set`; desk_page/store.js (the page's own store) and the styled index.html; records/desk_page.toml; records/desk_versions/; the data-card check; hints read in batches.
 - [ ] Full suite and rehearsal; independent review from a fresh clone; findings in review.md.
 - [ ] Release; then the switch: read the old page's database once more → ledger sync → catalogue → hints (GPU job) → build → render → publish over the old page → verify.
 - [ ] The check-in loop written into the agent's heartbeat.

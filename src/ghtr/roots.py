@@ -54,6 +54,11 @@ def run_folder(cfg, command, run):
     return folder
 
 
+def planned_run(cfg, command, run):
+    """The folder <output root>/<command>/<run> a later run will make, for a job file to name; nothing is made."""
+    return cfg.output_root / command / run
+
+
 def report_folder(cfg, command):
     """<output root>/<command>, made: the folder of a command whose report is rewritten each run (latest.json)."""
     folder = cfg.output_root / command

@@ -358,6 +358,73 @@ def cmd_desk_named_render(args):
     return 0 if not result["problems"] else 1
 
 
+def cmd_desk_production(args):
+    """`ghtr desk hints|hints-job|build|render|publish-set|published|verify|page set` (release 31: the production
+    desk, owner 2026-12-11)."""
+    from . import desk, desk_production as dp
+
+    cfg = from_args(args.config)
+    what = args.desk_command
+    try:
+        if what == "hints":
+            if bool(args.train) == bool(args.soup):
+                raise SystemExit("desk hints: give one of --train RUN or --soup SOUP")
+            release.require("making desk hints", cfg=cfg)
+            run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
+            record = dp.make_hints(cfg, run, args.name)
+            print(f"desk hints {args.name}: {record['lines']} lines read by "
+                  f"{'model ' + args.train if args.train else 'soup ' + args.soup} ({record['model_sha256'][:12]})")
+        elif what == "hints-job":
+            if bool(args.train) == bool(args.soup):
+                raise SystemExit("desk hints-job: give one of --train RUN or --soup SOUP")
+            model = ["--train", args.train] if args.train else ["--soup", args.soup]
+            job = dp.hints_job(cfg, args.name, model, args.ghtr, args.job_config)
+            Path(args.out).write_text(json.dumps(job, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            print(f"desk hints-job {job['name']}: written to {args.out} (add it with ghtr queue add)")
+        elif what == "build":
+            release.require("building the desk", cfg=cfg)
+            record, folder = dp.build(cfg, args.name, args.hints, args.removals)
+            if record is None:
+                print(f"desk build {args.name}: nothing changed since desk v{folder['version']}; no build made")
+                return 0
+            print(f"desk build {args.name}: desk v{record['desk_version']}, {len(record['files'])} page files "
+                  f"({folder}); changed: {', '.join(record['changed'])}")
+            for section, row in sorted(record["sections"].items()):
+                print(f"  {section}: {row['cards']} cards, in {row['in']}, out {row['out']}")
+            if record["refresh"]:
+                print(f"  hints being refreshed: {len(record['refresh'])} lines")
+        elif what == "render":
+            result = desk.render(existing_run(cfg, "desk", args.name))
+            for problem in result["problems"]:
+                print(f"  {problem}")
+            print(f"desk render {args.name}: {len(result['rendered'])} cards rendered, "
+                  f"{len(result['problems'])} problems")
+            return 0 if not result["problems"] else 1
+        elif what == "publish-set":
+            out = dp.publish_set(cfg, args.name)
+            print(f"desk publish-set {args.name}: desk v{out['desk_version']}, {len(out['files'])} files for "
+                  f"{out['url']} (slug {out['slug']})")
+        elif what == "published":
+            path = dp.published(cfg, args.name, args.artifact_version)
+            print(f"desk published {args.name}: recorded {path.name}")
+        elif what == "verify":
+            report = dp.verify(cfg, args.export, args.desk, args.live_index)
+            bad = 0
+            for part, items in report.items():
+                for item in items:
+                    print(f"  {part}: {item}")
+                    bad += 1
+            print(f"desk verify {args.desk}: {bad} problems")
+            return 0 if bad == 0 else 1
+        else:
+            path = dp.set_page(cfg, args.slug, args.url, args.owner_words)
+            print(f"desk page set: {args.slug} recorded in {path.name}")
+    except desk.DeskError as e:
+        print(f"desk {what}: {e}")
+        return 1
+    return 0
+
+
 def cmd_desk_stamp(args):
     cfg = from_args(args.config)
     folder = check_input(cfg, "desk_stamp", "read")
@@ -1306,6 +1373,55 @@ def parser():
     dst.add_argument("--name", required=True, help="the stamp's name in the desk_stamp input")
     dst.add_argument("--config")
     dst.set_defaults(run=cmd_desk_stamp)
+    dh = dk.add_parser("hints", help="a trained model or a soup reads every catalogue line's current picture (a queue "
+                                     "job: see hints-job)")
+    dh.add_argument("--train", help="a training run")
+    dh.add_argument("--soup", help="a soup run")
+    dh.add_argument("--name", required=True, help="the hints' name under the output root's desk-hints folder")
+    dh.add_argument("--config")
+    dh.set_defaults(run=cmd_desk_production)
+    dhj = dk.add_parser("hints-job", help="write the queue job (kind reading) that makes hints NAME")
+    dhj.add_argument("--train")
+    dhj.add_argument("--soup")
+    dhj.add_argument("--name", required=True)
+    dhj.add_argument("--ghtr", required=True, help="the ghtr the job runs (the release environment's)")
+    dhj.add_argument("--job-config", required=True, help="the configuration file the job names")
+    dhj.add_argument("--out", required=True, help="the job file to write")
+    dhj.add_argument("--config")
+    dhj.set_defaults(run=cmd_desk_production)
+    db_ = dk.add_parser("build", help="the whole desk from the latest catalogue, the current test, the ledger and "
+                                      "named hints (never published by this command)")
+    db_.add_argument("--hints", required=True, help="a desk-hints name")
+    db_.add_argument("--name", required=True, help="the build's name under the output root's desk folder")
+    db_.add_argument("--removals", help="a JSON list of removals: card, title, place, the owner's words")
+    db_.add_argument("--config")
+    db_.set_defaults(run=cmd_desk_production)
+    drn = dk.add_parser("render", help="every card of a desk build in the headless browser")
+    drn.add_argument("name")
+    drn.add_argument("--config")
+    drn.set_defaults(run=cmd_desk_production)
+    dps = dk.add_parser("publish-set", help="publish.json: the desk page and every page file, after render passed")
+    dps.add_argument("name")
+    dps.add_argument("--config")
+    dps.set_defaults(run=cmd_desk_production)
+    dpd = dk.add_parser("published", help="record a published desk version (written once)")
+    dpd.add_argument("name")
+    dpd.add_argument("--artifact-version", required=True, help="the page's version id after the publish")
+    dpd.add_argument("--config")
+    dpd.set_defaults(run=cmd_desk_production)
+    dvf = dk.add_parser("verify", help="an export of the live desk against a build, the ledger and the catalogue")
+    dvf.add_argument("export")
+    dvf.add_argument("--desk", required=True, help="the build the live page should be")
+    dvf.add_argument("--live-index", help="the live page's index.html, read back after the publish")
+    dvf.add_argument("--config")
+    dvf.set_defaults(run=cmd_desk_production)
+    dpg = dk.add_parser("page", help="the one desk page").add_subparsers(dest="page_command", required=True)
+    dpgs = dpg.add_parser("set", help="records/desk_page.toml, written once, on the owner's words")
+    dpgs.add_argument("--slug", required=True)
+    dpgs.add_argument("--url", required=True)
+    dpgs.add_argument("--owner-words", required=True)
+    dpgs.add_argument("--config")
+    dpgs.set_defaults(run=cmd_desk_production)
     dn = dk.add_parser("named", help="the desk for named lines").add_subparsers(dest="named_command", required=True)
     dnb = dn.add_parser("build", help="build a desk for the lines a file names (never published by this command)")
     dnb.add_argument("--lines", required=True, help='a JSON file: {"cards": [{"line", "card", "reason", ...}]}')

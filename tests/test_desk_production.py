@@ -24,8 +24,6 @@ import pytest
 from conftest import stamp_for, sync_exports
 from test_named_desk import _run
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 31 (2026-12-11)")
-
 EXPORTS = ("export_1.json", "export_2.json", "export_3.json", "export_4.json")
 WORDS = "2026-12-11-production-desk"
 SLUG, URL = "00000000-0000-4000-8000-000000000001", "https://claude.ai/artifact/planted-desk-page"
@@ -119,8 +117,7 @@ def test_desk_hints_from_a_model_and_its_job(live, capsys):
     assert record["model_sha256"] == "f" * 64 and record["lines"] == len(hints) and record["name"] == "h1"
     assert sum(live["model"].calls) == len(hints) and max(live["model"].calls) > 1        # read in batches
     assert _desk(live, capsys, "hints", "--train", "planted", "--name", "h1")[0] != 0      # a name is never reused
-    job = desk_production.hints_job("h2", ["--soup", "soup-P-10"], "env-x/bin/ghtr", "ghtr-labels.toml",
-                                    live["out"])
+    job = desk_production.hints_job(live["cfg"], "h2", ["--soup", "soup-P-10"], "env-x/bin/ghtr", "ghtr-labels.toml")
     assert job["kind"] == "reading" and job["version"] == release.stamp()
     [step] = job["steps"]
     assert step["command"][:3] == ["env-x/bin/ghtr", "desk", "hints"] and "--soup" in step["command"]

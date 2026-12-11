@@ -30,6 +30,11 @@ MARK_ACTION = "confirm or retype the text on the new cut; that puts it back in t
 KEPT_TEXT = "kept apart, not scored; nothing needed"
 BROWSER_CHANNEL = "chromium"
 NAMED_KINDS = ("cut fix", "choice")
+# The desk holds data cards only (owner 2026-12-11: "the htr desk is not the replacement of the experiment cards");
+# experiment cards keep their own pages (`ghtr card page`).
+DATA_KINDS = ("read", "recheck", "testread", "cutfix", "doctag", "script", "msg")
+PAGE_FILES = ("index.html", "store.js", "desk.js")        # with pictures/: what is published, nothing else
+HINT_BATCH = 32
 
 
 class DeskError(Exception):
@@ -51,6 +56,13 @@ class Desk:
 
 def load_kinds():
     return tomllib.loads(files("ghtr").joinpath("desk_cards.toml").read_text(encoding="utf-8"))
+
+
+def check_data_kinds(kinds):
+    for name, kind in kinds.items():
+        if name not in DATA_KINDS or kind.get("card") not in DATA_KINDS:
+            raise DeskError(f"card kind {name} is not a data card; the desk holds data cards only "
+                            f"({', '.join(DATA_KINDS)}), experiment cards have their own pages")
 
 
 def check_kinds(kinds):
@@ -263,6 +275,7 @@ def check_held_out(cards, version_name, version_left):
 
 def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     kinds = load_kinds()
+    check_data_kinds(kinds)
     check_kinds(kinds)
     check_routes(kinds)
     check_removals(previous, removals)
@@ -309,18 +322,25 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     return built
 
 
-def make_hints(model, catalogue, cfg):
-    """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}."""
+def make_hints(model, catalogue, cfg, batch=HINT_BATCH):
+    """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}; read in batches
+    of `batch` pictures, at most one batch's pictures held at a time (release 31)."""
     pages = page_store(cfg)
     _, crops = oldtest.read_input(cfg)
     from io import BytesIO
 
     from PIL import Image
 
-    out = {}
-    for line in catalogue.lines.values():
-        picture = Image.open(BytesIO(oldtest.current_picture(line, pages, crops)))
-        out[line["id"]] = {"cut": line["current_cut"], "text": model.read([picture])[0], "model_sha256": model.hash()}
+    out, sha = {}, model.hash()
+    lines = list(catalogue.lines.values())
+    for start in range(0, len(lines), batch):
+        part = lines[start:start + batch]
+        pictures = [Image.open(BytesIO(oldtest.current_picture(line, pages, crops))) for line in part]
+        texts = model.read(pictures)
+        if len(texts) != len(part):
+            raise DeskError(f"the model gave {len(texts)} readings for {len(part)} lines")
+        for line, text in zip(part, texts):
+            out[line["id"]] = {"cut": line["current_cut"], "text": text, "model_sha256": sha}
     return out
 
 
@@ -360,9 +380,21 @@ def write(folder, built):
     data = json.dumps(page_data(built), ensure_ascii=False).replace("</", "<\\/")
     template = files("ghtr").joinpath("desk_page", "index.html").read_text(encoding="utf-8")
     (folder / "index.html").write_text(template.replace("__DESK_DATA__", data), encoding="utf-8")
-    (folder / "desk.js").write_text(files("ghtr").joinpath("desk_page", "desk.js").read_text(encoding="utf-8"),
-                                    encoding="utf-8")
+    for name in ("desk.js", "store.js"):        # the page's store ships with the package (release 31)
+        (folder / name).write_text(files("ghtr").joinpath("desk_page", name).read_text(encoding="utf-8"),
+                                   encoding="utf-8")
     (folder / "desk.json").write_text(json.dumps(built.record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def page_files(folder):
+    """{served path: sha256} of the page's files (index.html, store.js, desk.js, pictures/...), what is published."""
+    import hashlib
+
+    folder = Path(folder)
+    rels = [name for name in PAGE_FILES if (folder / name).is_file()]
+    if (folder / "pictures").is_dir():
+        rels += sorted(p.relative_to(folder).as_posix() for p in (folder / "pictures").rglob("*") if p.is_file())
+    return {rel: hashlib.sha256((folder / rel).read_bytes()).hexdigest() for rel in rels}
 
 
 def browser_temp_parent():
@@ -409,6 +441,7 @@ def render(folder):
     """Run the page's own JavaScript over every card in the headless browser; -> {"rendered", "problems"}."""
     folder = Path(folder)
     data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    rendered_files = page_files(folder)                # the files this render read, for the publish set
     with playwright_session() as p:
         b = browser(p)
         page = b.new_page()
@@ -430,7 +463,8 @@ def render(folder):
     cards = {c["id"]: c for c in json.loads(_page_data_text(folder))["cards"]}
     for f in found:
         problems += [f"{f['id']}: {why}" for why in unseen(cards.get(f["id"], {}), f["text"])]
-    result = {"rendered": rendered, "problems": problems, "shown": {f["id"]: f["text"] for f in found}}
+    result = {"rendered": rendered, "problems": problems, "shown": {f["id"]: f["text"] for f in found},
+              "files": rendered_files}
     (folder / "render.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return result
 
