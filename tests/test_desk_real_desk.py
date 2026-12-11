@@ -140,7 +140,8 @@ def test_a_touch_drag_on_a_thin_line_moves_its_own_corner(live, capsys, monkeypa
         for handle in ("0", "3"):
             page.click(f'{sel} button[aria-label="Undo all moves"]')
             x, y, dx, dy = _inward(page, card, handle)
-            for kind, points in (("touchStart", [{"x": x, "y": y}]), ("touchMove", [{"x": x + dx / 2, "y": y + dy / 2}]),
+            for kind, points in (("touchStart", [{"x": x, "y": y}]),
+                                 ("touchMove", [{"x": x + dx / 2, "y": y + dy / 2}]),
                                  ("touchMove", [{"x": x + dx, "y": y + dy}]), ("touchEnd", [])):
                 cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
             _check(card, handle, _save_and_read(page, card), k, dx, dy)
@@ -228,3 +229,39 @@ def test_the_hint_names_a_training_run_and_its_card(live, capsys):
     _record(live, {"card": None, "soup": {"name": "soup-X", "members": ["gone-1", "gone-2"]}})
     hint, _ = _hint_words(_built(live, capsys, name="d-soup", variants=False))
     assert "hint by soup-X (average of 2 models)" in hint, hint
+
+
+def test_a_member_result_that_is_not_a_record_names_no_card(tmp_path):
+    """desk: The hint names the hints' own model in plain words
+
+    Second reader (2), finding 5: a member's result.json that is a list, or names no card as text, falls back softly
+    to "average of N models" (never an AttributeError)."""
+    from types import SimpleNamespace
+
+    from ghtr import desk_production
+
+    for run, body in (("m-list", []), ("m-number", {"card": 5}), ("m-card", {"card": "P"})):
+        (tmp_path / "train" / run).mkdir(parents=True)
+        (tmp_path / "train" / run / "result.json").write_text(json.dumps(body), encoding="utf-8")
+    cfg = SimpleNamespace(output_root=tmp_path)
+    record = {"model_sha256": "f" * 64, "soup": {"name": "soup-Y", "members": ["m-list", "m-number", "m-card"]}}
+    assert desk_production.model_words(cfg, record, "h") == "soup-Y (average of 3 models)"
+
+
+def test_the_catalogue_reads_owner_text_in_nfc_and_says_so():
+    """desk: The owner's text is saved and read in NFC only
+
+    Second reader (2), finding 3: an owner text saved decomposed (by any client) is read composed, NFC only, and the
+    entry says it was normalised; a compatibility character and the Georgian letter U+10FC stay as saved (never
+    NFKC)."""
+    from ghtr import texts
+
+    saved = "e" + chr(0x301) + chr(0xFB01) + chr(0x10FC)
+    answer = {"kind": "answer", "n": 1, "utc": "2026-12-12T09:00:00.000Z", "fields": {"cut": "kaaaa", "text": saved}}
+    line = {"label": "l01", "cuts": [{"cut": "kaaaa"}], "current_cut": "kaaaa", "saves": [answer]}
+    conflicts = []
+    texts.resolve_texts(line, conflicts, fix_cuts={})
+    assert conflicts == [] and line["text"] == chr(0xE9) + chr(0xFB01) + chr(0x10FC)
+    assert line["texts"][0]["normalised"] == texts.NFC_NOTE and "NFC" in texts.NFC_NOTE
+    plain = dict(answer, fields={"cut": "kaaaa", "text": "already composed"})
+    assert "normalised" not in texts.text_entries({"saves": [plain]}, fix_cuts={})[0]

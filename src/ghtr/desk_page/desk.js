@@ -51,7 +51,7 @@
   const DOUBT = "\u2047";
   const ASKS = /\?{2,}/;
   const MARKS = {
-    unreadable: { button: "?? = letters I can't read (save as " + DOUBT + ")",
+    unreadable: { button: "?? = letters I can't read (each run saved as one " + DOUBT + ")",
                   field: "letters I can't read: saved as " + DOUBT,
                   text: (t) => String(t).replace(/\?{2,}/g, DOUBT) },
     typed: { button: "real question marks (save as typed)", field: "real question marks: saved as typed",
@@ -76,9 +76,12 @@
       if (name in fields) continue;
       fields[name] = FIELD[name] ? FIELD[name](card, ctx) : "";
     }
-    if (button.writes.collection === "answers" && typeof fields.text === "string" && ctx.marks) {
-      fields.text = MARKS[ctx.marks].text(fields.text);              // the owner's answer to the question, never a guess
-      fields.question_marks = MARKS[ctx.marks].field;
+    if (button.writes.collection === "answers" && typeof fields.text === "string") {
+      if (ctx.marks) {                     // the owner's answer applies to the text it was asked about, never another
+        fields.text = MARKS[ctx.marks].text(ctx.asked);
+        fields.question_marks = MARKS[ctx.marks].field;
+      }
+      fields.text = fields.text.normalize("NFC");                    // NFC only (never NFKC, never a case change)
     }
     const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
                      at: new Date().toISOString(), fields: JSON.parse(JSON.stringify(fields)) };
@@ -192,7 +195,7 @@
     box.appendChild(el("p", {}, "Your text has two or more ? in a row. What are they?"));
     for (const [choice, m] of Object.entries(MARKS)) {
       const b = el("button", { type: "button", "data-marks": choice }, m.button);
-      b.addEventListener("click", async () => { box.remove(); await choose(choice); });
+      b.addEventListener("click", async () => { box.remove(); await choose(choice); });   // choose checks the text
       box.appendChild(b);
     }
     form.appendChild(box);
@@ -440,16 +443,28 @@
         if (card.prefill) input.value = card.prefill.text;
       }
       inputs[name] = input;
+      let focused = false;
+      input.addEventListener("focus", () => { focused = true; });
+      if (name === "text") {
+        input.addEventListener("input", () => {        // the text changed: a pending "??" question no longer applies
+          for (const box of node.querySelectorAll(".marks-ask")) box.remove();
+          ctx.asked = null;
+        });
+      }
       form.appendChild(fieldRow(kind, name, input));
       if (name === "text" && readsLine(kind)) {      // the old desk's button: the mark at the cursor
         const mark = el("button", { type: "button", "class": "small", "data-insert": DOUBT,
                                     "aria-label": "Type " + DOUBT + " for a letter you cannot read" },
                         DOUBT + " a letter I cannot read");
+        // on a phone a tap would move the focus to the button: keep it (and the selection) in the field
+        mark.addEventListener("pointerdown", (e) => e.preventDefault());
         mark.addEventListener("click", () => {
-          const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+          const end = input.value.length;    // a field never focused takes the mark at its end, not its start
+          const a = focused ? (input.selectionStart ?? end) : end, b = focused ? (input.selectionEnd ?? a) : end;
           input.value = input.value.slice(0, a) + DOUBT + input.value.slice(b);
           input.focus();
           input.setSelectionRange(a + 1, a + 1);
+          input.dispatchEvent(new Event("input", { bubbles: true }));     // as typing would: drops a stale question
         });
         const row = el("div", { "class": "act" });
         row.appendChild(mark);
@@ -473,7 +488,12 @@
       form.appendChild(actionRow(button.label, button.says, async () => {
         ctx.marks = null;
         if (button.writes.collection === "answers" && ASKS.test(ctx.value("text"))) {
-          askMarks(node, form, async (choice) => { ctx.marks = choice; await go(); ctx.marks = null; });
+          ctx.asked = ctx.value("text");     // the text the question is about, kept at Save
+          askMarks(node, form, async (choice) => {
+            if (ctx.value("text") !== ctx.asked) { ctx.asked = null; return; }    // edited since: ask again at Save
+            ctx.marks = choice;
+            try { await go(); } finally { ctx.marks = null; ctx.asked = null; }
+          });
           return;
         }
         await go();

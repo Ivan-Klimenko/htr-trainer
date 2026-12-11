@@ -7,6 +7,7 @@ boxes, I control consistency with the labels by myself"). Only the owner's own c
 never does."""
 import re
 import tomllib
+import unicodedata
 from datetime import datetime, timezone
 from importlib.resources import files
 
@@ -19,6 +20,8 @@ from .stops import BuildStopped
 OWN_CUT_FIX_SECONDS = 120          # owner 2026-11-30, Q4: a cut fix within 2 minutes after a save is a look at the text
 LATER_OWN_FIX = "the owner's later cut fix"     # decision 5 (2026-12-01): the owner's fix at any distance carries the text
 UNREADABLE = set("⁇ ")
+NFC_NOTE = ("the saved text was not NFC: normalised to NFC (canonical composition only), "
+            "otherwise as saved")
 
 
 def utc_moment(text):
@@ -126,8 +129,12 @@ def text_entries(line, fix_cuts=None):
     fixes = [s for s in line["saves"] if s["kind"] == "cut fix" and not s.get("held") and not s.get("not_applied")]
     entries = []
     for save in (s for s in line["saves"] if s["kind"] == "answer" and "cut" in s["fields"]):   # unplaced: a conflict
-        typed = {"cut": save["fields"]["cut"], "text": save["fields"]["text"], "ledger": save["n"],
-                 "utc": save["utc"], "checked_by": "typed"}
+        text = save["fields"]["text"]
+        typed = {"cut": save["fields"]["cut"], "text": text, "ledger": save["n"], "utc": save["utc"],
+                 "checked_by": "typed"}
+        if isinstance(text, str) and unicodedata.normalize("NFC", text) != text:
+            typed["text"] = unicodedata.normalize("NFC", text)       # NFC only (never NFKC, never a case change)
+            typed["normalised"] = NFC_NOTE
         entries.append(typed)
         if str(save["fields"].get("at_kind", "")).startswith("the old ledger's recording time"):
             continue                   # a recording time is not the moment the owner acted: no own-cut-fix carry

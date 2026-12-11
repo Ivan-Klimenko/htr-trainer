@@ -29,7 +29,14 @@ a "??" saved without asking.
   letters can hold real double question marks; the transcription convention is the owner's); the old desk's "? word"
   button.
 - **Test:** `test_the_doubt_button_types_the_mark`, `test_double_question_marks_ask_and_either_choice_is_saved`,
-  `test_render_drives_the_question_once`, `test_known_bad_a_silent_conversion_is_caught`.
+  `test_render_drives_the_question_once`, `test_known_bad_a_silent_conversion_is_caught`,
+  `test_an_edit_while_asked_drops_the_question_and_asks_again`,
+  `test_the_doubt_button_by_touch_keeps_the_field_and_types_as_typing`.
+
+The answer SHALL apply only to the text that was asked about: a text changed before the choice makes the choice save
+nothing, typing drops the question, and the next Save asks again. The ⁇ button SHALL keep the focus and selection in
+the field on a phone (no focus change on its press), type the mark at the cursor (at the end of a field never focused)
+and fire the field's input event. The unreadable choice says that each run is saved as one ⁇.
 
 #### Scenario: Known-bad: a silent conversion
 - **WHEN** the page saves "??" as ⁇ without asking
@@ -42,3 +49,12 @@ The hint and the prefill SHALL name the model that made the hints, from the hint
 
 - **Source:** the coordinator's directive of 2026-12-12, item 3 ("hint by qwen3vl-8b-lora" named the base model).
 - **Test:** `test_the_hint_names_the_soup_and_its_members`, `test_the_hint_names_a_training_run_and_its_card`.
+
+### Requirement: The owner's text is saved and read in NFC only
+The page SHALL save a reading's text in NFC (canonical composition only: never NFKC, never a case change). Where the
+catalogue takes an owner text, a text that is not NFC SHALL be normalised to NFC and the text entry SHALL say so
+(`normalised`); nothing else in the text changes.
+
+- **Source:** the project's hard rule (NFC only; never casefold, upper or NFKC on Georgian text); the second reading of
+  3ff7101..fb5a79c, finding 3.
+- **Test:** `test_the_reading_is_saved_in_nfc`, `test_the_catalogue_reads_owner_text_in_nfc_and_says_so`.

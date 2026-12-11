@@ -256,9 +256,11 @@ def _member_card(cfg, run):
     from .roots import InputRefused
 
     try:
-        return json.loads((existing_run(cfg, "train", str(run)) / "result.json").read_text(encoding="utf-8")).get("card")
+        result = json.loads((existing_run(cfg, "train", str(run)) / "result.json").read_text(encoding="utf-8"))
     except (InputRefused, OSError, ValueError):
         return None
+    card = result.get("card") if isinstance(result, dict) else None
+    return card if isinstance(card, str) and card else None
 
 
 def model_words(cfg, hints_record, hints_name, with_hints=True):
