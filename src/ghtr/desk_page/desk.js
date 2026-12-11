@@ -86,6 +86,8 @@
     }
   }
 
+  // -> true when the store kept the save. A failed save never looks kept: the card goes back to open (also one that
+  // was done) and says NOT SAVED (release 36 review, finding 3).
   async function save(card, button, ctx, node) {
     try {
       const record = await saveRecord(card, button, ctx);
@@ -93,9 +95,15 @@
       delete node.dataset.failed;
       node.querySelector(".saved-now").textContent = said(record, button);
       if (record.collection !== "notes" && card.status !== "message") moveToDone(node);
+      return true;
     } catch (e) {
-      node.dataset.failed = (e && (e.code || e.message)) || "error";
+      const code = (e && (e.code || e.message)) || "error";
+      node.dataset.failed = code;
       delete node.dataset.saved;
+      node.querySelector(".saved-now").textContent = "NOT SAVED (" + code + "): " + button.label +
+        " was not kept. Save it again.";
+      if (card.status !== "message") moveToOpen(node);
+      return false;
     }
   }
 
@@ -106,6 +114,14 @@
   function moveToDone(node) {
     node.dataset.status = "done";
     const list = parts.done.querySelector(".cards");
+    list.insertBefore(node, list.firstChild);
+    tally();
+  }
+
+  function moveToOpen(node) {
+    if (node.dataset.status === "open") return;
+    node.dataset.status = "open";
+    const list = parts.open.querySelector(".cards");
     list.insertBefore(node, list.firstChild);
     tally();
   }
@@ -171,7 +187,21 @@
   }
 
   // --- The cut fix: a box over the line's page region -------------------------------------------------------------------
-  const SIDES = { top: [0, 1], right: [1, 2], bottom: [2, 3], left: [3, 0] };
+  // The corners' order on the picture: indices of top-left, top-right, bottom-right, bottom-left (clockwise from the
+  // corner with the smallest x + y, as cuts.clockwise orders them). The sides, the edge handles and the step buttons act
+  // through it, so an outline stored in another order moves the right sides; a save keeps the card's own order
+  // (release 36 review, finding 8).
+  function ordered(corners) {
+    const cx = corners.reduce((a, p) => a + p[0], 0) / 4, cy = corners.reduce((a, p) => a + p[1], 0) / 4;
+    const round = [0, 1, 2, 3].sort((a, b) => Math.atan2(corners[a][1] - cy, corners[a][0] - cx) -
+                                              Math.atan2(corners[b][1] - cy, corners[b][0] - cx));
+    let first = 0;
+    for (let i = 1; i < 4; i++) {
+      const p = corners[round[i]], q = corners[round[first]];
+      if (p[0] + p[1] < q[0] + q[1] || (p[0] + p[1] === q[0] + q[1] && p[1] < q[1])) first = i;
+    }
+    return round.slice(first).concat(round.slice(0, first));
+  }
 
   function geometry(corners) {                          // tl, tr, br, bl: along the baseline and its normal
     const u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
@@ -187,7 +217,9 @@
     const f = card.frame;
     const cut = { now: card.corners.map((p) => p.slice()) };
     ctx.corners = () => cut.now.map((p) => [Math.round(p[0]), Math.round(p[1])]);
-    const g = geometry(card.corners);
+    const o = ordered(card.corners);                    // tl, tr, br, bl as indices of the card's corners
+    const SIDES = { top: [o[0], o[1]], right: [o[1], o[2]], bottom: [o[2], o[3]], left: [o[3], o[0]] };
+    const g = geometry(o.map((i) => card.corners[i]));
     const fig = el("figure", { "class": "cutbox" });
     const stage = el("div", { "class": "stage" });
     const img = el("img", { "class": "region", src: card.region, alt: "the line in its page: " + card.title });
@@ -216,8 +248,8 @@
       const right = f.left + (img.naturalWidth - 1) / f.scale, bottom = f.top + (img.naturalHeight - 1) / f.scale;
       return [Math.min(Math.max(p[0], f.left), right), Math.min(Math.max(p[1], f.top), bottom)];
     };
-    const perCss = () => {                             // picture pixels per CSS pixel, as shown now
-      const shown = img.getBoundingClientRect().width;
+    const perCss = () => {                             // picture pixels per CSS pixel, as shown now (the region has no
+      const shown = img.getBoundingClientRect().width;  // border: its box is its picture, finding 4)
       return shown > 0 && img.naturalWidth ? img.naturalWidth / shown : 1;
     };
     function draw() {
@@ -264,10 +296,10 @@
       for (const i of which) cut.now[i] = inside([cut.now[i][0] + sign * g.step * v[0], cut.now[i][1] + sign * g.step * v[1]]);
       draw();
     };
-    const rows = [["Top", [["Taller ↑", [0, 1], "up", 1], ["Shorter ↓", [0, 1], "up", -1]]],
-                  ["Bottom", [["Taller ↓", [2, 3], "up", -1], ["Shorter ↑", [2, 3], "up", 1]]],
-                  ["Start", [["Longer ←", [0, 3], "along", -1], ["Shorter →", [0, 3], "along", 1]]],
-                  ["End", [["Longer →", [1, 2], "along", 1], ["Shorter ←", [1, 2], "along", -1]]]];
+    const rows = [["Top", [["Taller ↑", SIDES.top, "up", 1], ["Shorter ↓", SIDES.top, "up", -1]]],
+                  ["Bottom", [["Taller ↓", SIDES.bottom, "up", -1], ["Shorter ↑", SIDES.bottom, "up", 1]]],
+                  ["Start", [["Longer ←", SIDES.left, "along", -1], ["Shorter →", SIDES.left, "along", 1]]],
+                  ["End", [["Longer →", SIDES.right, "along", 1], ["Shorter ←", SIDES.right, "along", -1]]]];
     for (const [side, buttons] of rows) {
       const row = el("div", { "class": "step-row" });
       row.appendChild(el("span", { "class": "muted" }, side + ":"));
@@ -296,10 +328,11 @@
       if (c.text !== undefined && c.text !== null) one.appendChild(el("p", { "class": "reading", lang: "ka" }, c.text));
       one.appendChild(el("p", { "class": "muted" }, "reading " + c.name + (c.by ? ", by " + c.by : "")));
       let pick = null;
-      const row = actionRow(per.label + " " + c.name, per.says, () => {
+      const row = actionRow(per.label + " " + c.name, per.says, async () => {
         ctx.choice = c.name;
-        for (const b of picks) b.setAttribute("aria-pressed", String(b === pick));
-        save(card, per, ctx, node);
+        if (await save(card, per, ctx, node)) {          // pressed only once the store kept the pick (finding 3)
+          for (const b of picks) b.setAttribute("aria-pressed", String(b === pick));
+        }
       }, { "data-choice": c.name, "aria-pressed": "false" });
       pick = row.querySelector("button");
       picks.push(pick);
@@ -369,12 +402,12 @@
     for (const button of kind.buttons) {
       if (button.per_candidate) continue;
       if (button.writes.fields.includes("corners") && !card.region) continue;    // no place on its page: the note only
-      form.appendChild(actionRow(button.label, button.says, () => {
-        if (button.writes.value && "choice" in button.writes.value) {
-          ctx.choice = button.writes.value.choice;
+      form.appendChild(actionRow(button.label, button.says, async () => {
+        const picking = button.writes.value && "choice" in button.writes.value;
+        if (picking) ctx.choice = button.writes.value.choice;
+        if (await save(card, button, ctx, node) && picking) {
           for (const b of node.querySelectorAll("button[data-choice]")) b.setAttribute("aria-pressed", "false");
         }
-        save(card, button, ctx, node);
       }));
     }
     node.appendChild(form);

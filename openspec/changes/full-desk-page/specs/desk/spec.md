@@ -30,7 +30,8 @@ on its page SHALL say so and offer the note only.
 
 - **Source:** the directive of 2026-12-11 (release 36), item 3; the old desk's "Adjust the cut" card.
 - **Test:** `test_a_mouse_drag_saves_the_dragged_corners`, `test_a_touch_drag_saves_the_dragged_corners`,
-  `test_the_saved_corners_become_the_line_cut_through_the_ledger`, `test_a_cut_with_no_place_on_its_page_says_so`.
+  `test_the_saved_corners_become_the_line_cut_through_the_ledger`, `test_a_cut_with_no_place_on_its_page_says_so`,
+  `test_a_shrunk_offset_region_drags_in_page_pixels`, `test_steps_move_the_right_sides_of_a_reordered_outline`.
 
 ### Requirement: Pick the variant: candidates side by side, one tap
 With `--variants H2`, a line not yet read whose two hints sets read its current cut differently SHALL get a choice
@@ -48,7 +49,8 @@ line. The page SHALL show tallies at the top, the open cards first by section â†
 card saved on the page SHALL move to done and show what was saved. store.js and its banners are unchanged.
 
 - **Source:** the directive of 2026-12-11 (release 36), item 5.
-- **Test:** `test_open_cards_first_then_done_with_tallies`, `test_a_saved_document_or_pick_is_built_done`.
+- **Test:** `test_open_cards_first_then_done_with_tallies`, `test_a_saved_document_or_pick_is_built_done`,
+  `test_a_failed_save_goes_back_to_open_and_says_not_saved`, `test_an_unmoved_save_cut_marks_the_cut_checked`.
 
 ### Requirement: The page is phone first, light and dark
 The page SHALL be one column with no sideways scroll at 390 px wide, in light and dark themes (prefers-color-scheme).
@@ -70,7 +72,8 @@ name its button's collection and fields, carry exactly the dragged corners and n
   the drag box and the variant tap produce valid records in the headless browser".
 - **Test:** `test_render_drags_every_box_and_taps_every_variant`, `test_known_bad_a_drag_that_saves_stale_corners`,
   `test_known_bad_a_variant_tap_that_saves_no_choice`, `test_known_bad_a_cut_fix_with_no_drag_box`,
-  `test_the_full_page_on_real_shaped_ids`.
+  `test_the_full_page_on_real_shaped_ids`, `test_known_bad_render_catches_a_dropped_scale_offset_or_a_border`,
+  `test_render_reports_its_counts_and_taps_every_choice_once`.
 
 #### Scenario: Known-bad: a drag that saves stale corners
 - **WHEN** the page saves the corners the box was built with, not the dragged ones
@@ -85,4 +88,5 @@ name its button's collection and fields, carry exactly the dragged corners and n
 one card of each kind, listed in screenshots.json; FOLDER must not exist.
 
 - **Source:** the directive of 2026-12-11 (release 36).
-- **Test:** `test_screenshots_of_the_top_and_one_card_of_each_kind`.
+- **Test:** `test_screenshots_of_the_top_and_one_card_of_each_kind`,
+  `test_screenshots_never_inside_the_desk_and_nothing_left_on_a_crash`.

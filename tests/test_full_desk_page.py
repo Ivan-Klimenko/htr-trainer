@@ -118,15 +118,50 @@ def _touch_drag(page, card_id, handle, dx, dy):
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+CONTENT = """e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+  const bl = parseFloat(cs.borderLeftWidth), bt = parseFloat(cs.borderTopWidth);
+  return [e.naturalWidth, r.left + bl, r.top + bt, r.width - bl - parseFloat(cs.borderRightWidth),
+          r.height - bt - parseFloat(cs.borderBottomWidth)]; }"""
+
+
+def _content(page, card):
+    """The region picture's natural width and its content box on the screen (borders taken off): [natural, left, top,
+    width, height]."""
+    return page.eval_on_selector(f'[data-card="{card["id"]}"] img.region', CONTENT)
+
+
 def _page_pixels_per_css_pixel(page, card):
-    natural, shown = page.eval_on_selector(f'[data-card="{card["id"]}"] img.region',
-                                           "e => [e.naturalWidth, e.getBoundingClientRect().width]")
+    natural, _, _, shown, _ = _content(page, card)
     return natural / shown / card["frame"]["scale"]
 
 
-def _expected(card, k, moves):
-    """The card's corners after moving each named corner by (dx, dy) CSS pixels, in whole page pixels."""
-    out = [list(p) for p in card["corners"]]
+def _catalogue_corners(live, card, catalogue=None):
+    """The corners of the line's current outline in the catalogue (cuts.corners), never the build's own value."""
+    from ghtr.cuts import corners
+
+    line = (catalogue or live["catalogue"]).lines[card["line_id"]]
+    return corners(next(c["outline"] for c in line["cuts"] if c["cut"] == line["current_cut"]))
+
+
+def _drawn_right(page, card, base):
+    """The drag layer lies on the picture's content box, and handle 0's centre is where the page puts the line's first
+    corner: content + (corner - frame) * scale / picture pixels per CSS pixel, within 1 px."""
+    natural, left, top, width, height = _content(page, card)
+    sel = f'[data-card="{card["id"]}"]'
+    layer = page.eval_on_selector(f"{sel} svg.drag", "e => { const r = e.getBoundingClientRect(); "
+                                                     "return [r.left, r.top, r.width, r.height]; }")
+    assert all(abs(a - b) <= 0.5 for a, b in zip(layer, [left, top, width, height])), (layer, [left, top, width, height])
+    h = page.eval_on_selector(f'{sel} [data-handle="0"]', "e => { const r = e.getBoundingClientRect(); "
+                                                          "return [r.left + r.width / 2, r.top + r.height / 2]; }")
+    per_css = natural / width
+    f = card["frame"]
+    want = [left + (base[0][0] - f["left"]) * f["scale"] / per_css, top + (base[0][1] - f["top"]) * f["scale"] / per_css]
+    assert abs(h[0] - want[0]) <= 1 and abs(h[1] - want[1]) <= 1, (h, want)
+
+
+def _expected(base, k, moves):
+    """The catalogue's corners after moving each named corner by (dx, dy) CSS pixels, in whole page pixels."""
+    out = [list(p) for p in base]
     for i, (dx, dy) in moves.items():
         out[i] = [out[i][0] + dx * k, out[i][1] + dy * k]
     return [[round(x), round(y)] for x, y in out]
@@ -270,8 +305,12 @@ def test_a_mouse_drag_saves_the_dragged_corners(live, capsys):
     folder = _built(live, capsys)
     card = _cut_card(_cards(folder))
     assert card["region"].startswith("pictures/region-") and len(card["corners"]) == 4
+    base = _catalogue_corners(live, card)
+    assert card["corners"] == base                                        # the box starts on the catalogue's cut
     with _page(folder) as page:
         k = _page_pixels_per_css_pixel(page, card)
+        _mouse_drag(page, card["id"], "0", 0, 0)                          # scrolled into view
+        _drawn_right(page, card, base)
         _mouse_drag(page, card["id"], "0", 24, 18)                        # the top-left corner
         page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 1")
@@ -280,25 +319,26 @@ def test_a_mouse_drag_saves_the_dragged_corners(live, capsys):
         assert routing.route(save["key"], routing.load_rules())["target"] == "line"
         assert set(save["fields"]) == {"corners", "on_cut"} and save["fields"]["on_cut"] == card["cut"]
         assert all(isinstance(v, int) for p in save["fields"]["corners"] for v in p)
-        assert _close(save["fields"]["corners"], _expected(card, k, {0: (24, 18)})), (save, card["corners"])
+        assert _close(save["fields"]["corners"], _expected(base, k, {0: (24, 18)})), (save, card["corners"])
         _mouse_drag(page, card["id"], "top", 0, 12)                       # the top edge: both top corners move
         page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 2")
         second = page.evaluate("window.__saves")[1]["fields"]["corners"]
-        assert _close(second, _expected(card, k, {0: (24, 30), 1: (0, 12)})), (second, card["corners"])
+        assert _close(second, _expected(base, k, {0: (24, 30), 1: (0, 12)})), (second, card["corners"])
 
 
 def test_a_touch_drag_saves_the_dragged_corners(live, capsys):
     """desk: The cut fix is a box dragged over the line's page"""
     folder = _built(live, capsys)
     card = _cut_card(_cards(folder))
+    base = _catalogue_corners(live, card)
     with _page(folder, touch=True) as page:
         k = _page_pixels_per_css_pixel(page, card)
         _touch_drag(page, card["id"], "2", -20, -6)                       # the bottom-right corner, by a finger
         page.tap(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 1")
         [save] = page.evaluate("window.__saves")
-    assert _close(save["fields"]["corners"], _expected(card, k, {2: (-20, -6)})), (save, card["corners"])
+    assert _close(save["fields"]["corners"], _expected(base, k, {2: (-20, -6)})), (save, card["corners"])
 
 
 def test_the_saved_corners_become_the_line_cut_through_the_ledger(live, capsys):
@@ -536,8 +576,9 @@ def test_render_drags_every_box_and_taps_every_variant(live, capsys):
     data = _cards(folder)
     result = desk.render(folder)
     assert result["problems"] == []
-    assert result["checked"] == {"dragged": sum(1 for c in data["cards"] if c["kind"] == "cutfix" and c["region"]),
-                                 "tapped": sum(1 for c in data["cards"] if c["kind"] == "choice")}
+    assert {k: result["checked"][k] for k in ("dragged", "tapped")} == {
+        "dragged": sum(1 for c in data["cards"] if c["kind"] == "cutfix" and c["region"]),
+        "tapped": sum(1 for c in data["cards"] if c["kind"] == "choice")}
     assert result["checked"]["dragged"] > 0 and result["checked"]["tapped"] > 0
 
 
@@ -602,3 +643,238 @@ def test_screenshots_of_the_top_and_one_card_of_each_kind(live, capsys):
             assert shot.width == PHONE["width"] * 2, (name, shot.size)              # phone width, at twice the pixels
     code, text = _desk(live, capsys, "screenshots", "d1", "--out", str(out))        # never over an existing folder
     assert code != 0 and "exists" in text
+
+
+# --- The second reader's findings (release 36 review) ----------------------------------------------------------------
+
+def _shrunk(monkeypatch, offset=(6, 4)):
+    """Regions shown smaller than the page (the screen limit at 320 px, so scale < 1) and cut `offset` picture pixels
+    further in at the left and top (where every corner stays on the picture), so left and top are not 0."""
+    from PIL import Image
+    import io
+
+    from ghtr import desk, named_desk
+
+    monkeypatch.setattr(named_desk, "SCREEN", 320)
+    made = desk.cut_region
+
+    def offset_region(cfg, line, pages):
+        region = made(cfg, line, pages)
+        if region is None:
+            return None
+        f = dict(region["frame"])
+        dx = max(0, min(offset[0], int((min(p[0] for p in region["corners"]) - f["left"]) * f["scale"]) - 3))
+        dy = max(0, min(offset[1], int((min(p[1] for p in region["corners"]) - f["top"]) * f["scale"]) - 3))
+        with Image.open(io.BytesIO(region["bytes"])) as opened:
+            cut = opened.crop((dx, dy, opened.width, opened.height))
+            out = io.BytesIO()
+            cut.save(out, format="JPEG", quality=85)
+        f["left"], f["top"] = f["left"] + dx / f["scale"], f["top"] + dy / f["scale"]
+        return {**region, "bytes": out.getvalue(), "frame": f}
+
+    monkeypatch.setattr(desk, "cut_region", offset_region)
+
+
+def _offset_card(data):
+    cards = [c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region")]
+    found = [c for c in cards if c["frame"]["scale"] < 0.9 and c["frame"]["left"] > 0 and c["frame"]["top"] > 0]
+    assert found, [c["frame"] for c in cards]
+    return found[0]
+
+
+def test_a_shrunk_offset_region_drags_in_page_pixels(live, capsys, monkeypatch):
+    """desk: The cut fix is a box dragged over the line's page
+
+    Review finding 1 and 2: a region shown at scale < 1 with a left and top offset; the expected corners come from
+    the catalogue, the handle's place from the picture's content box."""
+    from ghtr import desk
+
+    _shrunk(monkeypatch)
+    folder = _built(live, capsys)
+    card = _offset_card(_cards(folder))
+    base = _catalogue_corners(live, card)
+    assert card["corners"] == base
+    with _page(folder) as page:
+        k = _page_pixels_per_css_pixel(page, card)
+        _mouse_drag(page, card["id"], "0", 0, 0)
+        _drawn_right(page, card, base)
+        _mouse_drag(page, card["id"], "0", 20, 10)
+        page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
+        page.wait_for_function("window.__saves.length === 1")
+        [save] = page.evaluate("window.__saves")
+    assert k > 1.3                                                         # the scale counts: page pixels per CSS px
+    assert _close(save["fields"]["corners"], _expected(base, k, {0: (20, 10)})), (save, base, k)
+    assert desk.render(folder)["problems"] == []
+
+
+@pytest.mark.parametrize("planted", ["scale", "offset", "border"])
+def test_known_bad_render_catches_a_dropped_scale_offset_or_a_border(live, capsys, monkeypatch, planted):
+    """desk: Render drags every box and taps every variant
+
+    Known-bad (review findings 1, 2, 4): the page drops the region's scale from the drag, or its offset from the
+    drawing, or the region picture gets a border the drag layer spans."""
+    from ghtr import desk
+
+    _shrunk(monkeypatch)
+    folder = _built(live, capsys)
+    card = _offset_card(_cards(folder))
+    if planted == "border":
+        html = (folder / "index.html").read_text(encoding="utf-8")
+        (folder / "index.html").write_text(html.replace("</head>", "<style>.stage img.region{border:1px solid red}"
+                                                                   "</style></head>"), encoding="utf-8")
+        words = "the drag layer"
+    else:
+        old, new = {"scale": ("k: perCss() / f.scale", "k: perCss()"),
+                    "offset": ("(p[0] - f.left) * f.scale, (p[1] - f.top) * f.scale", "p[0] * f.scale, p[1] * f.scale")}[
+            planted]
+        script = (folder / "desk.js").read_text(encoding="utf-8")
+        assert old in script
+        (folder / "desk.js").write_text(script.replace(old, new), encoding="utf-8")
+        words = {"scale": "the drag box saved corners", "offset": "the box's corner is drawn at"}[planted]
+    problems = desk.render(folder)["problems"]
+    assert any(p.startswith(f"{card['id']}: {words}") for p in problems), problems[:5]
+
+
+def test_a_failed_save_goes_back_to_open_and_says_not_saved(live, capsys):
+    """desk: Open and done, with tallies at the top
+
+    Review finding 3: a save the store refuses never looks kept, also on a card that was done; a pick is pressed only
+    once kept."""
+    failing = """window.__saves = []; window.__fail = false;
+window.deskStore = {
+  log: async (s) => { if (window.__fail) throw {code: "denied"}; window.__saves.push(JSON.parse(JSON.stringify(s))); },
+  current: async (s) => {},
+};"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    read = next(c for c in data["cards"] if c["kind"] == "read" and c["status"] == "open")
+    pick = next(c for c in data["cards"] if c["kind"] == "choice")
+    part = "s => document.querySelector(s).closest('[data-part]').dataset.part"
+    with _page(folder, init=failing) as page:
+        sel = f'[data-card="{read["id"]}"]'
+        page.fill(f'{sel} input[name="text"]', "first")
+        page.click(f'{sel} button[data-label="Save text"]')
+        page.wait_for_function(f"s => ({part})(s) === 'done'", arg=sel)
+        page.evaluate("window.__fail = true")
+        page.fill(f'{sel} input[name="text"]', "second")
+        page.click(f'{sel} button[data-label="Save text"]')
+        page.wait_for_function(f"s => ({part})(s) === 'open'", arg=sel)
+        assert page.get_attribute(sel, "data-status") == "open"
+        said = page.inner_text(f"{sel} .saved-now")
+        assert said.startswith("NOT SAVED") and "saved:" not in said and "✓" not in said
+        psel = f'[data-card="{pick["id"]}"]'
+        page.evaluate("window.__fail = false")
+        page.click(f'{psel} button[data-choice="1"]')
+        page.wait_for_function(f"s => ({part})(s) === 'done'", arg=psel)
+        page.evaluate("window.__fail = true")
+        page.click(f'{psel} button[data-choice="2"]')
+        page.wait_for_function(f"s => ({part})(s) === 'open'", arg=psel)
+        assert page.get_attribute(f'{psel} button[data-choice="2"]', "aria-pressed") == "false"
+        assert page.inner_text(f"{psel} .saved-now").startswith("NOT SAVED")
+        tally = {k: int(page.inner_text(f'#tally [data-tally="{k}"] .n')) for k in ("open", "done")}
+        shown = {k: page.eval_on_selector_all(f'.card[data-status="{k}"]', "els => els.length") for k in ("open", "done")}
+        assert tally == shown
+
+
+def test_render_reports_its_counts_and_taps_every_choice_once(live, capsys, monkeypatch):
+    """desk: Render drags every box and taps every variant
+
+    Review finding 5: the counts are said; a build with boxes or variants that render did not act on is a problem;
+    every candidate and "Neither is right" are tapped on one card; the routing rules are read once."""
+    from ghtr import desk, routing
+
+    folder = _built(live, capsys)
+    loads, real = [], routing.load_rules
+    monkeypatch.setattr(routing, "load_rules", lambda: loads.append(1) or real())
+    result = desk.render(folder)
+    assert result["problems"] == [] and len(loads) == 1
+    assert result["checked"]["every choice on"]["choices"] == ["1", "2", "neither"]
+    monkeypatch.setattr(routing, "load_rules", real)
+    code, out = _desk(live, capsys, "render", "d1")
+    assert code == 0 and f"{result['checked']['dragged']} boxes dragged" in out
+    assert f"{result['checked']['tapped']} variants tapped" in out
+    monkeypatch.setattr(desk, "interact", lambda page, cards, kinds: ({"dragged": 0, "tapped": 0,
+                                                                       "every choice on": {}}, []))
+    problems = desk.render(folder)["problems"]
+    assert any("none was dragged" in p for p in problems) and any("none was tapped" in p for p in problems)
+    assert any("Neither is right" in p for p in problems)
+
+
+def test_an_unmoved_save_cut_marks_the_cut_checked(live, capsys):
+    """desk: Open and done, with tallies at the top
+
+    Review finding 6: "Save cut" with the box unmoved is the owner's check of the cut (the cuts route, as any fix);
+    the next build shows the card done."""
+    folder = _built(live, capsys)
+    card = _cut_card(_cards(folder))
+    assert card["status"] == "check"
+    with _page(folder) as page:
+        page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
+        page.wait_for_function("window.__saves.length === 1")
+        [save] = page.evaluate("window.__saves")
+    assert save["fields"]["corners"] == _catalogue_corners(live, card)
+    export = live["tmp"] / "check_export.json"
+    export.write_text(json.dumps({"exported_at": save["at"], "collections": {
+        "cuts": [{k: save[k] for k in ("key", "at", "fields")}]}}), encoding="utf-8")
+    assert len(_synced(live, export)) == 1
+    again = {c["id"]: c for c in _cards(_built(live, capsys, name="d2"))["cards"]}
+    assert again[card["id"]]["cut"] == card["cut"]                              # the cut did not change
+    assert again[card["id"]]["status"] == "done" and "checked" in again[card["id"]]["done_what"]
+
+
+def test_screenshots_never_inside_the_desk_and_nothing_left_on_a_crash(live, capsys, monkeypatch):
+    """desk: Screenshots of the page for the owner
+
+    Review finding 7: --out inside the desk's folder is refused; a failure halfway leaves no folder under the name
+    and no half-made sibling."""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    before = sorted(p.name for p in folder.iterdir())
+    code, out = _desk(live, capsys, "screenshots", "d1", "--out", str(folder / "shots"))
+    assert code != 0 and "inside the desk" in out
+    assert sorted(p.name for p in folder.iterdir()) == before
+    shots, calls, real = live["tmp"] / "shots", [], desk._shoot
+
+    def third_fails(page, path, **kwargs):
+        calls.append(path)
+        if len(calls) == 3:
+            raise OSError("planted: the disk filled up")
+        real(page, path, **kwargs)
+
+    monkeypatch.setattr(desk, "_shoot", third_fails)
+    with pytest.raises(OSError, match="planted"):
+        desk.screenshots(folder, shots)
+    assert not shots.exists() and not [p for p in live["tmp"].iterdir() if p.name.startswith(".shots.")]
+    monkeypatch.setattr(desk, "_shoot", real)
+    assert desk.screenshots(folder, shots) and (shots / "screenshots.json").is_file()
+
+
+def test_steps_move_the_right_sides_of_a_reordered_outline(live, capsys, monkeypatch):
+    """desk: The cut fix is a box dragged over the line's page
+
+    Review finding 8: an outline stored from another corner (here bottom-right first) is ordered on the picture before
+    the step buttons act; the save keeps the card's own order."""
+    from ghtr import desk
+
+    made = desk.cut_region
+
+    def turned_list(cfg, line, pages):
+        region = made(cfg, line, pages)
+        return None if region is None else {**region, "corners": region["corners"][2:] + region["corners"][:2]}
+
+    monkeypatch.setattr(desk, "cut_region", turned_list)
+    folder = _built(live, capsys)
+    card = _cut_card(_cards(folder))
+    corners = card["corners"]
+    top = sorted(range(4), key=lambda i: corners[i][1])[:2]
+    with _page(folder) as page:
+        sel = f'[data-card="{card["id"]}"]'
+        page.click(f'{sel} button[aria-label="Top: Shorter ↓"]')
+        page.click(f'{sel} button[data-label="Save cut"]')
+        page.wait_for_function("window.__saves.length === 1")
+        [save] = page.evaluate("window.__saves")
+    saved = save["fields"]["corners"]
+    moved = [i for i in range(4) if saved[i] != corners[i]]
+    assert sorted(moved) == sorted(top), (corners, saved)
+    assert all(saved[i][1] > corners[i][1] and saved[i][0] == corners[i][0] for i in top)

@@ -61,7 +61,7 @@ labels = { note = "A note (anything else about this cut)" }
 [[cutfix.buttons]]
 label = "Save cut"
 writes = { collection = "cuts", fields = ["corners", "on_cut"] }
-says = "keeps the box as drawn as this line's cut; the model then reads what is inside it"
+says = "keeps the box as drawn as this line's cut (the model then reads what is inside it); saved unmoved, it records that the cut is right"
 [[cutfix.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }

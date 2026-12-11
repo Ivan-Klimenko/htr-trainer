@@ -427,8 +427,9 @@ def cmd_desk_production(args):
             result = desk.render(existing_run(cfg, "desk", args.name))
             for problem in result["problems"]:
                 print(f"  {problem}")
-            print(f"desk render {args.name}: {len(result['rendered'])} cards rendered, "
-                  f"{len(result['problems'])} problems")
+            checked = result.get("checked") or {}
+            print(f"desk render {args.name}: {len(result['rendered'])} cards rendered, {checked.get('dragged', 0)} "
+                  f"boxes dragged, {checked.get('tapped', 0)} variants tapped, {len(result['problems'])} problems")
             return 0 if not result["problems"] else 1
         elif what == "screenshots":
             listed = desk.screenshots(existing_run(cfg, "desk", args.name), args.out)

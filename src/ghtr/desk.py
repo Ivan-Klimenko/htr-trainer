@@ -256,8 +256,21 @@ def choice_card(line, common, hints, hint_model, variants):
 
 
 def owner_cut(line):
-    """The line's current cut is the owner's own fix (a cut made from a ledger save)."""
-    return any(c["cut"] == line["current_cut"] and str(c.get("by", "")).startswith("ledger") for c in line["cuts"])
+    """The line's current cut is the owner's: made from their cut fix, or checked by them ("Save cut" with the box
+    unmoved: a cut fix on the current cut whose corners are that cut; the catalogue applies it as no change, the cuts
+    route as any fix). -> "fixed", "checked" or None (release 36 review, finding 6)."""
+    from .cuts import cut_id
+
+    if any(c["cut"] == line["current_cut"] and str(c.get("by", "")).startswith("ledger") for c in line["cuts"]):
+        return "fixed"
+    for save in line.get("saves", ()):
+        fields = save.get("fields") or {}
+        if save.get("kind") != "cut fix" or save.get("held") or save.get("not_applied") or fields.get("unit"):
+            continue
+        if fields.get("on_cut") == line["current_cut"] and fields.get("corners") and \
+                cut_id(fields["corners"]) == line["current_cut"]:
+            return "checked"
+    return None
 
 
 def status_of(card, line, earlier):
@@ -269,7 +282,10 @@ def status_of(card, line, earlier):
     if card["kind"] == "cutfix":
         if card.get("mark"):
             return "open", None
-        return ("done", "✓ your cut is this line's cut") if owner_cut(line) else ("check", None)
+        mine = owner_cut(line)
+        if mine == "fixed":
+            return "done", "✓ your cut is this line's cut"
+        return ("done", "✓ you checked this cut: it is right") if mine == "checked" else ("check", None)
     if card["kind"] == "choice":
         save = earlier.get(f"choice/{card['about']}")
         fields = (save or {}).get("fields") or {}
@@ -323,6 +339,7 @@ def cut_region(cfg, line, pages):
 
     from PIL import Image
 
+    from .cuts import corners
     from .named_desk import _picture, frame_corners
 
     data, _, frame = _picture(cfg, line, pages)
@@ -331,7 +348,8 @@ def cut_region(cfg, line, pages):
     with Image.open(io.BytesIO(data)) as opened:
         out = io.BytesIO()
         opened.convert("RGB").save(out, format="JPEG", quality=85)
-    return {"bytes": out.getvalue(), "frame": frame, "corners": frame_corners(line, frame)}
+    # the corners of the catalogue's current outline, whole page pixels (cuts.corners), as the box starts
+    return {"bytes": out.getvalue(), "frame": frame, "corners": corners(frame_corners(line, frame))}
 
 
 def place_cards(cards, version):
@@ -735,8 +753,8 @@ def render(folder):
             b.close()
             return _write_render(folder, {"rendered": [], "problems": [
                 f"the page's script did not finish: {'; '.join(errors) or 'no error reported'}"] + [
-                f"{i}: not rendered" for i in sorted(data["cards"])], "shown": {}, "checked": {"dragged": 0,
-                                                                                               "tapped": 0},
+                f"{i}: not rendered" for i in sorted(data["cards"])], "shown": {}, "checked": {"dragged": 0, "tapped": 0,
+                                                                                               "every choice on": {}},
                 "files": rendered_files, "desk_json": rendered_desk})
         page.wait_for_function("[...document.images].every(i => i.complete)")
         found = page.eval_on_selector_all(".card", FOUND)
@@ -766,7 +784,7 @@ def render(folder):
         built = {k: sum(1 for f in found if cards.get(f["id"], {}).get("status") == k) for k in ("open", "done", "check")}
         if built != {k: tally.get(k) for k in built}:
             problems.append(f"the tallies say {tally}, the build {built}")
-    problems += acted
+    problems += acted + too_few(cards, checked)
     if errors:
         problems.append(f"the page's script failed: {'; '.join(errors)}")
     return _write_render(folder, {"rendered": rendered, "problems": problems,
@@ -812,9 +830,8 @@ def _last_save(page, before):
     return page.evaluate("window.__saves[window.__saves.length - 1]")
 
 
-def _check_save(card, kinds, save, button_label, skip=()):
+def _check_save(card, kinds, rules, save, button_label, skip=()):
     """A save against its card's kind: its button's collection and fields (but `skip`), a routed key."""
-    rules = routing.load_rules()
     button = next(b for b in kinds[card["kind"]]["buttons"] if b["label"] == button_label)
     out = []
     want = set(button["writes"]["fields"]) | set(button["writes"].get("value") or {})
@@ -828,10 +845,53 @@ def _check_save(card, kinds, save, button_label, skip=()):
     return out
 
 
+GEOMETRY = """(sel) => { const img = document.querySelector(sel + ' img.region');
+  const svg = document.querySelector(sel + ' svg.drag');
+  const h = document.querySelector(sel + ' [data-handle="0"]');
+  const r = img.getBoundingClientRect(), cs = getComputedStyle(img);
+  const bl = parseFloat(cs.borderLeftWidth), bt = parseFloat(cs.borderTopWidth);
+  const content = [r.left + bl, r.top + bt, r.width - bl - parseFloat(cs.borderRightWidth),
+                   r.height - bt - parseFloat(cs.borderBottomWidth)];
+  const s = svg.getBoundingClientRect(), hb = h.getBoundingClientRect();
+  return {natural: [img.naturalWidth, img.naturalHeight], content: content, layer: [s.left, s.top, s.width, s.height],
+          handle: [hb.left + hb.width / 2, hb.top + hb.height / 2]}; }"""
+
+
+def drawn_where(card, geometry):
+    """Problems with where the box is drawn: the drag layer must lie exactly on the picture's content (no border), and
+    the first corner's handle where the page puts that corner: content + (corner - frame) * scale / picture pixels per
+    CSS pixel (release 36 review, findings 2 and 4)."""
+    out = []
+    content, layer = geometry["content"], geometry["layer"]
+    if any(abs(a - b) > 0.5 for a, b in zip(content, layer)):
+        out.append(f"the drag layer {[round(v, 1) for v in layer]} does not lie on the picture "
+                   f"{[round(v, 1) for v in content]}")
+    per_css = geometry["natural"][0] / content[2] if content[2] else 1
+    frame, corner = card["frame"], card["corners"][0]
+    want = [content[0] + (corner[0] - frame["left"]) * frame["scale"] / per_css,
+            content[1] + (corner[1] - frame["top"]) * frame["scale"] / per_css]
+    got = geometry["handle"]
+    if abs(got[0] - want[0]) > 1 or abs(got[1] - want[1]) > 1:
+        out.append(f"the box's corner is drawn at {[round(v, 1) for v in got]}, the page puts it at "
+                   f"{[round(v, 1) for v in want]}")
+    return out, (geometry["natural"][0] / content[2] / frame["scale"] if content[2] else 0)
+
+
+def _tap(page, sel, selector, before):
+    button = page.query_selector(f"{sel} {selector}")
+    if button is None:
+        return None, False
+    button.scroll_into_view_if_needed()
+    button.click()
+    return _last_save(page, before), True
+
+
 def interact(page, cards, kinds):
     """Drag every cut fix's box (its first corner, DRAG CSS pixels inwards) and save; tap every variant's first
-    candidate. -> ({"dragged", "tapped"}, problems)."""
-    problems, dragged, tapped = [], 0, 0
+    candidate, and on the first variant card every candidate and "Neither is right". -> ({"dragged", "tapped",
+    "every choice on"}, problems)."""
+    rules = routing.load_rules()                   # once (release 36 review, finding 5)
+    problems, dragged, tapped, every = [], 0, 0, {}
     cards = {i: c for i, c in cards.items() if "part" in c}      # the full page's cards (the named desk has its own)
     for card in cards.values():
         if card.get("kind") != "cutfix" or not card.get("region"):
@@ -841,10 +901,9 @@ def interact(page, cards, kinds):
         if handle is None:
             continue                                  # no drag box: page_checks says so
         handle.scroll_into_view_if_needed()
+        wrong, k = drawn_where(card, page.evaluate(GEOMETRY, sel))
+        problems += [f"{card['id']}: {why}" for why in wrong]
         box = handle.bounding_box()
-        natural, shown = page.eval_on_selector(f"{sel} img.region",
-                                               "e => [e.naturalWidth, e.getBoundingClientRect().width]")
-        k = natural / shown / card["frame"]["scale"] if shown else 0
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         page.mouse.move(x, y)
         page.mouse.down()
@@ -858,7 +917,7 @@ def interact(page, cards, kinds):
         if save is None:
             problems.append(f"{card['id']}: the cut fix's save never reached the store")
             continue
-        problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, save, "Save cut")]
+        problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, "Save cut")]
         corners = save["fields"].get("corners")
         expected = [[round(p[0]), round(p[1])] for p in card["corners"]]
         expected[0] = [round(card["corners"][0][0] + DRAG[0] * k), round(card["corners"][0][1] + DRAG[1] * k)]
@@ -869,32 +928,58 @@ def interact(page, cards, kinds):
         if save["fields"].get("on_cut") != card["cut"]:
             problems.append(f"{card['id']}: the cut fix saved on cut {save['fields'].get('on_cut')}, the card is on "
                             f"cut {card['cut']}")
+    per = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if b.get("per_candidate")), None)
+    neither = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if (b["writes"].get("value") or {})
+                    .get("choice")), None)
     for card in cards.values():
         if card.get("kind") != "choice":
             continue
         sel = _selector(card["id"])
-        first = card["candidates"][0]["name"]
-        button = page.query_selector(f'{sel} button[data-choice={json.dumps(first)}]')
+        taps = [(c["name"], f"button[data-choice={json.dumps(c['name'])}]", per) for c in card["candidates"]]
+        if not every and neither is not None:        # the first variant card: every candidate and "Neither is right"
+            taps += [(neither["writes"]["value"]["choice"], f"button[data-label={json.dumps(neither['label'])}]",
+                      neither)]
+        else:
+            taps = taps[:1]
         tapped += 1
-        if button is None:
-            problems.append(f"{card['id']}: no candidate to tap")
-            continue
-        button.scroll_into_view_if_needed()
-        before = page.evaluate("window.__saves.length")
-        button.click()
-        save = _last_save(page, before)
-        if save is None:
-            problems.append(f"{card['id']}: the variant tap never reached the store")
-            continue
-        per = next(b for b in kinds["choice"]["buttons"] if b.get("per_candidate"))
-        problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, save, per["label"], skip=("choice",))]
-        if "choice" not in save["fields"]:
-            problems.append(f"{card['id']}: the variant tap saved no choice")
-        elif save["fields"]["choice"] != first:
-            problems.append(f"{card['id']}: the variant tap saved choice {save['fields']['choice']}, the tap was {first}")
-        if [c.get("text") for c in save["fields"].get("candidates") or []] != [c["text"] for c in card["candidates"]]:
-            problems.append(f"{card['id']}: the variant tap saved other candidates")
-    return {"dragged": dragged, "tapped": tapped}, problems
+        done = []
+        for name, selector, button in taps:
+            save, found = _tap(page, sel, selector, page.evaluate("window.__saves.length"))
+            if not found:
+                problems.append(f"{card['id']}: no button to tap for {name}")
+                continue
+            if save is None:
+                problems.append(f"{card['id']}: the variant tap never reached the store")
+                continue
+            problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, button["label"],
+                                                                         skip=("choice",))]
+            if "choice" not in save["fields"]:
+                problems.append(f"{card['id']}: the variant tap saved no choice")
+            elif save["fields"]["choice"] != name:
+                problems.append(f"{card['id']}: the variant tap saved choice {save['fields']['choice']}, the tap was "
+                                f"{name}")
+            else:
+                done.append(name)
+            if [c.get("text") for c in save["fields"].get("candidates") or []] != \
+                    [c["text"] for c in card["candidates"]]:
+                problems.append(f"{card['id']}: the variant tap saved other candidates")
+        if len(taps) > 1:
+            every = {"card": card["id"], "choices": done}
+    return {"dragged": dragged, "tapped": tapped, "every choice on": every}, problems
+
+
+def too_few(cards, checked):
+    """A build with cut fixes on page regions or variant cards that render did not act on (finding 5)."""
+    out = []
+    regions = sum(1 for c in cards.values() if "part" in c and c.get("kind") == "cutfix" and c.get("region"))
+    choices = sum(1 for c in cards.values() if "part" in c and c.get("kind") == "choice")
+    if regions and not checked.get("dragged"):
+        out.append(f"{regions} cut fix cards have a page region, none was dragged")
+    if choices and not checked.get("tapped"):
+        out.append(f"{choices} variant cards, none was tapped")
+    if choices and not (checked.get("every choice on") or {}).get("choices"):
+        out.append("no variant card had every candidate and \"Neither is right\" tapped")
+    return out
 
 
 def _page_data_text(folder):
@@ -969,43 +1054,65 @@ CONNECTED = """window.claude = { use: async (n) => n === "db" ? { collection: ()
   add: async () => ({ id: "1" }), doc: () => ({ set: async () => {} }) }) } : null };"""
 
 
+def _shoot(page, path, **kwargs):
+    page.screenshot(path=str(path), **kwargs)
+
+
 def screenshots(folder, out):
     """Phone-width pictures of the page (release 36), light and dark, at twice the pixels: the top of the page and one
     card of each kind (an open one first, a cut fix with its box first), with the store shown connected as on the
-    published page. Written to a new folder `out` with screenshots.json; -> that list."""
-    folder, out = Path(folder), Path(out)
+    published page. Written into a hidden sibling of `out` and renamed into place at the end, so a failure leaves no
+    folder under its name; `out` must be new and outside the desk's folder (release 36 review, finding 7). -> the list
+    (screenshots.json)."""
+    import os
+    import tempfile
+
+    folder, out = Path(folder).resolve(), Path(out).resolve()
+    if out == folder or folder in out.parents:
+        raise DeskError(f"{out} is inside the desk's folder {folder}; screenshots go outside it (the desk folder holds "
+                        "what is published)")
     if out.exists():
         raise DeskError(f"{out} exists; screenshots go to a new folder")
     cards = json.loads(_page_data_text(folder))["cards"]
     chosen = {}
     for card in sorted(cards, key=lambda c: (c.get("status") != "open", not c.get("region"))):
         chosen.setdefault(card["kind"], card)
-    out.mkdir(parents=True)
-    listed = []
-    with playwright_session() as p:
-        b = browser(p)
-        for scheme in ("light", "dark"):
-            context = b.new_context(viewport=PHONE, device_scale_factor=2, color_scheme=scheme)
-            page = context.new_page()
-            page.add_init_script(CONNECTED)
-            page.goto((folder / "index.html").resolve().as_uri())
-            page.wait_for_function("window.__deskReady === true")
-            page.wait_for_function("[...document.images].every(i => i.complete)")
-            page.wait_for_timeout(100)
-            name = f"top-{scheme}.png"
-            page.screenshot(path=str(out / name))
-            listed.append({"file": name, "theme": scheme, "what": "the top of the page"})
-            for kind, card in sorted(chosen.items()):
-                box = page.eval_on_selector(_selector(card["id"]), "e => { const r = e.getBoundingClientRect(); "
-                                            "return [r.top + window.scrollY, r.height]; }")
-                name = f"{kind}-{scheme}.png"
-                page.screenshot(path=str(out / name), full_page=True,
-                                clip={"x": 0, "y": max(0, box[0] - 8), "width": PHONE["width"], "height": box[1] + 16})
-                listed.append({"file": name, "theme": scheme, "what": f"a {KIND_NAMES.get(kind, kind)} card",
-                               "card": card["id"], "place": card.get("place")})
-            context.close()
-        b.close()
-    (out / "screenshots.json").write_text(json.dumps(listed, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{out.name}.being-made-", dir=out.parent))
+    try:
+        listed = []
+        with playwright_session() as p:
+            b = browser(p)
+            for scheme in ("light", "dark"):
+                context = b.new_context(viewport=PHONE, device_scale_factor=2, color_scheme=scheme)
+                page = context.new_page()
+                page.add_init_script(CONNECTED)
+                page.goto((folder / "index.html").as_uri())
+                page.wait_for_function("window.__deskReady === true")
+                page.wait_for_function("[...document.images].every(i => i.complete)")
+                page.wait_for_timeout(100)
+                name = f"top-{scheme}.png"
+                _shoot(page, work / name)
+                listed.append({"file": name, "theme": scheme, "what": "the top of the page"})
+                for kind, card in sorted(chosen.items()):
+                    box = page.eval_on_selector(_selector(card["id"]), "e => { const r = e.getBoundingClientRect(); "
+                                                "return [r.top + window.scrollY, r.height]; }")
+                    name = f"{kind}-{scheme}.png"
+                    _shoot(page, work / name, full_page=True,
+                           clip={"x": 0, "y": max(0, box[0] - 8), "width": PHONE["width"], "height": box[1] + 16})
+                    listed.append({"file": name, "theme": scheme, "what": f"a {KIND_NAMES.get(kind, kind)} card",
+                                   "card": card["id"], "place": card.get("place")})
+                context.close()
+            b.close()
+        (work / "screenshots.json").write_text(json.dumps(listed, ensure_ascii=False, indent=1) + "\n",
+                                               encoding="utf-8")
+        if out.exists():
+            raise DeskError(f"{out} exists; screenshots go to a new folder")
+        work.chmod(0o755)
+        os.rename(work, out)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)       # its own half-made folder only
+        raise
     return listed
 
 
