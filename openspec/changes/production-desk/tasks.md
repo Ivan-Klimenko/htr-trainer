@@ -1,0 +1,6 @@
+- [ ] The owner's yes to this proposal (Q1–Q3 defaults unless they say otherwise).
+- [ ] Tests first (planted faults): commands chain on the sample, render failure, the page record and publish set, verify against a foreign file, the version record, experiment cards refused, the hints job.
+- [ ] Code: cli `desk hints / build / render / verify`; records/desk_page.toml; records/desk_versions/; the data-card check.
+- [ ] Full suite and rehearsal; independent review from a fresh clone; findings in review.md.
+- [ ] Release; then the switch: read the old page's database once more → ledger sync → catalogue → hints (GPU job) → build → render → publish over the old page → verify.
+- [ ] The check-in loop written into the agent's heartbeat.
