@@ -64,6 +64,7 @@
     box.appendChild(el("p", { "class": "place" }, card.place));
     if (card.mark) box.appendChild(el("p", { "class": "mark" }, card.mark + " " + card.action));
     if (card.state_text) box.appendChild(el("p", { "class": "state" }, card.state_text));
+    if (card.scope) box.appendChild(el("p", { "class": "scope" }, "on the desk: " + card.scope));
     if (card.held_out) box.appendChild(el("p", { "class": "held" }, "held out of the test: " + card.held_out));
     if (card.desk_state === "not yet read") box.appendChild(el("p", { "class": "unread" }, "not yet read"));
     if (card.saved && card.answer) box.appendChild(el("p", { "class": "answer" }, "✓ " + card.answer.text));
@@ -89,7 +90,8 @@
 
   const root = document.getElementById("desk");
   root.appendChild(el("p", { "class": "counts" },
-    "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"]));
+    "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"] +
+    (data.counts["not on the desk text"] ? "; " + data.counts["not on the desk text"] : "")));
   for (const card of data.cards) {
     const node = render(card);
     if (node) root.appendChild(node);

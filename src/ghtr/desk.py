@@ -234,10 +234,11 @@ def check_prefills(built):
             raise DeskError(f"{card.get('line') or card['id']}: a prefill without its source")
 
 
-def sections_against(previous, cards, removals):
-    """Per section, cards in and out against the previous desk; a shrink needs a valid recorded removal."""
+def sections_against(previous, cards, removals, left=()):
+    """Per section, cards in and out against the previous desk; a shrink needs a valid recorded removal, or a recorded
+    exit of its line from the desk's scope (`left`: those cards)."""
     before = (previous or {}).get("cards", {})
-    valid = {r["card"] for r in removals}
+    valid = {r["card"] for r in removals} | set(left)
     sections = {}
     for card in cards.values():
         sections.setdefault(card["section"], {"cards": 0, "in": 0, "out": 0})["cards"] += 1
@@ -281,7 +282,10 @@ def check_held_out(cards, version_name, version_left):
     return counted
 
 
-def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
+def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=None, left=()):
+    """The desk's data. `scope` (release 32): {"lines": {line id: [reasons]}, "out": {reason: count}}; only its lines
+    get cards (each card says why it is on the desk), only their documents get document cards; None: every line.
+    `left`: card ids that may leave with a recorded reason (a line leaving the scope)."""
     kinds = load_kinds()
     check_data_kinds(kinds)
     check_kinds(kinds)
@@ -295,14 +299,21 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
     held_docs = sorted({x["doc"] for x in lines if x["role"] == "held"})
     built_lines = [x for x in lines if not is_teacher_line(x) and x["role"] != "held"]   # held: by document only
+    if scope is not None:
+        built_lines = [x for x in built_lines if x["id"] in scope["lines"]]
     for line in built_lines:
         made = line_cards(line, hints, version_left)
         check_one_card_per_line(line, made)
         for card in made:
+            if scope is not None:
+                card["scope"] = "; ".join(scope["lines"][line["id"]])
             cards[card["id"]] = card
         pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = oldtest.current_picture(line, pages, crops)
     refresh = refresh_queue({x["id"]: x for x in built_lines}, hints)
-    for doc in sorted({p["doc"] for p in catalogue.pages.values()}):
+    docs = {p["doc"] for p in catalogue.pages.values()}
+    if scope is not None:                                 # the documents of the desk's lines, and the held ones
+        docs = {x["doc"] for x in built_lines} | set(held_docs)
+    for doc in sorted(docs):
         for kind in ("doctag", "script"):
             cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,
                                       "about": doc, "section": HELD if doc in held_docs else DOCUMENTS, "group": doc,
@@ -318,10 +329,15 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     counts = {"needs your action": sum(1 for c in cards.values() if c.get("mark") == "!"),
               "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read"),
               "held documents": len(held_docs), "held lines": sum(1 for x in lines if x["role"] == "held")}
+    if scope is not None:
+        off = sum(scope["out"].values())
+        counts["not on the desk"] = off
+        counts["not on the desk text"] = f"{off} catalogue lines not on the desk"
     record = {"version": version, "package": release.stamp(), "test_version": current,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
-              "sections": sections_against(previous, cards, removals), "removals": list(removals),
-              "cards": {i: {k: c.get(k) for k in ("section", "line", "line_id", "place", "state", "desk_state")}
+              "sections": sections_against(previous, cards, removals, left), "removals": list(removals),
+              "cards": {i: {k: c.get(k) for k in ("section", "line", "line_id", "place", "state", "desk_state",
+                                                    "scope")}
                         for i, c in cards.items()}}
     built = Desk(cards, counts, record, refresh,
                  {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current},
@@ -331,7 +347,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
     return built
 
 
-def make_hints(model, catalogue, cfg, batch=HINT_BATCH):
+def make_hints(model, catalogue, cfg, batch=HINT_BATCH, only=None):
     """The best model's reading of every line's current picture: {line id: {cut, text, model_sha256}}; read in batches
     of `batch` pictures, at most one batch's pictures held at a time (release 31)."""
     pages = page_store(cfg)
@@ -341,7 +357,7 @@ def make_hints(model, catalogue, cfg, batch=HINT_BATCH):
     from PIL import Image
 
     out, sha = {}, model.hash()
-    lines = list(catalogue.lines.values())
+    lines = [x for x in catalogue.lines.values() if only is None or x["id"] in only]     # only: the desk's scope
     for start in range(0, len(lines), batch):
         part = lines[start:start + batch]
         pictures = [Image.open(BytesIO(oldtest.current_picture(line, pages, crops))) for line in part]

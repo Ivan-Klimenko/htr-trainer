@@ -47,7 +47,12 @@ class PlantedModel:
 @pytest.fixture
 def live(sample_setup, tmp_path, monkeypatch):
     """The sample with its ledger in the records root, a catalogue built by the command, a registered current test,
-    the owner's words for the page, a planted model behind a train run, and hints h1 made by the command."""
+    the owner's words for the page, and a planted model behind a train run."""
+    return made_live(sample_setup, tmp_path, monkeypatch, EXPORTS)
+
+
+def made_live(sample_setup, tmp_path, monkeypatch, exports):
+    """`live` from the named sample exports (the desk's scope tests take fewer, so some lines have no save)."""
     from ghtr import catalogue, reading, testset
     from ghtr.cli import main
     from ghtr.config import load
@@ -55,7 +60,7 @@ def live(sample_setup, tmp_path, monkeypatch):
     records, data = sample_setup["records_root"], sample_setup["data_root"]
     config = str(sample_setup["config"])
     cfg = load(config)
-    home = sync_exports(data, records / "ledger", EXPORTS)
+    home = sync_exports(data, records / "ledger", exports)
     stamp = stamp_for(home, data / "desk_stamp", datetime.now(timezone.utc))
     assert main(["catalogue", "build", "--stamp", stamp.name, "--config", config]) == 0
     [run] = list((sample_setup["output_root"] / "catalogue").iterdir())
@@ -110,7 +115,7 @@ def test_desk_hints_from_a_model_and_its_job(live, capsys):
     assert code == 0, out
     folder = live["out"] / "desk-hints" / "h1"
     hints = json.loads((folder / "hints.json").read_text(encoding="utf-8"))
-    assert set(hints) == set(live["catalogue"].lines)
+    assert set(hints) == set(desk_production.scope_of(live["cfg"], live["catalogue"])["lines"])   # the scope (rel. 32)
     line_id, line = next(iter(live["catalogue"].lines.items()))
     assert hints[line_id] == {"cut": line["current_cut"], "text": "planted reading", "model_sha256": "f" * 64}
     record = json.loads((folder / "hints_record.json").read_text(encoding="utf-8"))

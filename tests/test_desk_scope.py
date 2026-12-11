@@ -14,9 +14,13 @@ import json
 
 import pytest
 
-from test_desk_production import PlantedModel, _desk, _page_set, live  # noqa: F401  (the sample, by command)
+from test_desk_production import PlantedModel, _desk, _page_set, made_live  # noqa: F401  (the sample, by command)
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 32 (2026-12-11)")
+
+@pytest.fixture
+def live(sample_setup, tmp_path, monkeypatch):
+    """The production desk's sample with the first export only: some training lines have no owner save."""
+    return made_live(sample_setup, tmp_path, monkeypatch, ("export_1.json",))
 
 
 def _lines(live):

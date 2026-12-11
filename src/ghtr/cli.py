@@ -371,24 +371,29 @@ def cmd_desk_production(args):
                 raise SystemExit("desk hints: give one of --train RUN or --soup SOUP")
             release.require("making desk hints", cfg=cfg)
             run = existing_run(cfg, "train", args.train) if args.train else existing_run(cfg, "soups", args.soup)
-            record = dp.make_hints(cfg, run, args.name)
+            record = dp.make_hints(cfg, run, args.name, args.round)
             print(f"desk hints {args.name}: {record['lines']} lines read by "
                   f"{'model ' + args.train if args.train else 'soup ' + args.soup} ({record['model_sha256'][:12]})")
         elif what == "hints-job":
             if bool(args.train) == bool(args.soup):
                 raise SystemExit("desk hints-job: give one of --train RUN or --soup SOUP")
             model = ["--train", args.train] if args.train else ["--soup", args.soup]
-            job = dp.hints_job(cfg, args.name, model, args.ghtr, args.job_config)
+            job = dp.hints_job(cfg, args.name, model, args.ghtr, args.job_config,
+                               ["--round", args.round] if args.round else [])
             Path(args.out).write_text(json.dumps(job, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f"desk hints-job {job['name']}: written to {args.out} (add it with ghtr queue add)")
         elif what == "build":
             release.require("building the desk", cfg=cfg)
-            record, folder = dp.build(cfg, args.name, args.hints, args.removals)
+            record, folder = dp.build(cfg, args.name, args.hints, args.removals, args.round, args.scope_exits)
             if record is None:
                 print(f"desk build {args.name}: nothing changed since desk v{folder['version']}; no build made")
                 return 0
-            print(f"desk build {args.name}: desk v{record['desk_version']}, {len(record['files'])} page files "
-                  f"({folder}); changed: {', '.join(record['changed'])}")
+            print(f"desk build {args.name}: desk v{record['desk_version']}, {len(record['files'])} page files, "
+                  f"{record['bytes']} bytes ({folder}); changed: {', '.join(record['changed'])}")
+            scope = record["scope"]
+            print(f"  scope: {scope['lines']} lines on the desk, {sum(scope['out'].values())} not on it")
+            for reason, n in sorted(scope["out"].items()):
+                print(f"    not on the desk: {n} {reason}")
             for section, row in sorted(record["sections"].items()):
                 print(f"  {section}: {row['cards']} cards, in {row['in']}, out {row['out']}")
             if record["refresh"]:
@@ -1384,12 +1389,14 @@ def parser():
     dh.add_argument("--train", help="a training run")
     dh.add_argument("--soup", help="a soup run")
     dh.add_argument("--name", required=True, help="the hints' name under the output root's desk-hints folder")
+    dh.add_argument("--round", help="a round file: its lines are in scope too (the build names the same file)")
     dh.add_argument("--config")
     dh.set_defaults(run=cmd_desk_production)
     dhj = dk.add_parser("hints-job", help="write the queue job (kind reading) that makes hints NAME")
     dhj.add_argument("--train")
     dhj.add_argument("--soup")
     dhj.add_argument("--name", required=True)
+    dhj.add_argument("--round", help="a round file, as for desk hints")
     dhj.add_argument("--ghtr", required=True, help="the ghtr the job runs (the release environment's)")
     dhj.add_argument("--job-config", required=True, help="the configuration file the job names")
     dhj.add_argument("--out", required=True, help="the job file to write")
@@ -1400,6 +1407,8 @@ def parser():
     db_.add_argument("--hints", required=True, help="a desk-hints name")
     db_.add_argument("--name", required=True, help="the build's name under the output root's desk folder")
     db_.add_argument("--removals", help="a JSON list of removals: card, title, place, the owner's words")
+    db_.add_argument("--round", help='a round file: {"cards": [{"line": <line id>, "reason": <words>}]}')
+    db_.add_argument("--scope-exits", help='lines leaving the scope: [{"line": <line id>, "reason": <words>}]')
     db_.add_argument("--config")
     db_.set_defaults(run=cmd_desk_production)
     drn = dk.add_parser("render", help="every card of a desk build in the headless browser")

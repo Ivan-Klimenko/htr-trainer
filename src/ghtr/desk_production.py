@@ -24,6 +24,10 @@ VERSIONS = "desk_versions"
 TEMPLATE_FILES = (("desk_page", "index.html"), ("desk_page", "store.js"), ("desk_page", "desk.js"),
                   ("desk_cards.toml",), ("routes.toml",))
 DeskError = desk.DeskError
+# The budget of one desk (release 32): cards, all its bytes (pictures and the page's data), a picture's bytes. The
+# publish set goes to the page in calls within the artifact limits (256 files and 64 MiB a call; kept under both).
+DESK_BUDGET = {"cards": 1500, "bytes": 150_000_000, "picture_bytes": 8_000_000}
+CALL_LIMIT = {"files": 250, "bytes": 60 * 1024 * 1024}
 
 
 def _sha(data):
@@ -45,26 +49,85 @@ def latest_catalogue(cfg):
     return last, catalogue.read_build(last)
 
 
+# --- The desk's scope (release 32) ------------------------------------------------------------------------------------
+
+def load_round(built_catalogue, path):
+    """A named round file ({"cards": [{"line": <line id>, "reason": <words>}]}): every line in the catalogue, every
+    item with its reason."""
+    if not path:
+        return []
+    try:
+        items = _json(path)["cards"]
+    except (KeyError, TypeError, ValueError) as e:
+        raise DeskError(f"round {Path(path).name}: not a lines file with cards ({e})") from None
+    for item in items:
+        if not isinstance(item, dict) or not str(item.get("reason") or "").strip():
+            raise DeskError(f"round {Path(path).name}: {item!r} has no reason")
+        if item.get("line") not in built_catalogue.lines:
+            raise DeskError(f"round {Path(path).name}: line {item.get('line')!r} is not in the catalogue")
+    return items
+
+
+def scope_of(cfg, built_catalogue, round_items=()):
+    """{"lines": {line id: [reasons]}, "out": {reason: count}}: (a) the lines of the current test version's documents,
+    (b) the lines with an owner save, (c) the round's lines; every other line counted out by reason."""
+    tests_home = records_home(cfg, "tests")
+    current = testset.current(tests_home)
+    ids = set()
+    if current:
+        rows, version = testset.read_version(tests_home, current)
+        ids = {r["id"] for r in rows} | {x["id"] for x in version.get("left_out", [])}
+    lines = built_catalogue.lines
+    test_docs = {x["doc"] for i, x in lines.items() if i in ids or x["role"] in desk.TEST_ROLES}
+    rounds = {}
+    for item in round_items:
+        rounds.setdefault(item["line"], []).append(f"round: {item['reason']}")
+    on, out = {}, {}
+    for line_id, line in sorted(lines.items()):
+        if desk.is_teacher_line(line):
+            reason = "a teacher line: nothing is asked of the teacher"
+        elif line["role"] == "held":
+            reason = "a line of a held document (shown by document)"
+        else:
+            why = []
+            if line["doc"] in test_docs:
+                why.append(f"a line of a test document of {current}" if current else "a line of a test document")
+            if line.get("saves"):
+                why.append("the owner saved or flagged it")
+            why += rounds.get(line_id, [])
+            if why:
+                on[line_id] = why
+                continue
+            reason = f"a {line['role']} line with no owner save, not in a round"
+        out[reason] = out.get(reason, 0) + 1
+    return {"lines": on, "out": out}
+
+
 # --- Hints ------------------------------------------------------------------------------------------------------------
 
-def make_hints(cfg, model_run, name):
-    """Every catalogue line's current picture read by a trained model or a soup -> <output>/desk-hints/<name>/."""
+def make_hints(cfg, model_run, name, round_path=None):
+    """The desk's lines (its scope, computed as the build computes it) read by a trained model or a soup ->
+    <output>/desk-hints/<name>/."""
     last, built = latest_catalogue(cfg)
+    scope = scope_of(cfg, built, load_round(built, round_path))
     model, _view, _says, extra = reading.model_of(cfg, model_run)
-    hints = desk.make_hints(model, built, cfg)
+    hints = desk.make_hints(model, built, cfg, only=set(scope["lines"]))
     folder = run_folder(cfg, "desk-hints", name)
     _write_json(folder / "hints.json", hints)
     record = {"name": name, "model_sha256": model.hash(), "model": getattr(model, "name", None), **extra,
-              "train_run": str(model_run), "catalogue": last.name, "lines": len(hints), "package": release.stamp(),
+              "train_run": str(model_run), "catalogue": last.name, "lines": len(hints),
+              "scope": {"lines": len(scope["lines"]), "out": scope["out"],
+                        "round": _sha(Path(round_path).read_bytes()) if round_path else None},
+              "package": release.stamp(),
               "made_at": datetime.now(timezone.utc).isoformat()}
     _write_json(folder / "hints_record.json", record)
     return record
 
 
-def hints_job(cfg, name, model_args, ghtr, config):
+def hints_job(cfg, name, model_args, ghtr, config, extra=()):
     """The queue job that makes hints NAME: kind "reading", one step, its hints.json named as what it writes."""
     return {"name": f"desk-hints-{name}", "kind": "reading", "version": release.stamp(),
-            "steps": [{"name": "hints", "command": [ghtr, "desk", "hints", *model_args, "--name", name,
+            "steps": [{"name": "hints", "command": [ghtr, "desk", "hints", *model_args, *extra, "--name", name,
                                                     "--config", config],
                        "writes": [str(planned_run(cfg, "desk-hints", name) / "hints.json")]}]}
 
@@ -107,7 +170,45 @@ def desk_sha(record):
     return _sha(text.encode("utf-8"))
 
 
-def build(cfg, name, hints_name, removals_path=None):
+def scope_exits(previous, scope, exits_path):
+    """The previous desk's lines that leave the scope: each needs a recorded exit ([{"line", "reason"}]); -> (the
+    exits with their labels, the card ids that may leave)."""
+    exits = _json(exits_path) if exits_path else []
+    before = {c["line_id"]: c["line"] for c in (previous or {}).get("desk", {}).get("cards", {}).values()
+              if c.get("line_id")}
+    named = {}
+    for item in exits:
+        if not isinstance(item, dict) or not str(item.get("reason") or "").strip():
+            raise DeskError(f"scope exits: {item!r} has no reason")
+        if item.get("line") not in before:
+            raise DeskError(f"scope exits: line {item.get('line')!r} is not on the previous desk")
+        named[item["line"]] = item["reason"]
+    leaving = sorted(i for i in before if i not in scope["lines"] and i not in named)
+    if leaving:
+        labels = ", ".join(before[i] for i in leaving[:10])
+        raise DeskError(f"{len(leaving)} lines leave the desk's scope without a recorded reason: {labels} "
+                        "(--scope-exits FILE)")
+    cards = [i for i, c in previous["desk"]["cards"].items() if c.get("line_id") in named] if previous else []
+    return [{"line": i, "label": before[i], "reason": r} for i, r in named.items()], cards
+
+
+def check_budget(made):
+    """The desk within its budget: cards, a picture's bytes, all bytes (pictures and the page's data)."""
+    budget = DESK_BUDGET
+    if len(made.cards) > budget["cards"]:
+        raise DeskError(f"the scope gives {len(made.cards)} cards, over the budget of {budget['cards']} cards")
+    big = sorted((len(v), k) for k, v in made.pictures.items() if len(v) > budget["picture_bytes"])
+    if big:
+        raise DeskError(f"{big[-1][1]} is {big[-1][0]} bytes, over the budget of {budget['picture_bytes']} bytes a "
+                        "picture")
+    total = sum(len(v) for v in made.pictures.values()) + len(json.dumps(desk.page_data(made), ensure_ascii=False)
+                                                               .encode("utf-8"))
+    if total > budget["bytes"]:
+        raise DeskError(f"the desk is {total} bytes, over the budget of {budget['bytes']} bytes")
+    return total
+
+
+def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path=None):
     """-> (build record, folder), or (None, newest version) when the inputs equal the newest recorded version's.
     Inputs: the catalogue build, the current test version, the hints, the page template, the removals, the package,
     the configuration file, the pictures' bytes and the desk record (review 2026-12-11, finding 3)."""
@@ -118,8 +219,11 @@ def build(cfg, name, hints_name, removals_path=None):
     removals = _json(removals_path) if removals_path else []
     tests_home = records_home(cfg, "tests")
     previous = newest_version(cfg)
+    scope = scope_of(cfg, built_catalogue, load_round(built_catalogue, round_path))
+    exits, left = scope_exits(previous, scope, exits_path)
     made = desk.build(cfg, built_catalogue, tests_home, json.loads(hints_bytes),
-                      previous=previous["desk"] if previous else None, removals=removals)
+                      previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left)
+    total = check_budget(made)
     inputs = {"catalogue": {"run": last.name, **{k: built_catalogue.record[k] for k in ("ledger_head", "ledger_count")}},
               "test_version": testset.current(tests_home),
               "hints": {"name": hints_name, "sha256": _sha(hints_bytes)},
@@ -128,7 +232,10 @@ def build(cfg, name, hints_name, removals_path=None):
               "package": package_stamp(),
               "config": _sha(Path(cfg.path).read_bytes()),
               "pictures": pictures_sha(made.pictures),
-              "desk": desk_sha(made.record)}
+              "desk": desk_sha(made.record),
+              "scope": _sha(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode("utf-8")),
+              "round": _sha(Path(round_path).read_bytes()) if round_path else None,
+              "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None}
     if previous is not None and previous["inputs"] == inputs:
         return None, previous
     folder = run_folder(cfg, "desk", name)
@@ -139,6 +246,9 @@ def build(cfg, name, hints_name, removals_path=None):
               "inputs": inputs, "changed": changed,
               "hints": {"name": hints_name, "model_sha256": hints_record["model_sha256"], "sha256": _sha(hints_bytes)},
               "sections": made.record["sections"], "counts": made.counts, "refresh": made.refresh,
+              "scope": {"lines": len(scope["lines"]), "out": scope["out"],
+                        "round": Path(round_path).name if round_path else None, "exits": exits},
+              "bytes": total, "budget": DESK_BUDGET,
               "files": desk.page_files(folder), "desk_json": desk.desk_json_sha(folder), "package": release.stamp(),
               "built_at": datetime.now(timezone.utc).isoformat()}
     _write_json(folder / "build.json", record)
@@ -192,6 +302,22 @@ def check_files(folder, name):
     return record, result, now
 
 
+def calls_of(folder, files_now):
+    """The publish set in calls within the artifact limits: the pictures first, the page's scripts, index.html in the
+    last call (the page changes only after what it shows is there)."""
+    order = sorted(r for r in files_now if r.startswith("pictures/")) + [r for r in ("store.js", "desk.js")
+                                                                          if r in files_now] + ["index.html"]
+    calls, size = [[]], 0
+    for rel in order:
+        n = (Path(folder) / rel).stat().st_size
+        if calls[-1] and (len(calls[-1]) >= CALL_LIMIT["files"] or size + n > CALL_LIMIT["bytes"]):
+            calls.append([])
+            size = 0
+        calls[-1].append(rel)
+        size += n
+    return calls
+
+
 def publish_set(cfg, name):
     """publish.json: the page and every page file (served path, absolute path, sha256), only when render passed for
     exactly the files on disk, which are the build's (desk.json included in the check, not published)."""
@@ -200,7 +326,8 @@ def publish_set(cfg, name):
     record, _, now = check_files(folder, name)
     out = {"slug": page["slug"], "url": page["url"], "desk": name, "desk_version": record["desk_version"],
            "desk_json": record["desk_json"],
-           "files": [{"as": rel, "path": str(folder / rel), "sha256": sha} for rel, sha in sorted(now.items())]}
+           "files": [{"as": rel, "path": str(folder / rel), "sha256": sha} for rel, sha in sorted(now.items())],
+           "calls": calls_of(folder, now), "call_limit": CALL_LIMIT}
     _write_json(folder / "publish.json", out)
     return out
 
