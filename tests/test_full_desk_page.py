@@ -100,6 +100,16 @@ def _handle_point(page, card_id, handle):
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
+HANDLE_AT = """([sel, x, y]) => { const r = document.querySelector(sel).getBoundingClientRect();
+  return Math.abs(r.left + r.width / 2 - x) <= 1 && Math.abs(r.top + r.height / 2 - y) <= 1; }"""
+
+
+def _dragged_to(page, card_id, handle, x, y):
+    """Wait on the page's real state, not on time: the drawn handle's centre is where the pointer let go (1 px).
+    Every drag ends here, so a lost drag fails as "the handle never got there", never as a missing save later."""
+    page.wait_for_function(HANDLE_AT, arg=[f'[data-card="{card_id}"] [data-handle="{handle}"]', x, y])
+
+
 def _mouse_drag(page, card_id, handle, dx, dy):
     x, y = _handle_point(page, card_id, handle)
     page.mouse.move(x, y)
@@ -107,6 +117,7 @@ def _mouse_drag(page, card_id, handle, dx, dy):
     page.mouse.move(x + dx / 2, y + dy / 2)
     page.mouse.move(x + dx, y + dy)
     page.mouse.up()
+    _dragged_to(page, card_id, handle, x + dx, y + dy)
 
 
 def _touch_drag(page, card_id, handle, dx, dy):
@@ -116,6 +127,7 @@ def _touch_drag(page, card_id, handle, dx, dy):
     cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx / 2, "y": y + dy / 2}]})
     cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx, "y": y + dy}]})
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    _dragged_to(page, card_id, handle, x + dx, y + dy)
 
 
 CONTENT = """e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
@@ -335,7 +347,12 @@ def test_a_touch_drag_saves_the_dragged_corners(live, capsys):
     with _page(folder, touch=True) as page:
         k = _page_pixels_per_css_pixel(page, card)
         _touch_drag(page, card["id"], "2", -20, -6)                       # the bottom-right corner, by a finger
-        page.tap(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
+        # Save is pressed as a click, not page.tap: a synthetic tap only becomes a click if Chrome's gesture timer
+        # sees touchend within the long-press time (500 ms on Linux), and Playwright's own non-passive window
+        # listeners make touchend wait for the page's main thread, so on a loaded machine the tap turns into a long
+        # press and no click comes (0.2.75 on the server). The page's Save has only a click handler, so the click
+        # runs the same code a finger's tap does; the finger's part of this test is the drag.
+        page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 1")
         [save] = page.evaluate("window.__saves")
     assert _close(save["fields"]["corners"], _expected(base, k, {2: (-20, -6)})), (save, card["corners"])
