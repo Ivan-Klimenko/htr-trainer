@@ -13,6 +13,7 @@ the suggestion it was shown as fields.suggested_text; the catalogue takes fields
 """
 import io
 import json
+import re
 import unicodedata
 from datetime import timezone
 from pathlib import Path
@@ -45,6 +46,9 @@ QUESTIONS = {
         "options": None},          # "1" .. "n" by the candidates, and "none"
 }
 NONE_MATCHED = "no line matched; the flag stays where it was, listed"
+
+
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 class NamedDeskError(Exception):
@@ -377,6 +381,9 @@ def build(cfg, catalogue, run, items, name, now, budget=None, lexicon=None, hint
                                 {"label": "the picture from your cut", "picture": cut_picture}]
         if item.get("group"):
             group = item["group"]
+            if not SAFE_NAME.fullmatch(str(group.get("id", ""))) or ".." in str(group["id"]):
+                raise NamedDeskError(f"group id {group.get('id')!r}: not a plain name (letters, digits, '.', '-', "
+                                     "'_'); it names the group's picture file")      # release 35 review
             if group["id"] not in groups:
                 source = Path(group["old_picture"])
                 old_picture = f"pictures/group_{group['id']}{source.suffix or '.png'}"

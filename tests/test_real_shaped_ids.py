@@ -7,12 +7,15 @@ sample's catalogue to the real shape (and one long id) and build the desk from i
 """
 import copy
 import hashlib
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 from test_desk_production import _desk, live  # noqa: F401  (the sample with a catalogue, a test and a planted model)
+
+from ghtr.desk import NAMED_KINDS, _page_data_text
 
 SHA = hashlib.sha256(b"a made-up page").hexdigest()
 SRC = Path(__file__).resolve().parent.parent / "src" / "ghtr"
@@ -63,6 +66,41 @@ def test_the_desk_builds_from_real_shaped_ids(live, capsys, monkeypatch):
     text = (folder / "index.html").read_text(encoding="utf-8")
     named = set(re.findall(r'"picture": ?"(pictures/[^"]+)"', text))
     assert named and named <= set(pictures), sorted(named - set(pictures))[:3]       # each card finds its picture
+    code, out = _desk(live, capsys, "render", "d1")                # release 35 review: the page shows every picture
+    assert code == 0, out
+    assert json.loads((folder / "render.json").read_text(encoding="utf-8"))["problems"] == []
+    assert (folder.stat().st_mode & 0o777) == 0o755                # the mode run_folder gives, not mkdtemp's 0700
+
+
+def test_render_names_a_card_whose_picture_does_not_load(live, capsys):
+    """desk: Picture files have flat, safe names and a desk build writes all or nothing"""
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "h1")[0] == 0
+    assert _desk(live, capsys, "build", "--hints", "h1", "--name", "d1")[0] == 0
+    folder = live["out"] / "desk" / "d1"
+    cards = json.loads(_page_data_text(folder))["cards"]
+    card = next(c for c in cards if c.get("picture") and c.get("kind") not in NAMED_KINDS)
+    (folder / card["picture"]).chmod(0o644)
+    (folder / card["picture"]).write_bytes(b"planted: not a picture")       # the file is there, the picture is not
+    code, out = _desk(live, capsys, "render", "d1")
+    problems = json.loads((folder / "render.json").read_text(encoding="utf-8"))["problems"]
+    assert f"{card['id']}: no picture" in problems, problems
+
+
+def test_the_sample_ids_keep_the_names_built_training_sets_hold(live):
+    """desk: Picture files have flat, safe names and a desk build writes all or nothing"""
+    from ghtr import names
+
+    ids = sorted(live["catalogue"].lines)
+    assert ids and all(names.PLAIN_ID.fullmatch(i) for i in ids)
+    assert [names.picture_path(i) for i in ids] == [f"pictures/{i.replace(':', '_')}.png" for i in ids]
+
+
+def test_ids_differing_only_in_case_get_different_files_on_a_case_blind_disk():
+    """desk: Picture files have flat, safe names and a desk build writes all or nothing"""
+    from ghtr import names
+
+    upper, lower = f"{SHA}:Kabc", f"{SHA}:kabc"
+    assert names.picture_path(upper).lower() != names.picture_path(lower).lower()
 
 
 def test_a_failed_desk_build_leaves_nothing_under_its_name(live, capsys, monkeypatch):

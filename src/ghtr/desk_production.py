@@ -293,6 +293,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
                               round_path, exits, document_exits, total)
         if folder.exists():
             raise RunNameUsed(f"run name already used: desk/{name}")
+        work.chmod(0o755)                            # release 35 review: the mode run_folder gives, not mkdtemp's 0700
         os.rename(work, folder)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)

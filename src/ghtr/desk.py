@@ -549,9 +549,10 @@ def render(folder):
     problems += [f"{f['id']}: no free note" for f in found if not f["note"]]
     problems += [f"{f['id']}: a button looks pre-chosen" for f in found if f["pressed"]]
     named = [f for f in found if f["kind"] in NAMED_KINDS]           # the desk for named lines: picture and box
-    problems += [f"{f['id']}: no picture" for f in named if not f["picture"]]
-    problems += [f"{f['id']}: no box" for f in named if not f["box"]]
     cards = {c["id"]: c for c in json.loads(_page_data_text(folder))["cards"]}
+    pictured = [f for f in found if f["kind"] in NAMED_KINDS or cards.get(f["id"], {}).get("picture")]
+    problems += [f"{f['id']}: no picture" for f in pictured if not f["picture"]]      # release 35 review: every card
+    problems += [f"{f['id']}: no box" for f in named if not f["box"]]
     for f in found:
         problems += [f"{f['id']}: {why}" for why in unseen(cards.get(f["id"], {}), f["text"])]
     result = {"rendered": rendered, "problems": problems, "shown": {f["id"]: f["text"] for f in found},

@@ -9,13 +9,14 @@ meet: a plain name holds exactly one "_" after the page's hex digits, a hashed o
 import hashlib
 import re
 
-PLAIN_ID = re.compile(r"[0-9a-f]+:[A-Za-z0-9.-]+")
+PLAIN_ID = re.compile(r"[0-9a-f]+:[a-z0-9.-]+")      # lower case only: one file per id on a case-blind disk (the
+                                                     # Mac); no id of the 18 server catalogue builds changes name
 LONGEST_PLAIN = 120
 
 
 def picture_stem(line_id):
-    """A flat, safe file stem for the picture of a line: `<hex>_<rest>` for a plain id up to 120 characters, else
-    `id-` + 40 hex digits of the id's sha256."""
+    """A flat, safe file stem for the picture of a line: `<hex>_<rest>` for a plain, lower-case id up to 120
+    characters, else `id-` + 40 hex digits of the id's sha256."""
     if PLAIN_ID.fullmatch(line_id) and len(line_id) <= LONGEST_PLAIN:
         return line_id.replace(":", "_")
     return "id-" + hashlib.sha256(line_id.encode("utf-8")).hexdigest()[:40]

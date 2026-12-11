@@ -257,3 +257,22 @@ def test_a_group_shows_one_heading_with_the_old_picture_and_the_instruction_then
     assert page.page.locator("body").inner_text().count(instruction) == 1         # the instruction once
     for label, why in (("docV/p1/l01", "the best match"), ("docV/p1/l02", "the second")):
         assert why in page.card(f"named/{ids[label]}").inner_text()
+
+
+@pytest.mark.parametrize("group_id", ["../escape", "a/b", "", ".hidden"])
+def test_a_group_id_that_is_not_a_plain_name_is_refused(sample_setup, real_mix, capsys, tmp_path, group_id):
+    """desk: Picture files have flat, safe names and a desk build writes all or nothing"""
+    from PIL import Image
+
+    old = tmp_path / "old.png"
+    Image.new("RGB", (30, 10), (200, 200, 200)).save(old)
+    group = {"id": group_id, "title": "made-up", "old_picture": str(old), "instruction": "made-up"}
+    lines = tmp_path / "grouped.json"
+    lines.write_text(json.dumps({"cards": [{"line": real_mix["ids"]["docV/p1/l01"], "card": "cut fix",
+                                            "reason": "made-up", "group": group, "why": "made-up"}]}), encoding="utf-8")
+    code, out = _run(capsys, "desk", "named", "build", "--lines", str(lines), "--name", "bad",
+                     "--config", str(sample_setup["config"]))
+    assert code != 0 and "not a plain name" in out, out
+    assert not (sample_setup["output_root"] / "desk-named" / "bad").exists()
+    assert not (sample_setup["output_root"] / "escape").exists()
+
