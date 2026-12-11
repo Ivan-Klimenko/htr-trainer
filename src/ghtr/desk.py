@@ -268,6 +268,51 @@ def check_removals(previous, removals):
             raise DeskError(f"refuses to remove {removal['card']}: it holds an open line ({old['line']})")
 
 
+HELD_OUT_NO_LINE = "a held-out test line with no catalogue line"
+
+
+def resolve_left_out(lines, left_out):
+    """The version's held-out entries matched to catalogue lines (by id, else by label: the old test's kept-out lines
+    carry their label as id) -> ({line id: entry} of the test lines the desk shows, {reason: count} of the rest, stated
+    apart: no catalogue line, a teacher line, a line now of another role)."""
+    by_label = {x["label"]: i for i, x in lines.items()}
+    matched, apart = {}, {}
+    for entry in left_out:
+        line_id = entry["id"] if entry["id"] in lines else by_label.get(entry.get("label"))
+        line = lines.get(line_id)
+        if line is None:
+            reason = HELD_OUT_NO_LINE
+        elif is_teacher_line(line):
+            reason = "a held-out teacher line (nothing is asked of the teacher)"
+        elif line["role"] not in TEST_ROLES:
+            reason = f"a held-out test line whose line is now {line['role']}"
+        else:
+            matched[line_id] = entry
+            continue
+        apart[reason] = apart.get(reason, 0) + 1
+    return matched, apart
+
+
+def screen_png(data):
+    """A card's picture at most SCREEN pixels on its longer side (the named desk's rule), as PNG; the hints read the
+    full crop."""
+    import io
+
+    from PIL import Image
+
+    from .named_desk import SCREEN
+
+    with Image.open(io.BytesIO(data)) as opened:
+        if max(opened.size) <= SCREEN:
+            return data
+        scale = SCREEN / max(opened.size)
+        picture = opened.convert("RGB").resize((max(1, round(opened.width * scale)),
+                                                max(1, round(opened.height * scale))))
+    out = io.BytesIO()
+    picture.save(out, format="PNG")
+    return out.getvalue()
+
+
 def check_held_out(cards, version_name, version_left):
     counted = {}
     for card in cards.values():
@@ -293,7 +338,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
     check_removals(previous, removals)
     version = (previous or {}).get("version", 0) + 1
     current = testset.current(tests_home)
-    version_left = {x["id"]: x for x in testset.read_version(tests_home, current)[1]["left_out"]} if current else {}
+    left_out = testset.read_version(tests_home, current)[1]["left_out"] if current else []
+    version_left, held_apart = resolve_left_out(catalogue.lines, left_out)
     pages, cards, refresh, pictures = page_store(cfg), {}, [], {}
     _, crops = oldtest.read_input(cfg)
     lines = sorted(catalogue.lines.values(), key=lambda x: x["label"])
@@ -308,11 +354,12 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
             if scope is not None:
                 card["scope"] = "; ".join(scope["lines"][line["id"]])
             cards[card["id"]] = card
-        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = oldtest.current_picture(line, pages, crops)
+        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = screen_png(oldtest.current_picture(line, pages,
+                                                                                                         crops))
     refresh = refresh_queue({x["id"]: x for x in built_lines}, hints)
     docs = {p["doc"] for p in catalogue.pages.values()}
-    if scope is not None:                                 # the documents of the desk's lines, and the held ones
-        docs = {x["doc"] for x in built_lines} | set(held_docs)
+    if scope is not None:              # the documents of the desk's lines, the held ones, those with a document save
+        docs = ({x["doc"] for x in built_lines} | set(held_docs) | set(scope.get("documents", ()))) & docs
     for doc in sorted(docs):
         for kind in ("doctag", "script"):
             cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,
@@ -329,10 +376,16 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
     counts = {"needs your action": sum(1 for c in cards.values() if c.get("mark") == "!"),
               "not yet read": sum(1 for c in cards.values() if c.get("desk_state") == "not yet read"),
               "held documents": len(held_docs), "held lines": sum(1 for x in lines if x["role"] == "held")}
+    top = []
     if scope is not None:
         off = sum(scope["out"].values())
         counts["not on the desk"] = off
         counts["not on the desk text"] = f"{off} catalogue lines not on the desk"
+        top.append(counts["not on the desk text"])
+        top += [f"{n} {reason}, apart" for reason, n in sorted(scope.get("apart", {}).items())]
+    top += [f"{n} held out: {reason}" for reason, n in sorted(held_apart.items())]
+    if top:                                     # said at the top of the page; a desk with nothing apart has none
+        counts["top"] = top
     record = {"version": version, "package": release.stamp(), "test_version": current,
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
               "sections": sections_against(previous, cards, removals, left), "removals": list(removals),
@@ -340,7 +393,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
                                                     "scope")}
                         for i, c in cards.items()}}
     built = Desk(cards, counts, record, refresh,
-                 {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current},
+                 {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current,
+                  **({"apart": held_apart} if held_apart else {})},
                  pictures, kinds)
     check_teacher(built, catalogue.lines)
     check_prefills(built)

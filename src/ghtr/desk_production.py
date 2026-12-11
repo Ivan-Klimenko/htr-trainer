@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from importlib.resources import files
 from pathlib import Path
 
-from . import catalogue, desk, ledger, reading, release, testset
+from . import catalogue, desk, ledger, named_desk, reading, release, testset
 from .owner_sources import owner_words_file
 from .roots import create_record, existing_run, latest_run, planned_run, records_home, run_folder
 
@@ -68,39 +68,61 @@ def load_round(built_catalogue, path):
     return items
 
 
+DOCUMENT_CARDS = ("doctag", "script")
+
+
+def document_saves(cfg):
+    """The documents with a document-level save (a document tag or script tag) in the ledger."""
+    home = records_home(cfg, "ledger")
+    if not home.is_dir():
+        return set()
+    return {r["key"].split("/", 1)[1] for r in ledger.read(home)
+            if r["key"].split("/", 1)[0] in DOCUMENT_CARDS and "/" in r["key"]}
+
+
 def scope_of(cfg, built_catalogue, round_items=()):
-    """{"lines": {line id: [reasons]}, "out": {reason: count}}: (a) the lines of the current test version's documents,
-    (b) the lines with an owner save, (c) the round's lines; every other line counted out by reason."""
+    """{"lines": {line id: [reasons]}, "out": {reason: count}, "apart": {reason: count}, "documents": [doc]}:
+    (a) the lines of the current test version's documents (the documents of its rows, of the test-role lines, and of
+    its held-out entries matched to a test line by id or by label), (b) the lines with an owner save of any kind,
+    (c) the round's lines; teacher lines and held documents' lines stated apart; every other line counted out by
+    reason. Documents: those of the desk's lines, the held ones, and those with a document-level save."""
     tests_home = records_home(cfg, "tests")
     current = testset.current(tests_home)
-    ids = set()
+    lines = built_catalogue.lines
+    test_docs = {x["doc"] for x in lines.values() if x["role"] in desk.TEST_ROLES}
     if current:
         rows, version = testset.read_version(tests_home, current)
-        ids = {r["id"] for r in rows} | {x["id"] for x in version.get("left_out", [])}
-    lines = built_catalogue.lines
-    test_docs = {x["doc"] for i, x in lines.items() if i in ids or x["role"] in desk.TEST_ROLES}
+        test_docs |= {lines[r["id"]]["doc"] for r in rows if r["id"] in lines}
+        matched, _ = desk.resolve_left_out(lines, version.get("left_out", []))
+        test_docs |= {lines[i]["doc"] for i in matched}
     rounds = {}
     for item in round_items:
         rounds.setdefault(item["line"], []).append(f"round: {item['reason']}")
-    on, out = {}, {}
+    on, out, apart = {}, {}, {}
     for line_id, line in sorted(lines.items()):
         if desk.is_teacher_line(line):
-            reason = "a teacher line: nothing is asked of the teacher"
-        elif line["role"] == "held":
-            reason = "a line of a held document (shown by document)"
-        else:
-            why = []
-            if line["doc"] in test_docs:
-                why.append(f"a line of a test document of {current}" if current else "a line of a test document")
-            if line.get("saves"):
-                why.append("the owner saved or flagged it")
-            why += rounds.get(line_id, [])
-            if why:
-                on[line_id] = why
-                continue
-            reason = f"a {line['role']} line with no owner save, not in a round"
+            apart["teacher lines (nothing is asked of the teacher)"] = apart.get(
+                "teacher lines (nothing is asked of the teacher)", 0) + 1
+            continue
+        if line["role"] == "held":
+            apart["lines of held documents (shown by document)"] = apart.get(
+                "lines of held documents (shown by document)", 0) + 1
+            continue
+        why = []
+        if line["doc"] in test_docs:
+            why.append(f"a line of a test document of {current}" if current else "a line of a test document")
+        if line.get("saves"):
+            why.append("the owner saved or flagged it")
+        why += rounds.get(line_id, [])
+        if why:
+            on[line_id] = why
+            continue
+        reason = f"a {line['role']} line with no owner save, not in a round"
         out[reason] = out.get(reason, 0) + 1
-    return {"lines": on, "out": out}
+    all_docs = {p["doc"] for p in built_catalogue.pages.values()}
+    held_docs = {x["doc"] for x in lines.values() if x["role"] == "held"}
+    documents = ({lines[i]["doc"] for i in on} | held_docs | document_saves(cfg)) & all_docs
+    return {"lines": on, "out": out, "apart": apart, "documents": sorted(documents)}
 
 
 # --- Hints ------------------------------------------------------------------------------------------------------------
@@ -116,7 +138,7 @@ def make_hints(cfg, model_run, name, round_path=None):
     _write_json(folder / "hints.json", hints)
     record = {"name": name, "model_sha256": model.hash(), "model": getattr(model, "name", None), **extra,
               "train_run": str(model_run), "catalogue": last.name, "lines": len(hints),
-              "scope": {"lines": len(scope["lines"]), "out": scope["out"],
+              "scope": {"lines": len(scope["lines"]), "out": scope["out"], "apart": scope["apart"],
                         "round": _sha(Path(round_path).read_bytes()) if round_path else None},
               "package": release.stamp(),
               "made_at": datetime.now(timezone.utc).isoformat()}
@@ -170,9 +192,10 @@ def desk_sha(record):
     return _sha(text.encode("utf-8"))
 
 
-def scope_exits(previous, scope, exits_path):
-    """The previous desk's lines that leave the scope: each needs a recorded exit ([{"line", "reason"}]); -> (the
-    exits with their labels, the card ids that may leave)."""
+def scope_exits(previous, scope, exits_path, built_catalogue):
+    """The previous desk's lines that leave the scope: each needs a recorded exit ([{"line", "reason"}]). A document
+    left with no desk line and no document save leaves with its two cards, by the reason of its lines' exit; ->
+    (the line exits with their labels, the document exits, the card ids that may leave)."""
     exits = _json(exits_path) if exits_path else []
     before = {c["line_id"]: c["line"] for c in (previous or {}).get("desk", {}).get("cards", {}).values()
               if c.get("line_id")}
@@ -188,8 +211,25 @@ def scope_exits(previous, scope, exits_path):
         labels = ", ".join(before[i] for i in leaving[:10])
         raise DeskError(f"{len(leaving)} lines leave the desk's scope without a recorded reason: {labels} "
                         "(--scope-exits FILE)")
-    cards = [i for i, c in previous["desk"]["cards"].items() if c.get("line_id") in named] if previous else []
-    return [{"line": i, "label": before[i], "reason": r} for i, r in named.items()], cards
+    if not previous:
+        return [], [], []
+    cards = [i for i, c in previous["desk"]["cards"].items() if c.get("line_id") in named]
+    by_doc = {}
+    for line_id, reason in named.items():
+        line = built_catalogue.lines.get(line_id)
+        if line is not None:
+            by_doc.setdefault(line["doc"], reason)
+    documents, kept = [], set(scope["documents"])
+    for card_id in sorted(previous["desk"]["cards"]):
+        kind, _, doc = card_id.partition("/")
+        if kind not in DOCUMENT_CARDS or doc in kept:
+            continue
+        if doc not in by_doc:
+            raise DeskError(f"document {doc} leaves the desk ({card_id}) without a recorded reason: none of its "
+                            "lines has a recorded exit")
+        documents.append({"card": card_id, "document": doc, "reason": by_doc[doc]})
+        cards.append(card_id)
+    return [{"line": i, "label": before[i], "reason": r} for i, r in named.items()], documents, cards
 
 
 def check_budget(made):
@@ -220,7 +260,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
     tests_home = records_home(cfg, "tests")
     previous = newest_version(cfg)
     scope = scope_of(cfg, built_catalogue, load_round(built_catalogue, round_path))
-    exits, left = scope_exits(previous, scope, exits_path)
+    exits, document_exits, left = scope_exits(previous, scope, exits_path, built_catalogue)
     made = desk.build(cfg, built_catalogue, tests_home, json.loads(hints_bytes),
                       previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left)
     total = check_budget(made)
@@ -246,8 +286,11 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "inputs": inputs, "changed": changed,
               "hints": {"name": hints_name, "model_sha256": hints_record["model_sha256"], "sha256": _sha(hints_bytes)},
               "sections": made.record["sections"], "counts": made.counts, "refresh": made.refresh,
-              "scope": {"lines": len(scope["lines"]), "out": scope["out"],
-                        "round": Path(round_path).name if round_path else None, "exits": exits},
+              "scope": {"lines": len(scope["lines"]), "out": scope["out"], "apart": scope["apart"],
+                        "documents": len(scope["documents"]),
+                        "round": Path(round_path).name if round_path else None, "exits": exits,
+                        "document_exits": document_exits},
+              "held_out": {"apart": made.held_out.get("apart", {})}, "pictures": {"max_side": named_desk.SCREEN, "count": len(made.pictures)},
               "bytes": total, "budget": DESK_BUDGET,
               "files": desk.page_files(folder), "desk_json": desk.desk_json_sha(folder), "package": release.stamp(),
               "built_at": datetime.now(timezone.utc).isoformat()}
@@ -310,6 +353,8 @@ def calls_of(folder, files_now):
     calls, size = [[]], 0
     for rel in order:
         n = (Path(folder) / rel).stat().st_size
+        if n > CALL_LIMIT["bytes"]:
+            raise DeskError(f"{rel} is {n} bytes, over the {CALL_LIMIT['bytes']} bytes of one publish call")
         if calls[-1] and (len(calls[-1]) >= CALL_LIMIT["files"] or size + n > CALL_LIMIT["bytes"]):
             calls.append([])
             size = 0
@@ -327,7 +372,8 @@ def publish_set(cfg, name):
     out = {"slug": page["slug"], "url": page["url"], "desk": name, "desk_version": record["desk_version"],
            "desk_json": record["desk_json"],
            "files": [{"as": rel, "path": str(folder / rel), "sha256": sha} for rel, sha in sorted(now.items())],
-           "calls": calls_of(folder, now), "call_limit": CALL_LIMIT}
+           "calls": calls_of(folder, now), "call_limit": CALL_LIMIT,
+           "remove": sorted(set((newest_version(cfg) or {}).get("files", {})) - set(now))}
     _write_json(folder / "publish.json", out)
     return out
 

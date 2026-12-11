@@ -116,7 +116,8 @@ def test_desk_hints_from_a_model_and_its_job(live, capsys):
     folder = live["out"] / "desk-hints" / "h1"
     hints = json.loads((folder / "hints.json").read_text(encoding="utf-8"))
     assert set(hints) == set(desk_production.scope_of(live["cfg"], live["catalogue"])["lines"])   # the scope (rel. 32)
-    line_id, line = next(iter(live["catalogue"].lines.items()))
+    line_id = sorted(desk_production.scope_of(live["cfg"], live["catalogue"])["lines"])[0]   # a line in scope
+    line = live["catalogue"].lines[line_id]
     assert hints[line_id] == {"cut": line["current_cut"], "text": "planted reading", "model_sha256": "f" * 64}
     record = json.loads((folder / "hints_record.json").read_text(encoding="utf-8"))
     assert record["model_sha256"] == "f" * 64 and record["lines"] == len(hints) and record["name"] == "h1"

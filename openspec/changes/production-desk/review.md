@@ -26,3 +26,30 @@ After the fixes, these faults were planted one at a time and each was caught by 
 - extra live files ignored.
 
 One plant was not caught: removing store.js's try around `use()`. With the try gone, the throw stops store.js before it defines a store, so desk.js's own NOT SAVED fallback takes over and the owner still sees NOT SAVED. Both layers stay.
+
+# Independent review of release 32, the desk's scope (2026-12-11)
+
+A reader who did not write the change reviewed commits 1b9127c..3ad0103 from a fresh clone. Seven findings; all fixed
+in one commit, each with a planted-fault test.
+
+| # | Finding | Kind | What was done |
+|---|---|---|---|
+| 1 | A scope exit that empties a document blocked the build: its doctag/script cards vanished and "Documents shrinks by 2 cards without a recorded reason" was raised | high | The documents with a document-level save in the ledger keep their cards. A previous document with no line left on the desk leaves with its two cards, by the reason of its lines' exit (build.json `scope.document_exits`). A document leaving with no line exit is refused by name. Tests: `test_known_bad_a_scope_exit_that_empties_a_document`, `test_a_document_with_a_document_save_keeps_its_cards` |
+| 2 | Held-out entries keyed by label (the old test's kept-out lines carry id = label) never matched. The build raised whenever such entries existed (the real test_v2 case), and "left the test rows" entries pulled training documents in | medium | `desk.resolve_left_out`: by id, else by label; only a line of a test role counts (and adds its document). The rest is counted apart by reason ("a held-out test line with no catalogue line", "... whose line is now training", teacher), shown at the top of the page and in build.json `held_out.apart`. `check_held_out` compares only the matched entries. Test: `test_held_out_entries_keyed_by_label_or_with_no_line` |
+| 3 | The budget on real data | check | Real catalogue (read-only): 250 lines in scope (144 + 106), 166 documents (0 with a document save), about 832 cards, under the 1,500 budget, so the budget stays. Pictures at most SCREEN (1,600 px) on their longer side, as in the named desk (build.json `pictures.max_side`). Estimated from test_v2's 154 stored crops: the average falls from 221 KB to 167 KB and the largest to 0.49 MB, about 42 MB for 250 pictures. The hints read the full crop. Test: `test_pictures_at_screen_size_hints_on_the_full_crop` |
+| 4 | calls_of: a file over the call's bytes went through; nothing said which old files to take away | gap | A file over CALL_LIMIT bytes is refused. publish.json `remove` lists the previous recorded version's files this build no longer has. Test: `test_publish_calls_index_last_once_and_files_removed` (index.html last and once; the byte limit) |
+| 5 | The "not on the desk" count mixed teacher and held lines in | nit | `scope.apart` states them apart, also at the top of the page. Test: `test_teacher_and_held_lines_stated_apart_from_the_count` |
+| 6 | The first scoped build | check | No production desk version exists on the server (no records/desk_versions, no desk_page.toml, no output/desk; read-only check). The first build compares with nothing and refuses exits. Test: `test_the_first_scoped_build_has_nothing_to_compare` |
+| 7 | Weak tests | test gap | Test candidates, held-out lines, a flag-only line and a cut-fix-only line are on the desk (`test_test_candidates_held_out_flag_and_cut_fix_lines_are_on_it`). The hints test picks an in-scope line explicitly |
+
+After the fixes, these faults were planted one at a time and each was caught:
+- the document exits removed;
+- document saves left out;
+- held-out entries matched by id only;
+- the role check removed;
+- pictures at full size;
+- the call byte check removed;
+- `remove` emptied;
+- teacher lines counted in the out count.
+
+One more fact from the real data: all 126 held-out entries of test_v2 match no catalogue line, by id or by label. The desk states them apart (teacher 102, old-style 10, unanswered 6, excluded 6, unreadable 2).

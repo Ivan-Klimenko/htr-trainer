@@ -187,3 +187,195 @@ def test_hints_read_only_in_scope_lines(live, capsys):
     rnd = _round(live, [{"line": off["id"], "reason": "made-up: a round line to read"}])
     hints = _hints(live, capsys, "h2", "--round", str(rnd))
     assert off["id"] in hints and len(hints) == len(scope["lines"]) + 1
+
+
+# --- The second reader's findings (release 32, 2026-12-11) -------------------------------------------------------------
+
+def _publish(live, capsys, name, *extra, version="v-1", hints="h1"):
+    code, out = _build(live, capsys, name, *extra, hints=hints)
+    assert code == 0, out
+    assert _desk(live, capsys, "render", name)[0] == 0
+    if not (live["records"] / "desk_page.toml").exists():
+        assert _page_set(live, capsys)[0] == 0
+    assert _desk(live, capsys, "publish-set", name)[0] == 0
+    code, out = _desk(live, capsys, "published", name, "--artifact-version", version)
+    assert code == 0, out
+
+
+def _docv(live):
+    return next(x for x in _lines(live).values() if x["label"] == "docV/p1/l01")
+
+
+def test_known_bad_a_scope_exit_that_empties_a_document(live, capsys):
+    """desk: The desk has a scope"""
+    line = _docv(live)                                       # docV is on the desk only through this round line
+    rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
+    _publish(live, capsys, "d1", "--round", str(rnd))
+    _, record, _ = _record(live, "d1")
+    assert {"doctag/docV", "script/docV"} <= set(record["cards"])
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": line["id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
+    code, out = _build(live, capsys, "d2", "--scope-exits", str(exits))
+    assert code == 0, out
+    build, record, _ = _record(live, "d2")
+    assert "doctag/docV" not in record["cards"] and "script/docV" not in record["cards"]
+    assert build["scope"]["document_exits"] == [
+        {"card": "doctag/docV", "document": "docV", "reason": "made-up: the round ended"},
+        {"card": "script/docV", "document": "docV", "reason": "made-up: the round ended"}]
+
+
+def test_a_document_with_a_document_save_keeps_its_cards(live, capsys):
+    """desk: The desk has a scope"""
+    from conftest import add_saves
+
+    line = _docv(live)
+    rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
+    _publish(live, capsys, "d1", "--round", str(rnd))
+    add_saves(live["data"], live["records"] / "ledger", "tags",
+              [("doctag/docV", "2026-12-11T09:00:00Z", {"tag": "script", "value": "Georgian"})], "docv_tag")
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": line["id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
+    code, out = _build(live, capsys, "d2", "--scope-exits", str(exits))
+    assert code == 0, out
+    build, record, _ = _record(live, "d2")
+    assert {"doctag/docV", "script/docV"} <= set(record["cards"]) and build["scope"]["document_exits"] == []
+
+
+def _with_left_out(monkeypatch, change):
+    """The current test version read with its held-out entries changed by `change(left_out, lines)`."""
+    from ghtr import testset
+
+    real = testset.read_version
+
+    def read(home, name):
+        rows, version = real(home, name)
+        return rows, {**version, "left_out": change([dict(x) for x in version["left_out"]])}
+
+    monkeypatch.setattr(testset, "read_version", read)
+
+
+def test_held_out_entries_keyed_by_label_or_with_no_line(live, capsys, monkeypatch):
+    """desk: The desk has a scope"""
+    from ghtr import desk
+
+    off = next(x for x in _lines(live).values() if x["label"] == "docA/p1/l04")       # training, no save
+
+    def change(left_out):
+        for x in left_out:
+            x["id"] = x["label"]                                        # the old test's kept-out lines: id = label
+        return left_out + [{"id": "old/p9/l99", "label": "old/p9/l99", "state": "teacher", "reason": "made-up"},
+                           {"id": off["id"], "label": off["label"], "state": "left the test rows",
+                            "reason": "made-up: its document is training now"}]
+
+    _with_left_out(monkeypatch, change)
+    code, out = _build(live, capsys, "d1")
+    assert code == 0, out
+    build, record, folder = _record(live, "d1")
+    assert build["held_out"]["apart"] == {desk.HELD_OUT_NO_LINE: 1,
+                                          "a held-out test line whose line is now training": 1}
+    assert off["id"] not in _lines_on(record)                          # never pulled onto the desk by that entry
+    assert f"1 held out: {desk.HELD_OUT_NO_LINE}" in (folder / "index.html").read_text(encoding="utf-8")
+    result = desk.render(folder)
+    assert result["problems"] == []
+    assert any("held out of the test" in text for cid, text in result["shown"].items() if "docT/p1/l01" in cid)
+
+
+def test_pictures_at_screen_size_hints_on_the_full_crop(live, capsys, monkeypatch):
+    """desk: The desk has a scope"""
+    import io
+
+    from PIL import Image
+
+    from ghtr import named_desk, reading
+
+    sizes = []
+
+    class Sizes(PlantedModel):
+        def read(self, pictures):
+            sizes.extend(max(p.size) for p in pictures)
+            return super().read(pictures)
+
+    monkeypatch.setattr(reading, "model_of", lambda cfg, run: (Sizes(), "T", "the model trained on", {"card": None}))
+    monkeypatch.setattr(named_desk, "SCREEN", 50)
+    assert _build(live, capsys, "d1")[0] == 0
+    build, _, folder = _record(live, "d1")
+    assert build["pictures"]["max_side"] == 50
+    shown = [max(Image.open(io.BytesIO(p.read_bytes())).size) for p in (folder / "pictures").iterdir()]
+    assert shown and max(shown) <= 50
+    assert max(sizes) > 50                                              # the hints read the full crop
+
+
+def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypatch):
+    """desk: The desk has a scope"""
+    from ghtr import desk_production
+
+    line = _docv(live)
+    rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
+    _publish(live, capsys, "d1", "--round", str(rnd))
+    first = json.loads((live["out"] / "desk" / "d1" / "publish.json").read_text(encoding="utf-8"))
+    assert first["remove"] == []
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": line["id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
+    monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 2, "bytes": 64 * 1024 * 1024})
+    assert _build(live, capsys, "d2", "--scope-exits", str(exits))[0] == 0
+    assert _desk(live, capsys, "render", "d2")[0] == 0
+    assert _desk(live, capsys, "publish-set", "d2")[0] == 0
+    publish = json.loads((live["out"] / "desk" / "d2" / "publish.json").read_text(encoding="utf-8"))
+    flat = [x for call in publish["calls"] for x in call]
+    assert flat.count("index.html") == 1 and publish["calls"][-1][-1] == "index.html"
+    gone = f"pictures/{line['id'].replace(':', '_')}.png"
+    assert publish["remove"] == [gone] and gone not in flat
+    monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 250, "bytes": 10})
+    code, out = _desk(live, capsys, "publish-set", "d2")
+    assert code != 0 and "over the 10 bytes of one publish call" in out
+
+
+def test_teacher_and_held_lines_stated_apart_from_the_count(live):
+    """desk: The desk has a scope"""
+    import copy
+
+    from ghtr import desk_production
+
+    cat = copy.deepcopy(live["catalogue"])
+    a, b = (x for x in cat.lines.values() if x["role"] == "training" and not x["saves"])
+    a["role"], b["role"] = "teacher training", "held"
+    scope = desk_production.scope_of(live["cfg"], cat)
+    assert scope["apart"] == {"teacher lines (nothing is asked of the teacher)": 1,
+                              "lines of held documents (shown by document)": 1}
+    assert len(scope["lines"]) + sum(scope["out"].values()) + sum(scope["apart"].values()) == len(cat.lines)
+    assert all("teacher" not in r and "held" not in r for r in scope["out"])
+
+
+def test_the_first_scoped_build_has_nothing_to_compare(live, capsys):
+    """desk: The desk has a scope"""
+    assert not (live["records"] / "desk_versions").exists()
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": _docv(live)["id"], "reason": "made-up"}]), encoding="utf-8")
+    code, out = _build(live, capsys, "d0", "--scope-exits", str(exits))
+    assert code != 0 and "is not on the previous desk" in out
+    code, out = _build(live, capsys, "d1")
+    assert code == 0 and "desk v1" in out, out
+    build, _, _ = _record(live, "d1")
+    assert build["previous"] is None and build["changed"] == ["first version"] and build["scope"]["exits"] == []
+
+
+def test_test_candidates_held_out_flag_and_cut_fix_lines_are_on_it(live, capsys):
+    """desk: The desk has a scope"""
+    import copy
+
+    from ghtr import desk_production
+
+    flagged = next(x for x in _lines(live).values() if x["label"] == "docA/p1/l03")
+    assert [s["kind"] for s in flagged["saves"]] == ["flag"]
+    held_out = next(x for x in _lines(live).values() if x["label"] == "docT/p1/l01")   # left out: unanswered
+    assert _build(live, capsys, "d1")[0] == 0
+    _, record, _ = _record(live, "d1")
+    assert {flagged["id"], held_out["id"]} <= _lines_on(record)
+    cat = copy.deepcopy(live["catalogue"])                     # a test candidate (its document becomes a test one)
+    a = next(x for x in cat.lines.values() if x["role"] == "training" and not x["saves"])
+    a["role"] = "test candidate"
+    assert a["id"] in desk_production.scope_of(live["cfg"], cat)["lines"]
+    cat = copy.deepcopy(live["catalogue"])                     # a line whose only save is a cut fix
+    b = next(x for x in cat.lines.values() if x["role"] == "training" and not x["saves"])
+    b["saves"] = [{"kind": "cut fix", "key": f"cutfix/{b['label']}"}]
+    assert desk_production.scope_of(live["cfg"], cat)["lines"][b["id"]] == ["the owner saved or flagged it"]

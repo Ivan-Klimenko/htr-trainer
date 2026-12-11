@@ -91,7 +91,7 @@
   const root = document.getElementById("desk");
   root.appendChild(el("p", { "class": "counts" },
     "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"] +
-    (data.counts["not on the desk text"] ? "; " + data.counts["not on the desk text"] : "")));
+    ((data.counts.top || []).length ? "; " + data.counts.top.join("; ") : "")));
   for (const card of data.cards) {
     const node = render(card);
     if (node) root.appendChild(node);

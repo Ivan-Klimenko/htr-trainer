@@ -91,13 +91,21 @@ export `ledger sync` reads, keeping the package's collections and dropping every
 - **THEN** the ledger holds one save with the key and text, routed to its line
 
 ### Requirement: The desk has a scope
-The desk SHALL hold (a) every line of a test document of the current test version, (b) every line with an owner save
-in the ledger and (c) the lines of a named round file (`--round FILE`: {"cards": [{"line", "reason"}]}), each card
-stating why it is on the desk, plus the document tag and script tag cards of those lines' documents and the message
-box; every other line SHALL get no card and no hint and be counted by reason in build.json and at the top of the page.
+The desk SHALL hold (a) every line of a test document of the current test version (the documents of its rows, of the
+test-role lines, and of its held-out entries matched to a test line by id or by label), (b) every line with an owner
+save of any kind in the ledger and (c) the lines of a named round file (`--round FILE`: {"cards": [{"line",
+"reason"}]}), each card stating why it is on the desk, plus the document tag and script tag cards of those lines'
+documents, of held documents and of documents with a document-level save, and the message box; every other line SHALL
+get no card and no hint and be counted by reason in build.json and at the top of the page, with teacher lines and held
+documents' lines stated apart from that count. Held-out entries that match no test line on the desk (no catalogue
+line, a teacher line, a line now of another role) SHALL be counted apart, not compared with the cards. Pictures SHALL
+be at most the named desk's screen size on their longer side (stated in build.json); hints read the full crop.
 `ghtr desk hints` SHALL read only the lines in scope. A build over the budget (cards, page bytes, a picture's bytes)
 SHALL be refused before anything is written, and the publish set SHALL be split into calls within the artifact limits
-(files and bytes a call). A line leaving the scope SHALL need a recorded reason (`--scope-exits FILE`).
+(files and bytes a call; a file over a call's bytes is refused), index.html last and once, with the previous version's
+files this build no longer has listed to remove. A line leaving the scope SHALL need a recorded reason
+(`--scope-exits FILE`); a document left with no desk line and no document save leaves with its cards by that reason.
+The first build has nothing to compare and takes no exits.
 
 - **Source:** the real catalogue (45,100 lines, 2026-12-03): a card and a hint for every line is neither a page nor a
   night's GPU time; the coordinator's default scope, to be stated to the owner (2026-12-11); the baseline requirement
@@ -105,7 +113,11 @@ SHALL be refused before anything is written, and the publish set SHALL be split 
 - **Test:** `test_a_training_line_without_saves_is_off_the_desk`, `test_a_line_the_owner_saved_is_on_it`,
   `test_a_round_file_adds_lines_with_their_reason`, `test_known_bad_an_over_budget_scope_is_refused`,
   `test_publish_set_is_split_into_calls_within_the_artifact_limits`,
-  `test_known_bad_a_line_leaving_the_scope_without_a_reason`, `test_hints_read_only_in_scope_lines`.
+  `test_known_bad_a_line_leaving_the_scope_without_a_reason`, `test_hints_read_only_in_scope_lines`,
+  `test_known_bad_a_scope_exit_that_empties_a_document`, `test_a_document_with_a_document_save_keeps_its_cards`,
+  `test_held_out_entries_keyed_by_label_or_with_no_line`, `test_pictures_at_screen_size_hints_on_the_full_crop`,
+  `test_publish_calls_index_last_once_and_files_removed`, `test_teacher_and_held_lines_stated_apart_from_the_count`,
+  `test_the_first_scoped_build_has_nothing_to_compare`, `test_test_candidates_held_out_flag_and_cut_fix_lines_are_on_it`.
 
 #### Scenario: Known-bad: a round ends and its lines vanish
 - **WHEN** the next build has no round file and no recorded exits for the round's lines
