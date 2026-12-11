@@ -31,7 +31,8 @@ def _git(repo, *args):
 def _init(repo, message):
     """A new repository with everything in it as one commit (a made-up committer, no address)."""
     for args in (["init", "-q", "-b", "main"], ["config", "user.email", "tester"], ["config", "user.name", "tester"],
-                 ["add", "-A"], ["commit", "-qm", message]):
+                 ["config", "core.hooksPath", ".githooks"],     # release 33: a release is built with the hook active
+                 ["add", "-A"], ["commit", "--no-verify", "-qm", message]):
         _git(repo, *args)
     return repo
 
@@ -53,7 +54,7 @@ def _set_number(repo, number):
     start = text.index('version = "')
     end = text.index('"', start + len('version = "'))
     (repo / "pyproject.toml").write_text(text[:start] + f'version = "{number}' + text[end:], encoding="utf-8")
-    _git(repo, "commit", "-qam", f"number {number}")
+    _git(repo, "commit", "--no-verify", "-qam", f"number {number}")
 
 
 def _env():
