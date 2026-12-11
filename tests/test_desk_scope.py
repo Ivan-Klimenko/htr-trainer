@@ -307,7 +307,7 @@ def test_pictures_at_screen_size_hints_on_the_full_crop(live, capsys, monkeypatc
 
 def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypatch):
     """desk: The desk has a scope"""
-    from ghtr import desk_production
+    from ghtr import desk_production, names
 
     line = _docv(live)
     rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
@@ -323,7 +323,7 @@ def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypat
     publish = json.loads((live["out"] / "desk" / "d2" / "publish.json").read_text(encoding="utf-8"))
     flat = [x for call in publish["calls"] for x in call]
     assert flat.count("index.html") == 1 and publish["calls"][-1][-1] == "index.html"
-    gone = f"pictures/{line['id'].replace(':', '_')}.png"
+    gone = names.picture_path(line["id"])
     assert publish["remove"] == [gone] and gone not in flat
     monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 250, "bytes": 10})
     code, out = _desk(live, capsys, "publish-set", "d2")

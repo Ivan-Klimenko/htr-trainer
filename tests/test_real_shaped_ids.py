@@ -14,8 +14,6 @@ import pytest
 
 from test_desk_production import _desk, live  # noqa: F401  (the sample with a catalogue, a test and a planted model)
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 35 (2026-12-11)")
-
 SHA = hashlib.sha256(b"a made-up page").hexdigest()
 SRC = Path(__file__).resolve().parent.parent / "src" / "ghtr"
 

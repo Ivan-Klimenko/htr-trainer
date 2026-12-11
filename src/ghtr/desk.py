@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import ledger, oldtest, release, routing, testset
 from .named_desk import NAMED_BUDGET  # noqa: F401  (the desk for named lines: its default budget)
+from .names import picture_path
 from .pages_layout import page_store
 from .script import script_of
 from .split import TEST_ROLES
@@ -174,7 +175,7 @@ def line_cards(line, hints, version_left):
     section, group = section_of(line)
     common = {"line": line["label"], "line_id": line["id"], "document": line["doc"], "section": section,
               "group": group, "about": line["label"], "cut": line["current_cut"],
-              "picture": f"pictures/{line['id'].replace(':', '_')}.png"}
+              "picture": picture_path(line["id"])}       # flat and safe (release 35)
     kinds = answer_kinds(line)
     answer = {**common, "kind": kinds[0] if kinds else None, "role": "answer", "hint": hint, "prefill": prefill_of(line, hint),
               "desk_state": desk_state(line), "saved": "✓" if desk_state(line) == "saved" else None,
@@ -354,7 +355,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
             if scope is not None:
                 card["scope"] = "; ".join(scope["lines"][line["id"]])
             cards[card["id"]] = card
-        pictures[f"pictures/{line['id'].replace(':', '_')}.png"] = screen_png(oldtest.current_picture(line, pages,
+        pictures[picture_path(line["id"])] = screen_png(oldtest.current_picture(line, pages,
                                                                                                          crops))
     refresh = refresh_queue({x["id"]: x for x in built_lines}, hints)
     docs = {p["doc"] for p in catalogue.pages.values()}
@@ -454,6 +455,9 @@ def write(folder, built):
     """The page's files: index.html with the desk's data inside, desk.js, the line pictures, desk.json."""
     folder = Path(folder)
     (folder / "pictures").mkdir(parents=True)
+    nested = [rel for rel in built.pictures if rel.count("/") != 1 or not rel.startswith("pictures/")]
+    if nested:                                       # release 35: a picture lies directly in pictures/
+        raise ValueError(f"{nested[0]}: not a flat picture name under pictures/")
     for rel, data in built.pictures.items():
         (folder / rel).write_bytes(data)
     data = json.dumps(page_data(built), ensure_ascii=False).replace("</", "<\\/")

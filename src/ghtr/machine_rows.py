@@ -6,6 +6,7 @@ from collections import Counter
 
 from . import script
 from .cuts import PICTURE_KIND
+from .names import picture_path
 from .pictures import baseline_of, ends_named, line_picture, row_ends
 from .real_rows import mask_of
 from .split import TRAINING_ROLES
@@ -85,7 +86,7 @@ def make_machine_row(line, reading, params, pages_dir, mask_rule=machine_mask, p
     mask = sorted(mask_of(reading["text"]) + mask_rule(doubt, reading["text"], params["arbiter_masks"]))
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": reading["text"],
            "cut": line["current_cut"], "page": line["page_names"][0], "outline": outline, "baseline": baseline,
-           "picture": f"pictures/{line['id'].replace(':', '_')}.png",
+           "picture": picture_path(line["id"]),
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": reading["kind"],
            "method": reading["method"], "writer": reading["writer"], "doubt": doubt,
            "reading_doubt": list(reading.get("doubt") or []),

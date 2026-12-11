@@ -10,6 +10,9 @@ exactly the files of the publish set, to the page the set names.
 """
 import hashlib
 import json
+import os
+import shutil
+import tempfile
 import tomllib
 from datetime import datetime, timezone
 from importlib.resources import files
@@ -17,7 +20,7 @@ from pathlib import Path
 
 from . import catalogue, desk, ledger, named_desk, reading, release, testset
 from .owner_sources import require_words
-from .roots import create_record, existing_run, latest_run, planned_run, records_home, run_folder
+from .roots import RunNameUsed, create_record, existing_run, latest_run, planned_run, records_home, run_folder
 
 PAGE_RECORD = "desk_page.toml"
 VERSIONS = "desk_versions"
@@ -278,7 +281,27 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None}
     if previous is not None and previous["inputs"] == inputs:
         return None, previous
-    folder = run_folder(cfg, "desk", name)
+    folder = planned_run(cfg, "desk", name)
+    if folder.exists():
+        raise RunNameUsed(f"run name already used: desk/{name}")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    # release 35: written into a hidden sibling and moved into place only when every file is written; a failed build
+    # leaves nothing under the desk's name (its own half-written sibling goes with it)
+    work = Path(tempfile.mkdtemp(prefix=f".{name}.being-built-", dir=folder.parent))
+    try:
+        record = _write_build(work, made, inputs, previous, name, hints_name, hints_record, hints_bytes, scope,
+                              round_path, exits, document_exits, total)
+        if folder.exists():
+            raise RunNameUsed(f"run name already used: desk/{name}")
+        os.rename(work, folder)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return record, folder
+
+
+def _write_build(folder, made, inputs, previous, name, hints_name, hints_record, hints_bytes, scope, round_path, exits,
+                 document_exits, total):
     desk.write(folder, made)
     changed = (sorted(k for k in inputs if inputs[k] != previous["inputs"].get(k)) if previous
                else ["first version"])
@@ -295,7 +318,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "files": desk.page_files(folder), "desk_json": desk.desk_json_sha(folder), "package": release.stamp(),
               "built_at": datetime.now(timezone.utc).isoformat()}
     _write_json(folder / "build.json", record)
-    return record, folder
+    return record
 
 
 # --- The page and the publish set -------------------------------------------------------------------------------------

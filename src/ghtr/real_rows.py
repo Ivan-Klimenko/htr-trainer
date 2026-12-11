@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import script
 from .cuts import PICTURE_KIND
+from .names import picture_path
 from .pictures import baseline_of, line_picture, row_ends
 from .pages import NEAR_COPY_BITS, dhash, distance
 from . import split as split_roles
@@ -175,7 +176,7 @@ def make_row(line, weights, pages_dir, kind=PICTURE_KIND, picture_of=None, ends_
     picture = (picture_of or default_picture(pages_dir, ends_rule))(line, cut, outline, kind, baseline)
     row = {"id": line["id"], "label": line["label"], "doc": line["doc"], "text": text, "cut": cut, "baseline": baseline,
            "page": line["page_names"][0], "outline": outline,
-           "picture": f"pictures/{line['id'].replace(':', '_')}.png",
+           "picture": picture_path(line["id"]),
            "picture_sha256": hashlib.sha256(picture).hexdigest(), "label_source": "owner",
            "weight": weights[weight_name], "weight_name": weight_name, "mask": mask_of(text),
            "script": script.script_of(text)}
