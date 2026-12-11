@@ -264,8 +264,8 @@ def cmd_rehearse(args):
         raise models.ModelError("level 2 on the package's sample needs --base: a registered base's record")
     # the machine lives in a temporary directory removed at the end, also on failure (release 9); the browser's own
     # temporary folders go inside it too; the report is copied out first, into the current folder
-    if args.work:                                   # release 34: the 0.2.72 acceptance named a folder nothing made
-        Path(args.work).mkdir(parents=True, exist_ok=True)
+    if args.work:                                   # release 34: the 0.2.72 acceptance named a folder nothing made;
+        Path(args.work).mkdir(exist_ok=True)        # the last folder only: a mistyped parent still fails loudly
     with tempfile.TemporaryDirectory(prefix="ghtr-rehearse-", dir=args.work) as machine:
         scratch = Path(machine) / "tmp"
         scratch.mkdir()

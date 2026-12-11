@@ -249,6 +249,10 @@ def accept_job(project, version, workers=ACCEPT_WORKERS, tmp=None, number=None):
                            "refuse the job; write it with the release's own ghtr")
     if not isinstance(workers, int) or not 1 <= workers <= MOST_WORKERS:
         raise ReleaseError(f"--workers {workers}: from 1 to {MOST_WORKERS} (the server's 16 cores)")
+    for option, given in (("--project", project), ("--tmp", tmp)):       # release 34 review: explicit paths only
+        if given is not None and not str(given).startswith("/"):
+            raise ReleaseError(f"{option} {given}: give an absolute path; every step works inside the release's "
+                               "checkout, where a relative path would name a folder under the checkout")
     project, name = str(project).rstrip("/"), f"accept-cpu-{version}"
     checkout, out = f"{project}/accept-{version}", f"{project}/output/{name}"
     scratch = (f"{str(tmp).rstrip('/')}/ghtr-accept-{version}" if tmp      # outside the project: only when asked

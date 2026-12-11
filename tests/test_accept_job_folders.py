@@ -70,7 +70,39 @@ def test_rehearse_makes_its_work_folder(tmp_path, monkeypatch):
 
     monkeypatch.delenv("GHTR_CONFIG", raising=False)
     monkeypatch.setattr(config, "sample_config", reached)   # stop once the machine's folder is made
-    work = tmp_path / "a" / "b" / "rehearse1"
+    work = tmp_path / "rehearse1"
     with pytest.raises(Reached):
         main(["rehearse", "--work", str(work)])
     assert work.is_dir() and list(work.iterdir()) == []      # made; the machine inside it removed again
+
+
+def test_rehearse_makes_only_the_last_folder(tmp_path, monkeypatch):
+    """release: Every folder the acceptance job names exists before its step runs"""
+    from ghtr import config
+    from ghtr.cli import main
+
+    monkeypatch.delenv("GHTR_CONFIG", raising=False)
+    monkeypatch.setattr(config, "sample_config", lambda *a, **k: pytest.fail("the machine was made"))
+    planted = tmp_path / "mistyped-project" / "output" / "rehearse1"       # a parent nothing made: fails loudly
+    with pytest.raises(FileNotFoundError):
+        main(["rehearse", "--work", str(planted)])
+    assert not (tmp_path / "mistyped-project").exists()
+
+
+@pytest.mark.parametrize("option, value", [("project", "proj"), ("project", "./proj"), ("tmp", "scratch")])
+def test_the_job_refuses_a_relative_path(option, value):
+    """release: Every folder the acceptance job names exists before its step runs"""
+    from ghtr import release
+
+    given = {"project": "/proj", "tmp": None, option: value}
+    with pytest.raises(release.ReleaseError, match="give an absolute path"):
+        release.accept_job(given["project"], V, tmp=given["tmp"])
+
+
+def test_the_command_refuses_a_relative_project(tmp_path, capsys):
+    """release: Every folder the acceptance job names exists before its step runs"""
+    from ghtr.cli import main
+
+    out = tmp_path / "job.json"
+    assert main(["release", "accept-job", "--version", V, "--project", "proj", "--out", str(out)]) == 2
+    assert "give an absolute path" in capsys.readouterr().err and not out.exists()
