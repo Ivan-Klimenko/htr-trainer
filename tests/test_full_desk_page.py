@@ -21,8 +21,6 @@ import pytest
 
 from test_desk_production import _desk, made_live  # noqa: F401  (the sample, by command, with a planted model)
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 36 (2026-12-12)")
-
 CAPTURE = """window.__saves = [];
 window.deskStore = {
   log: async (s) => { window.__saves.push(JSON.parse(JSON.stringify(s))); },
@@ -296,11 +294,11 @@ def test_a_touch_drag_saves_the_dragged_corners(live, capsys):
     card = _cut_card(_cards(folder))
     with _page(folder, touch=True) as page:
         k = _page_pixels_per_css_pixel(page, card)
-        _touch_drag(page, card["id"], "2", -20, 10)                       # the bottom-right corner, by a finger
+        _touch_drag(page, card["id"], "2", -20, -6)                       # the bottom-right corner, by a finger
         page.tap(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 1")
         [save] = page.evaluate("window.__saves")
-    assert _close(save["fields"]["corners"], _expected(card, k, {2: (-20, 10)})), (save, card["corners"])
+    assert _close(save["fields"]["corners"], _expected(card, k, {2: (-20, -6)})), (save, card["corners"])
 
 
 def test_the_saved_corners_become_the_line_cut_through_the_ledger(live, capsys):
@@ -311,7 +309,7 @@ def test_the_saved_corners_become_the_line_cut_through_the_ledger(live, capsys):
     folder = _built(live, capsys)
     card = _cut_card(_cards(folder))
     with _page(folder) as page:
-        _mouse_drag(page, card["id"], "1", 16, -8)
+        _mouse_drag(page, card["id"], "1", -16, 8)                       # inwards: a corner stays on the page
         page.click(f'[data-card="{card["id"]}"] button[data-label="Save cut"]')
         page.wait_for_function("window.__saves.length === 1")
         [save] = page.evaluate("window.__saves")
@@ -452,9 +450,9 @@ def test_open_cards_first_then_done_with_tallies(live, capsys):
         assert tally == {"open": sum(1 for s in statuses.values() if s == "open"),
                          "done": sum(1 for s in statuses.values() if s == "done")}
         by_id = {c["id"]: c for c in data["cards"]}
-        places = [(by_id[cid]["section"], by_id[cid]["group"], by_id[cid]["chip"]) for cid, part in order
-                  if part == "open"]
-        assert places == sorted(places)                                           # by section → group → chip
+        places = [(desk.section_rank(by_id[cid]["section"]), by_id[cid]["group"], by_id[cid]["chip"])
+                  for cid, part in order if part == "open"]
+        assert places == sorted(places)                   # by section (the test first, documents last) → group → chip
         card = next(c for c in data["cards"] if c["kind"] == "read" and c["status"] == "open")
         sel = f'[data-card="{card["id"]}"]'
         page.fill(f'{sel} input[name="text"]', "the owner's text")

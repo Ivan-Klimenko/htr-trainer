@@ -323,8 +323,8 @@ def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypat
     publish = json.loads((live["out"] / "desk" / "d2" / "publish.json").read_text(encoding="utf-8"))
     flat = [x for call in publish["calls"] for x in call]
     assert flat.count("index.html") == 1 and publish["calls"][-1][-1] == "index.html"
-    gone = names.picture_path(line["id"])
-    assert publish["remove"] == [gone] and gone not in flat
+    gone = [names.picture_path(line["id"]), names.region_path(line["id"])]     # release 36: its cut fix's region too
+    assert sorted(publish["remove"]) == sorted(gone) and not set(gone) & set(flat)
     monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 250, "bytes": 10})
     code, out = _desk(live, capsys, "publish-set", "d2")
     assert code != 0 and "over the 10 bytes of one publish call" in out

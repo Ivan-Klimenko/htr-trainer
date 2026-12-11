@@ -1,5 +1,10 @@
-// The desk page (level 1: the minimal template). It renders every card of the built desk from the data embedded in
-// the page and saves through one function: first to the log that only grows, then to the current record.
+// The desk page (release 36: the full page). It renders every card of the built desk from the data embedded in the
+// page and saves through one function: first to the log that only grows, then to the current record. Every card asks
+// in plain words, labels every field and says beside each button what it writes. Open cards come first, done ones
+// after, with tallies at the top; a card saved here moves to done and shows what was saved. The cut fix is a box drawn
+// over the line's page region: its corners and edges are dragged by mouse or touch (pointer events), and "Save cut"
+// writes four corners in whole page pixels with the cut they were made on. A choice card shows the candidates side by
+// side; one tap picks and the save names the choice.
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
@@ -26,28 +31,10 @@
     notSaved("NOT SAVED: the page's store did not load; nothing you save here is kept. Reload the page.");
   }
 
-  async function save(card, button, form) {
-    const box = form.closest(".card");
-    try {
-      await saveRecord(card, button, form);
-      if (box) { box.dataset.saved = new Date().toISOString(); delete box.dataset.failed; }
-    } catch (e) {
-      if (box) { box.dataset.failed = (e && (e.code || e.message)) || "error"; delete box.dataset.saved; }
-    }
-  }
-
-  async function saveRecord(card, button, form) {
-    const fields = Object.assign({}, button.writes.value || {});
-    for (const name of button.writes.fields) {
-      if (name in fields) continue;
-      const input = form.querySelector('[name="' + name + '"]');
-      fields[name] = input ? input.value : (name === "cut" ? card.cut : "");
-    }
-    const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
-                     at: new Date().toISOString(), fields: fields };
-    await store.log(record);        // every owner save is logged first ...
-    await store.current(record);    // ... and only then becomes current
-  }
+  const SVG = "http://www.w3.org/2000/svg";
+  const HANDLE = 14;                           // a handle's radius on the screen, in CSS pixels (a fingertip)
+  let made = 0;
+  const newId = (prefix) => prefix + "-" + (++made);
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -56,45 +43,369 @@
     return node;
   }
 
-  function render(card) {
-    const kind = data.kinds[card.kind];
-    if (!kind) return null;                                   // a card the page cannot render: the render test says so
-    const box = el("section", { "class": "card", "data-card": card.id, "data-kind": card.kind });
-    box.appendChild(el("h3", {}, card.title));
-    box.appendChild(el("p", { "class": "place" }, card.place));
-    if (card.mark) box.appendChild(el("p", { "class": "mark" }, card.mark + " " + card.action));
-    if (card.state_text) box.appendChild(el("p", { "class": "state" }, card.state_text));
-    if (card.scope) box.appendChild(el("p", { "class": "scope" }, "on the desk: " + card.scope));
-    if (card.held_out) box.appendChild(el("p", { "class": "held" }, "held out of the test: " + card.held_out));
-    if (card.desk_state === "not yet read") box.appendChild(el("p", { "class": "unread" }, "not yet read"));
-    if (card.saved && card.answer) box.appendChild(el("p", { "class": "answer" }, "✓ " + card.answer.text));
-    else if (card.saved) box.appendChild(el("p", { "class": "answer" }, "✓ saved"));
-    if (card.picture) box.appendChild(el("img", { src: card.picture, alt: card.title }));
-    if (card.hint) box.appendChild(el("p", { "class": "hint" },
-      card.hint.status ? "hint: " + card.hint.status : "hint: " + card.hint.text));
-    const form = el("form", { onsubmit: "return false" });
-    const needsText = kind.buttons.some((b) => b.writes.fields.includes("text"));
-    if (needsText) form.appendChild(el("input", { name: "text", value: card.prefill ? card.prefill.text : "" }));
-    if (kind.buttons.some((b) => b.writes.fields.includes("value"))) form.appendChild(el("input", { name: "value" }));
-    if (kind.buttons.some((b) => b.writes.fields.includes("tag"))) form.appendChild(el("input", { name: "tag" }));
-    if (kind.buttons.some((b) => b.writes.fields.includes("corners"))) form.appendChild(el("input", { name: "corners" }));
-    form.appendChild(el("textarea", { "class": "note", name: "note" }));
-    for (const button of kind.buttons) {
-      const b = el("button", { type: "button", "data-label": button.label }, button.label);
-      b.addEventListener("click", () => save(card, button, form));
-      form.appendChild(b);
+  // --- A save: where each named field comes from ----------------------------------------------------------------------
+  const FIELD = {
+    text: (card, ctx) => ctx.value("text"),
+    tag: (card, ctx) => ctx.value("tag"),
+    value: (card, ctx) => ctx.value("value"),
+    note: (card, ctx) => ctx.value("note"),
+    cut: (card, ctx) => card.cut,
+    on_cut: (card, ctx) => card.cut,
+    corners: (card, ctx) => ctx.corners(),
+    choice: (card, ctx) => ctx.choice,
+    candidates: (card, ctx) => card.candidates,
+  };
+
+  async function saveRecord(card, button, ctx) {
+    const fields = Object.assign({}, button.writes.value || {});
+    for (const name of button.writes.fields) {
+      if (name in fields) continue;
+      fields[name] = FIELD[name] ? FIELD[name](card, ctx) : "";
     }
-    box.appendChild(form);
+    const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
+                     at: new Date().toISOString(), fields: JSON.parse(JSON.stringify(fields)) };
+    await store.log(record);        // every owner save is logged first ...
+    await store.current(record);    // ... and only then becomes current
+    return record;
+  }
+
+  function said(record, button) {
+    const f = record.fields;
+    switch (record.collection) {
+      case "answers": return "✓ " + f.text;
+      case "flags": return "saved: " + button.label;
+      case "cuts": return "saved: your cut (" + (f.corners || []).map((p) => p.join(",")).join(" ") + ")";
+      case "tags": return "saved: " + f.tag + " = " + f.value;
+      case "taps": return "saved: " + button.label;
+      case "choices": {
+        const picked = (f.candidates || []).find((c) => c.name === f.choice);
+        return "saved: picked " + (picked ? "reading " + picked.name + ": " + (picked.text || "") : f.choice);
+      }
+      case "messages": return "sent: " + f.text;
+      default: return "note saved";
+    }
+  }
+
+  async function save(card, button, ctx, node) {
+    try {
+      const record = await saveRecord(card, button, ctx);
+      node.dataset.saved = record.at;
+      delete node.dataset.failed;
+      node.querySelector(".saved-now").textContent = said(record, button);
+      if (record.collection !== "notes" && card.status !== "message") moveToDone(node);
+    } catch (e) {
+      node.dataset.failed = (e && (e.code || e.message)) || "error";
+      delete node.dataset.saved;
+    }
+  }
+
+  // --- Parts and tallies ----------------------------------------------------------------------------------------------
+  const PART_TITLES = { open: "To do", done: "Done", messages: "Messages" };
+  const parts = {};
+
+  function moveToDone(node) {
+    node.dataset.status = "done";
+    const list = parts.done.querySelector(".cards");
+    list.insertBefore(node, list.firstChild);
+    tally();
+  }
+
+  function tally() {
+    const count = (status) => document.querySelectorAll('.card[data-status="' + status + '"]').length;
+    for (const status of ["open", "done", "check"]) {
+      const n = document.querySelector('#tally [data-tally="' + status + '"] .n');
+      if (n) n.textContent = String(count(status));
+    }
+    const rows = [];
+    for (const [kind, words] of Object.entries(data.kind_names || {})) {
+      const n = document.querySelectorAll('.card[data-status="open"][data-kind="' + kind + '"]').length;
+      if (n) rows.push(words + " " + n);
+    }
+    document.getElementById("by-kind").textContent = rows.length ? "to do: " + rows.join(" · ") : "nothing to do";
+  }
+
+  function placeText(card) {
+    if (!card.chip) return card.place;
+    return card.section + " → " + card.group + " → chip " + card.chip + " as of v" + data.version;
+  }
+
+  // --- Fields and buttons, each with its words --------------------------------------------------------------------------
+  function fieldRow(kind, name, control) {
+    const id = newId("f");
+    control.id = id;
+    const row = el("div", { "class": "field" });
+    const labelNode = el("label", { "for": id }, (kind.labels || {})[name] || "");
+    row.appendChild(labelNode);
+    row.appendChild(control);
+    return row;
+  }
+
+  function actionRow(label, says, onClick, attrs) {
+    const id = newId("s");
+    const row = el("div", { "class": "act" });
+    const b = el("button", Object.assign({ type: "button", "data-label": label, "aria-describedby": id }, attrs || {}),
+                 label);
+    b.addEventListener("click", onClick);
+    row.appendChild(b);
+    row.appendChild(el("span", { "class": "says", id: id }, says));
+    return row;
+  }
+
+  // --- The hint and the prefill --------------------------------------------------------------------------------------
+  function hintBlock(card) {
+    const h = card.hint;
+    if (!h) return null;
+    const p = el("p", { "class": "hint" });
+    if (h.status) { p.textContent = "hint: " + h.status; return p; }
+    const who = h.model || ("the model " + String(h.model_sha256 || "").slice(0, 12));
+    p.appendChild(el("span", { "class": "by" }, "hint by " + who + ": "));
+    p.appendChild(el("span", { "class": "read", lang: "ka" }, h.text));
+    return p;
+  }
+
+  function prefillWords(card) {
+    const pf = card.prefill;
+    if (pf.source === "owner") return "filled in from your earlier text (" + (pf.note || "typed on an earlier picture") + ")";
+    const who = (card.hint && card.hint.model) || ("the model " + String(pf.model_sha256 || "").slice(0, 12));
+    return "filled in from the hint by " + who + ": check it against the picture";
+  }
+
+  // --- The cut fix: a box over the line's page region -------------------------------------------------------------------
+  const SIDES = { top: [0, 1], right: [1, 2], bottom: [2, 3], left: [3, 0] };
+
+  function geometry(corners) {                          // tl, tr, br, bl: along the baseline and its normal
+    const u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
+    const n = Math.hypot(u[0], u[1]) || 1;
+    const along = [u[0] / n, u[1] / n];
+    const up = [along[1], -along[0]];
+    const d = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
+    const height = Math.abs(d[0] * up[0] + d[1] * up[1]) || 4;
+    return { along: along, up: up, step: Math.max(1, Math.round(height / 4)) };
+  }
+
+  function cutBox(card, ctx) {
+    const f = card.frame;
+    const cut = { now: card.corners.map((p) => p.slice()) };
+    ctx.corners = () => cut.now.map((p) => [Math.round(p[0]), Math.round(p[1])]);
+    const g = geometry(card.corners);
+    const fig = el("figure", { "class": "cutbox" });
+    const stage = el("div", { "class": "stage" });
+    const img = el("img", { "class": "region", src: card.region, alt: "the line in its page: " + card.title });
+    stage.appendChild(img);
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "drag");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const outline = document.createElementNS(SVG, "polygon");
+    outline.setAttribute("class", "outline");
+    svg.appendChild(outline);
+    const handles = {};
+    for (const name of ["top", "right", "bottom", "left", "0", "1", "2", "3"]) {
+      const h = document.createElementNS(SVG, "circle");
+      h.setAttribute("class", "handle " + (name.length === 1 ? "corner" : "edge"));
+      h.setAttribute("data-handle", name);
+      svg.appendChild(h);
+      handles[name] = h;
+    }
+    stage.appendChild(svg);
+    fig.appendChild(stage);
+    fig.appendChild(el("figcaption", {}, "The line in its page: the red box is exactly what the model reads. Drag a " +
+                                          "corner, or the middle of a side."));
+    const toPicture = (p) => [(p[0] - f.left) * f.scale, (p[1] - f.top) * f.scale];
+    const inside = (p) => {                            // a corner stays on the region's picture, so on the page
+      if (!img.naturalWidth) return p;
+      const right = f.left + (img.naturalWidth - 1) / f.scale, bottom = f.top + (img.naturalHeight - 1) / f.scale;
+      return [Math.min(Math.max(p[0], f.left), right), Math.min(Math.max(p[1], f.top), bottom)];
+    };
+    const perCss = () => {                             // picture pixels per CSS pixel, as shown now
+      const shown = img.getBoundingClientRect().width;
+      return shown > 0 && img.naturalWidth ? img.naturalWidth / shown : 1;
+    };
+    function draw() {
+      const pts = [0, 1, 2, 3].map((i) => toPicture(cut.now[i]));
+      outline.setAttribute("points", pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "));
+      const r = HANDLE * perCss();
+      for (let i = 0; i < 4; i++) {
+        handles[String(i)].setAttribute("cx", pts[i][0]);
+        handles[String(i)].setAttribute("cy", pts[i][1]);
+        handles[String(i)].setAttribute("r", r);
+      }
+      for (const [side, [a, b]] of Object.entries(SIDES)) {
+        handles[side].setAttribute("cx", (pts[a][0] + pts[b][0]) / 2);
+        handles[side].setAttribute("cy", (pts[a][1] + pts[b][1]) / 2);
+        handles[side].setAttribute("r", r * 0.8);
+      }
+    }
+    const shown = () => { svg.setAttribute("viewBox", "0 0 " + img.naturalWidth + " " + img.naturalHeight); draw(); };
+    if (img.complete && img.naturalWidth) shown();
+    img.addEventListener("load", shown);
+    window.addEventListener("resize", draw);
+    for (const [name, h] of Object.entries(handles)) {
+      const which = name.length === 1 ? [Number(name)] : SIDES[name];
+      let start = null;
+      h.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        h.setPointerCapture(e.pointerId);
+        start = { x: e.clientX, y: e.clientY, at: JSON.parse(JSON.stringify(cut.now)), k: perCss() / f.scale };
+      });
+      h.addEventListener("pointermove", (e) => {
+        if (!start) return;
+        const dx = (e.clientX - start.x) * start.k, dy = (e.clientY - start.y) * start.k;
+        for (const i of which) cut.now[i] = inside([start.at[i][0] + dx, start.at[i][1] + dy]);
+        draw();
+      });
+      const end = () => { start = null; };
+      h.addEventListener("pointerup", end);
+      h.addEventListener("pointercancel", end);
+    }
+    // the old desk's step buttons: a quarter of the line's height at a time, along the line and across it
+    const steps = el("div", { "class": "steps" });
+    const step = (which, dir, sign) => () => {
+      const v = g[dir];
+      for (const i of which) cut.now[i] = inside([cut.now[i][0] + sign * g.step * v[0], cut.now[i][1] + sign * g.step * v[1]]);
+      draw();
+    };
+    const rows = [["Top", [["Taller ↑", [0, 1], "up", 1], ["Shorter ↓", [0, 1], "up", -1]]],
+                  ["Bottom", [["Taller ↓", [2, 3], "up", -1], ["Shorter ↑", [2, 3], "up", 1]]],
+                  ["Start", [["Longer ←", [0, 3], "along", -1], ["Shorter →", [0, 3], "along", 1]]],
+                  ["End", [["Longer →", [1, 2], "along", 1], ["Shorter ←", [1, 2], "along", -1]]]];
+    for (const [side, buttons] of rows) {
+      const row = el("div", { "class": "step-row" });
+      row.appendChild(el("span", { "class": "muted" }, side + ":"));
+      for (const [words, which, dir, sign] of buttons) {
+        const b = el("button", { type: "button", "class": "small", "aria-label": side + ": " + words }, words);
+        b.addEventListener("click", step(which, dir, sign));
+        row.appendChild(b);
+      }
+      steps.appendChild(row);
+    }
+    const undo = el("button", { type: "button", "class": "small", "aria-label": "Undo all moves" }, "Undo all moves");
+    undo.addEventListener("click", () => { cut.now = card.corners.map((p) => p.slice()); draw(); });
+    steps.appendChild(undo);
+    fig.appendChild(steps);
+    return fig;
+  }
+
+  // --- Pick the variant -----------------------------------------------------------------------------------------------
+  function candidates(card, kind, ctx, node) {
+    const box = el("div", { "class": "candidates" });
+    const per = kind.buttons.find((b) => b.per_candidate);
+    const picks = [];
+    for (const c of card.candidates || []) {
+      const one = el("div", { "class": "candidate" });
+      if (c.picture) one.appendChild(el("img", { src: c.picture, alt: "candidate " + c.name }));
+      if (c.text !== undefined && c.text !== null) one.appendChild(el("p", { "class": "reading", lang: "ka" }, c.text));
+      one.appendChild(el("p", { "class": "muted" }, "reading " + c.name + (c.by ? ", by " + c.by : "")));
+      let pick = null;
+      const row = actionRow(per.label + " " + c.name, per.says, () => {
+        ctx.choice = c.name;
+        for (const b of picks) b.setAttribute("aria-pressed", String(b === pick));
+        save(card, per, ctx, node);
+      }, { "data-choice": c.name, "aria-pressed": "false" });
+      pick = row.querySelector("button");
+      picks.push(pick);
+      one.appendChild(row);
+      box.appendChild(one);
+    }
     return box;
   }
 
+  // --- A card ----------------------------------------------------------------------------------------------------------
+  const TYPED = ["text", "tag", "value"];
+
+  function typed(kind, name) {
+    return kind.buttons.some((b) => b.writes.fields.includes(name) && !(b.writes.value && name in b.writes.value));
+  }
+
+  function render(card) {
+    const kind = data.kinds[card.kind];
+    if (!kind) return null;                                   // a card the page cannot render: the render test says so
+    const node = el("section", { "class": "card", "data-card": card.id, "data-kind": card.kind,
+                                 "data-status": card.status || "open" });
+    const inputs = {};
+    const ctx = { value: (name) => (inputs[name] ? inputs[name].value : ""), corners: () => null, choice: null };
+    node.appendChild(el("h3", {}, card.title));
+    node.appendChild(el("p", { "class": "place" }, placeText(card)));
+    node.appendChild(el("p", { "class": "ask" }, kind.ask));
+    if (card.mark) node.appendChild(el("p", { "class": "mark" }, card.mark + " " + card.action));
+    if (card.state_text) node.appendChild(el("p", { "class": "state" }, card.state_text));
+    if (card.scope) node.appendChild(el("p", { "class": "scope" }, "on the desk: " + card.scope));
+    if (card.held_out) node.appendChild(el("p", { "class": "held" }, "held out of the test: " + card.held_out));
+    if (card.desk_state === "not yet read") node.appendChild(el("p", { "class": "unread" }, "not yet read"));
+    if (card.saved && card.answer) node.appendChild(el("p", { "class": "answer" }, "✓ " + card.answer.text));
+    else if (card.done_what) node.appendChild(el("p", { "class": "answer" }, card.done_what));
+    node.appendChild(el("p", { "class": "saved-now answer", "aria-live": "polite" }));
+    if (card.kind === "cutfix") {
+      if (card.region) node.appendChild(cutBox(card, ctx));
+      if (!card.region && card.no_region) node.appendChild(el("p", { "class": "no-region" }, card.no_region));
+      if (card.picture) {
+        const fig = el("figure", { "class": "now" });
+        fig.appendChild(el("img", { src: card.picture, alt: card.title }));
+        fig.appendChild(el("figcaption", {}, "What the model reads now"));
+        node.appendChild(fig);
+      }
+    } else if (card.picture) {
+      const fig = el("figure", { "class": "line" });
+      fig.appendChild(el("img", { src: card.picture, alt: card.title }));
+      const hint = hintBlock(card);
+      if (hint) fig.appendChild(hint);
+      node.appendChild(fig);
+    }
+    if (card.kind === "choice") node.appendChild(candidates(card, kind, ctx, node));
+    const form = el("form", { onsubmit: "return false" });
+    for (const name of TYPED) {
+      if (!typed(kind, name)) continue;
+      const input = el("input", { name: name, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+      if (name === "text") {
+        input.setAttribute("lang", "ka");
+        if (card.prefill) input.value = card.prefill.text;
+      }
+      inputs[name] = input;
+      form.appendChild(fieldRow(kind, name, input));
+      if (name === "text" && card.prefill) form.appendChild(el("p", { "class": "prefill muted" }, prefillWords(card)));
+    }
+    const note = el("textarea", { "class": "note", name: "note" });
+    inputs.note = note;
+    form.appendChild(fieldRow(kind, "note", note));
+    for (const button of kind.buttons) {
+      if (button.per_candidate) continue;
+      if (button.writes.fields.includes("corners") && !card.region) continue;    // no place on its page: the note only
+      form.appendChild(actionRow(button.label, button.says, () => {
+        if (button.writes.value && "choice" in button.writes.value) {
+          ctx.choice = button.writes.value.choice;
+          for (const b of node.querySelectorAll("button[data-choice]")) b.setAttribute("aria-pressed", "false");
+        }
+        save(card, button, ctx, node);
+      }));
+    }
+    node.appendChild(form);
+    return node;
+  }
+
+  // --- The page --------------------------------------------------------------------------------------------------------
   const root = document.getElementById("desk");
   root.appendChild(el("p", { "class": "counts" },
     "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"] +
     ((data.counts.top || []).length ? "; " + data.counts.top.join("; ") : "")));
+  const tallies = el("div", { id: "tally", "class": "tally" });
+  for (const [status, words] of [["open", "to do"], ["done", "done"], ["check", "cut checks, only if a box looks wrong"]]) {
+    const chip = el("span", { "class": "chip " + status, "data-tally": status });
+    chip.appendChild(el("span", { "class": "n" }, "0"));
+    chip.appendChild(document.createTextNode(" " + words));
+    tallies.appendChild(chip);
+  }
+  root.appendChild(tallies);
+  root.appendChild(el("p", { id: "by-kind", "class": "muted" }));
+  for (const part of ["open", "done", "messages"]) {
+    const section = el("section", { "class": "part", "data-part": part });
+    section.appendChild(el("h2", {}, PART_TITLES[part]));
+    section.appendChild(el("div", { "class": "cards" }));
+    parts[part] = section;
+    root.appendChild(section);
+  }
   for (const card of data.cards) {
     const node = render(card);
-    if (node) root.appendChild(node);
+    if (node) parts[card.part || "open"].querySelector(".cards").appendChild(node);
   }
+  tally();
   window.__deskReady = true;
 })();

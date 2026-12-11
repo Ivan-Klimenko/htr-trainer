@@ -11,9 +11,9 @@ buttons and what each writes (collection, key shape, fields), checked both ways 
 the best model's reading of the line's current cut; a hint of another cut shows "being refreshed" and its line is
 listed for a refresh. `desk.verify` compares a desk export (the page's saves and the desk it showed) with the ledger
 and the catalogue. `desk.render(folder)` runs the page's own JavaScript in a headless browser over every card; it
-fails, never skips, without the browser. The level-1 page is a minimal template that goes through the same build,
-checks, render tests and save path as the full page will; the old desk is replaced only by the full page, shown to the
-owner first.
+fails, never skips, without the browser. The full page (release 36, tests/test_full_desk_page.py) replaced the level-1
+template in place and goes through the same build, checks, render tests and save path; the old desk is replaced only by
+the full page, shown to the owner first.
 """
 import json
 from datetime import datetime, timedelta, timezone

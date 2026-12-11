@@ -251,21 +251,52 @@ def check_budget(made):
     return total
 
 
-def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path=None):
+def model_words(hints_record, hints_name):
+    """How the page names a hints set's model: the model's name and the hints' name."""
+    return f"{hints_record.get('model') or hints_record['model_sha256'][:12]} (hints {hints_name})"
+
+
+def earlier_saves(cfg, built_catalogue):
+    """{key: the latest save of that key} among the ledger records the catalogue build read (notes left out): what marks
+    a document, script or choice card done (release 36)."""
+    home = records_home(cfg, "ledger")
+    if not home.is_dir():
+        return {}
+    out = {}
+    for r in ledger.read(home)[:built_catalogue.record["ledger_count"]]:
+        if r.get("collection") != "notes" and r.get("kind") != "note":
+            out[r["key"]] = r
+    return out
+
+
+def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path=None, variants_name=None):
     """-> (build record, folder), or (None, newest version) when the inputs equal the newest recorded version's.
     Inputs: the catalogue build, the current test version, the hints, the page template, the removals, the package,
-    the configuration file, the pictures' bytes and the desk record (review 2026-12-11, finding 3)."""
+    the configuration file, the pictures' bytes and the desk record (review 2026-12-11, finding 3); the second hints
+    set of the variant cards (release 36)."""
     last, built_catalogue = latest_catalogue(cfg)
     hints_folder = existing_run(cfg, "desk-hints", hints_name)
     hints_bytes = (hints_folder / "hints.json").read_bytes()
     hints_record = _json(hints_folder / "hints_record.json")
+    variants, variants_bytes = None, None
+    if variants_name:
+        if variants_name == hints_name:
+            raise DeskError("--variants names the desk's own hints; the variants need a second hints set")
+        variants_folder = existing_run(cfg, "desk-hints", variants_name)
+        variants_bytes = (variants_folder / "hints.json").read_bytes()
+        variants_record = _json(variants_folder / "hints_record.json")
+        variants = {"hints": json.loads(variants_bytes), "model": variants_record.get("model"),
+                    "by": model_words(variants_record, variants_name),
+                    "main_by": model_words(hints_record, hints_name)}
     removals = _json(removals_path) if removals_path else []
     tests_home = records_home(cfg, "tests")
     previous = newest_version(cfg)
     scope = scope_of(cfg, built_catalogue, load_round(built_catalogue, round_path))
     exits, document_exits, left = scope_exits(previous, scope, exits_path, built_catalogue)
     made = desk.build(cfg, built_catalogue, tests_home, json.loads(hints_bytes),
-                      previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left)
+                      previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left,
+                      hint_model=hints_record.get("model"), variants=variants,
+                      earlier=earlier_saves(cfg, built_catalogue))
     total = check_budget(made)
     inputs = {"catalogue": {"run": last.name, **{k: built_catalogue.record[k] for k in ("ledger_head", "ledger_count")}},
               "test_version": testset.current(tests_home),
@@ -278,7 +309,8 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "desk": desk_sha(made.record),
               "scope": _sha(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode("utf-8")),
               "round": _sha(Path(round_path).read_bytes()) if round_path else None,
-              "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None}
+              "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None,
+              "variants": {"name": variants_name, "sha256": _sha(variants_bytes)} if variants_name else None}
     if previous is not None and previous["inputs"] == inputs:
         return None, previous
     folder = planned_run(cfg, "desk", name)

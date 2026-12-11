@@ -408,7 +408,8 @@ def cmd_desk_production(args):
             print(f"desk hints-job {job['name']}: written to {args.out} (add it with ghtr queue add)")
         elif what == "build":
             release.require("building the desk", cfg=cfg)
-            record, folder = dp.build(cfg, args.name, args.hints, args.removals, args.round, args.scope_exits)
+            record, folder = dp.build(cfg, args.name, args.hints, args.removals, args.round, args.scope_exits,
+                                      args.variants)
             if record is None:
                 print(f"desk build {args.name}: nothing changed since desk v{folder['version']}; no build made")
                 return 0
@@ -429,6 +430,9 @@ def cmd_desk_production(args):
             print(f"desk render {args.name}: {len(result['rendered'])} cards rendered, "
                   f"{len(result['problems'])} problems")
             return 0 if not result["problems"] else 1
+        elif what == "screenshots":
+            listed = desk.screenshots(existing_run(cfg, "desk", args.name), args.out)
+            print(f"desk screenshots {args.name}: {len(listed)} pictures in {args.out}")
         elif what == "publish-set":
             out = dp.publish_set(cfg, args.name)
             print(f"desk publish-set {args.name}: desk v{out['desk_version']}, {len(out['files'])} files for "
@@ -1446,12 +1450,20 @@ def parser():
     db_.add_argument("--removals", help="a JSON list of removals: card, title, place, the owner's words")
     db_.add_argument("--round", help='a round file: {"cards": [{"line": <line id>, "reason": <words>}]}')
     db_.add_argument("--scope-exits", help='lines leaving the scope: [{"line": <line id>, "reason": <words>}]')
+    db_.add_argument("--variants", help="a second desk-hints name: a line not yet read that it reads apart from "
+                                        "--hints gets a card to pick the variant")
     db_.add_argument("--config")
     db_.set_defaults(run=cmd_desk_production)
     drn = dk.add_parser("render", help="every card of a desk build in the headless browser")
     drn.add_argument("name")
     drn.add_argument("--config")
     drn.set_defaults(run=cmd_desk_production)
+    dsh = dk.add_parser("screenshots", help="phone-width pictures (light and dark) of the top of a desk build's page "
+                                             "and of one card of each kind")
+    dsh.add_argument("name")
+    dsh.add_argument("--out", required=True, help="a new folder for the pictures")
+    dsh.add_argument("--config")
+    dsh.set_defaults(run=cmd_desk_production)
     dps = dk.add_parser("publish-set", help="publish.json: the desk page and every page file, after render passed")
     dps.add_argument("name")
     dps.add_argument("--config")

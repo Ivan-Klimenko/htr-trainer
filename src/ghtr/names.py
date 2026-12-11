@@ -24,3 +24,9 @@ def picture_stem(line_id):
 
 def picture_path(line_id, folder="pictures", suffix=".png"):
     return f"{folder}/{picture_stem(line_id)}{suffix}"
+
+
+def region_path(line_id, folder="pictures"):
+    """The cut fix's picture of a line in its page (release 36): `region-<picture stem>.jpg`. A plain stem starts with a
+    hex digit and a hashed one with "id-", so a region's name never meets a line picture's."""
+    return f"{folder}/region-{picture_stem(line_id)}.jpg"

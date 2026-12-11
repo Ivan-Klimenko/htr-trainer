@@ -1,77 +1,129 @@
-# Desk card kinds (spec desk): each kind's buttons and what each writes. The key of every save is "<card>/<about>":
-# <about> is the line (doc/page/line), the document, or the message box. Checked both ways against routes.toml.
+# Desk card kinds (spec desk): each kind's question, its buttons, what each writes and the plain words saying so, and the
+# label of every field the owner types in. The key of every save is "<card>/<about>": <about> is the line
+# (doc/page/line), the document, or the message box. Checked both ways against routes.toml; the build refuses a kind
+# without its question, a button without its words and a typed field without its label (release 36).
 
 [read]
 card = "read"
+ask = "Type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read."
+labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[read.buttons]]
 label = "Save text"
 writes = { collection = "answers", fields = ["text", "cut"] }
+says = "keeps the text above as this line's reading on this picture"
 [[read.buttons]]
 label = "No text on this picture"
 writes = { collection = "flags", fields = ["flag"], value = { flag = "no text" } }
+says = "marks the picture as holding no text; nothing is typed"
 [[read.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the line"
 
 [recheck]
 card = "recheck"
+ask = "You typed this text on an earlier picture of the line. Is it right for this picture? Correct it if not."
+labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[recheck.buttons]]
 label = "Confirm text on this picture"
 writes = { collection = "answers", fields = ["text", "cut"] }
+says = "keeps the text above as this line's reading on this picture"
 [[recheck.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the line"
 
 [testread]
 card = "testread"
+ask = "A line of the test: type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read."
+labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[testread.buttons]]
 label = "Save text"
 writes = { collection = "answers", fields = ["text", "cut"] }
+says = "keeps the text above as this test line's reading on this picture"
 [[testread.buttons]]
 label = "Take out of the test"
 writes = { collection = "flags", fields = ["flag"], value = { flag = "exclude" } }
+says = "takes this line out of the test from the next test version"
 [[testread.buttons]]
 label = "Old style"
 writes = { collection = "flags", fields = ["flag"], value = { flag = "old style" } }
+says = "marks the writing as old style: kept apart from the modern test, not scored"
 [[testread.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the line"
 
 [cutfix]
 card = "cutfix"
+ask = "Is the red box around exactly this line? If not, drag its corners or edges (or use the buttons) until it is, then save."
+labels = { note = "A note (anything else about this cut)" }
 [[cutfix.buttons]]
 label = "Save cut"
-writes = { collection = "cuts", fields = ["corners"] }
+writes = { collection = "cuts", fields = ["corners", "on_cut"] }
+says = "keeps the box as drawn as this line's cut; the model then reads what is inside it"
 [[cutfix.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the line"
 
 [doctag]
 card = "doctag"
+ask = "Anything to record about this whole document? Give a tag and its value."
+labels = { tag = "Tag (one word, for example: hand, year, printed)", value = "Its value", note = "A note (anything else about this document)" }
 [[doctag.buttons]]
 label = "Save tag"
 writes = { collection = "tags", fields = ["tag", "value"] }
+says = "keeps the tag and its value on this document"
 [[doctag.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the document"
 
 [script]
 card = "script"
+ask = "Is this document written in Georgian?"
+labels = { note = "A note (anything else about this document)" }
 [[script.buttons]]
 label = "Georgian"
 writes = { collection = "taps", fields = ["choice"], value = { choice = "yes" } }
+says = "records: this document is Georgian"
 [[script.buttons]]
 label = "Not Georgian"
 writes = { collection = "taps", fields = ["choice"], value = { choice = "no" } }
+says = "records: this document is not Georgian (kept, apart from the Georgian sets)"
 [[script.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the document"
+
+[choice]
+card = "choice"
+ask = "Two machine readers read this line differently. Which reading matches the picture? One tap picks."
+labels = { note = "A note (anything else about these readings)" }
+[[choice.buttons]]
+label = "Pick reading"
+per_candidate = true
+writes = { collection = "choices", fields = ["choice", "candidates", "on_cut"] }
+says = "keeps your pick with the line; it does not change the line's text"
+[[choice.buttons]]
+label = "Neither is right"
+writes = { collection = "choices", fields = ["choice", "candidates", "on_cut"], value = { choice = "neither" } }
+says = "records that neither reading matches the picture"
+[[choice.buttons]]
+label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the line"
 
 [msg]
 card = "msg"
+ask = "A message for Claude about anything on the desk."
+labels = { text = "Your message", note = "A note" }
 [[msg.buttons]]
 label = "Send message"
 writes = { collection = "messages", fields = ["text"] }
+says = "sends the message above to Claude"
 [[msg.buttons]]
 label = "Save note"
 writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude"

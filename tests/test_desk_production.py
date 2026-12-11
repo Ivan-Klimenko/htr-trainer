@@ -573,8 +573,8 @@ def test_known_bad_a_built_card_that_is_not_a_data_card(live, monkeypatch):
 
     made = desk.line_cards
 
-    def with_a_sheet(line, hints, left):
-        cards = made(line, hints, left)
+    def with_a_sheet(line, hints, left, *rest):        # release 36: line_cards takes the hint model, region, ...
+        cards = made(line, hints, left, *rest)
         return [*cards[:-1], {**cards[-1], "kind": "sheet"}]          # the cut card turned into a card sheet
 
     monkeypatch.setattr(desk, "line_cards", with_a_sheet)

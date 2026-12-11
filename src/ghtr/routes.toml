@@ -43,3 +43,9 @@ target = "line"
 parts = ["line id"]
 rest = "whole"
 written_by = "the desk for named lines (ghtr desk named)"
+
+# Pick the variant (release 36): the owner's tap between two readings of a line; recorded as a card answer, never
+# applied as a label (only the owner's text is a label).
+[choice]
+target = "card question"
+parts = ["doc", "page", "line"]
