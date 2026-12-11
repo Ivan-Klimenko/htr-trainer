@@ -408,7 +408,7 @@ def cmd_desk_production(args):
             path = dp.published(cfg, args.name, args.artifact_version)
             print(f"desk published {args.name}: recorded {path.name}")
         elif what == "verify":
-            report = dp.verify(cfg, args.export, args.desk, args.live_index)
+            report = dp.verify(cfg, args.export, args.desk, args.live_index, args.live_files)
             bad = 0
             for part, items in report.items():
                 for item in items:
@@ -416,6 +416,12 @@ def cmd_desk_production(args):
                     bad += 1
             print(f"desk verify {args.desk}: {bad} problems")
             return 0 if bad == 0 else 1
+        elif what == "export-check":
+            kept, dropped = dp.export_from_dump(args.dump, args.out)
+            for name, n in sorted(dropped.items()):
+                print(f"  dropped: {name} ({n} documents): not a collection of the package")
+            print(f"desk export-check: {sum(kept.values())} saves in {len(kept)} collections written to {args.out}; "
+                  f"{sum(dropped.values())} documents of {len(dropped)} other collections dropped")
         else:
             path = dp.set_page(cfg, args.slug, args.url, args.owner_words)
             print(f"desk page set: {args.slug} recorded in {path.name}")
@@ -1412,9 +1418,17 @@ def parser():
     dvf = dk.add_parser("verify", help="an export of the live desk against a build, the ledger and the catalogue")
     dvf.add_argument("export")
     dvf.add_argument("--desk", required=True, help="the build the live page should be")
-    dvf.add_argument("--live-index", help="the live page's index.html, read back after the publish")
+    dvf.add_argument("--live-index", help="the live page's index.html, read back after the publish (a shortcut)")
+    dvf.add_argument("--live-files", help="the live page's whole file set: a JSON {served path: sha256} or a folder "
+                                          "of the live files; every extra, missing or differing file is named")
     dvf.add_argument("--config")
     dvf.set_defaults(run=cmd_desk_production)
+    dxc = dk.add_parser("export-check", help="the page's database as read ({collection: [{id, data}]}) -> the export "
+                                             "ledger sync reads; other collections dropped and counted")
+    dxc.add_argument("dump")
+    dxc.add_argument("--out", required=True, help="the export file to write (never over another)")
+    dxc.add_argument("--config")
+    dxc.set_defaults(run=cmd_desk_production)
     dpg = dk.add_parser("page", help="the one desk page").add_subparsers(dest="page_command", required=True)
     dpgs = dpg.add_parser("set", help="records/desk_page.toml, written once, on the owner's words")
     dpgs.add_argument("--slug", required=True)

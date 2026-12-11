@@ -279,30 +279,40 @@ def test_desk_refuses_experiment_cards(live, monkeypatch):
     monkeypatch.setattr(desk, "load_kinds", lambda: kinds)
     with pytest.raises(desk.DeskError, match="card kind cardpage is not a data card"):
         desk.build(live["cfg"], live["catalogue"], live["records"] / "tests", {})
-    assert set(desk.DATA_KINDS) == {"read", "recheck", "testread", "cutfix", "doctag", "script", "msg"}
+    assert set(desk.DATA_KINDS) == {"read", "recheck", "testread", "cutfix", "doctag", "script", "msg", "choice"}
 
 
 # --- The page carries its own store ----------------------------------------------------------------------------------
 
 FAKE_DB = """window.__ops = [];
-window.__fail = %s;
+window.__fail = %s;            // per add (the log): a code to refuse with, or null to keep it
+window.__failSet = %s;         // per set (the current record)
+const refuse = (list) => { if (list.length) { const code = list.shift(); if (code) throw {code: code}; } };
 const collection = (name) => ({
-  add: async (doc) => {
-    if (window.__fail.length) { const code = window.__fail.shift(); throw {code: code}; }
-    window.__ops.push({op: "add", collection: name, doc: doc}); return {id: String(window.__ops.length)};
-  },
-  doc: (id) => ({ set: async (doc) => { window.__ops.push({op: "set", collection: name, id: id, doc: doc}); } }),
+  add: async (doc) => { refuse(window.__fail); window.__ops.push({op: "add", collection: name, doc: doc});
+                        return {id: String(window.__ops.length)}; },
+  doc: (id) => ({ set: async (doc) => { refuse(window.__failSet);
+                                        window.__ops.push({op: "set", collection: name, id: id, doc: doc}); } }),
 });
 window.claude = { use: async (n) => n === "db" ? { collection: collection } : null };"""
 
 
-def _page(live, capsys, init=None, name="d1"):
-    """The built page in the headless browser: (ops, banner text) after pressing Save text on a read card."""
+def _fake(fail=(), fail_set=()):
+    return FAKE_DB % (json.dumps(list(fail)), json.dumps(list(fail_set)))
+
+
+def _page(live, capsys, init=None, name="d1", saves=1, hide_store=False):
+    """The built page in the headless browser after pressing Save text on `saves` read cards in order, each awaited:
+    (cards, ops, banner text, {card: (data-saved, data-failed)})."""
     from ghtr import desk
 
     folder, _ = _made(live, capsys, name=name)
+    if hide_store:                                       # the page's store did not load (a 404)
+        (folder / "store.js").rename(folder / "store.js.hidden")
     data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
-    card = sorted(i for i in data["cards"] if i.startswith("read/"))[0]
+    cards = sorted(i for i in data["cards"] if i.startswith("read/"))[:saves]
+    assert len(cards) == saves
+    marks = {}
     with desk.playwright_session() as p:
         b = desk.browser(p)
         page = b.new_page()
@@ -311,31 +321,42 @@ def _page(live, capsys, init=None, name="d1"):
         page.goto((folder / "index.html").resolve().as_uri())
         page.wait_for_function("window.__deskReady === true")
         page.wait_for_function("document.getElementById('store-state').dataset.state !== 'connecting'")
-        page.fill(f'[data-card="{card}"] input[name="text"]', "the owner's text")
-        page.click(f'[data-card="{card}"] button[data-label="Save text"]')
-        page.wait_for_function("document.getElementById('store-state').dataset.state !== 'saving'")
+        for card in cards:
+            sel = f'[data-card="{card}"]'
+            page.fill(f'{sel} input[name="text"]', "the owner's text")
+            page.click(f'{sel} button[data-label="Save text"]')
+            page.wait_for_function("s => { const c = document.querySelector(s); "
+                                   "return c.dataset.saved || c.dataset.failed; }", arg=sel)
+        for card in cards:
+            el = page.query_selector(f'[data-card="{card}"]')
+            marks[card] = (el.get_attribute("data-saved"), el.get_attribute("data-failed"))
         ops = page.evaluate("window.__ops || []")
         banner = page.inner_text("#store-state")
+        if page.query_selector("#store-dismiss"):
+            page.click("#store-dismiss")
+            marks["after dismiss"] = page.inner_text("#store-state")
         b.close()
-    return card, ops, banner
+    return cards, ops, banner, marks
 
 
 def test_store_saves_round_trip_through_the_ledger(live, capsys):
     """desk: The page carries its own store"""
     from ghtr import ledger, routing
 
-    card, ops, banner = _page(live, capsys, FAKE_DB % "[]")
+    [card], ops, banner, marks = _page(live, capsys, _fake())
     assert [(o["op"], o["collection"]) for o in ops] == [("add", "answers_log"), ("set", "answers")]
     assert ops[1]["id"] == card.replace("/", "%2F") and ops[0]["doc"] == ops[1]["doc"]
     assert "saved" in banner.lower() and "not" not in banner.lower()
+    assert marks[card][0] and marks[card][1] is None
+    dump = live["tmp"] / "dump.json"                     # as the agent reads the page's database
+    found = {}
+    for i, o in enumerate(ops):
+        found.setdefault(o["collection"], []).append({"id": o.get("id", str(i)), "data": o["doc"]})
+    dump.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
     export = live["tmp"] / "live_export.json"
-    collections = {}
-    for o in ops:
-        collections.setdefault(o["collection"], []).append(o["doc"])
-    export.write_text(json.dumps({"exported_at": ops[0]["doc"]["at"], "collections": collections},
-                                 ensure_ascii=False), encoding="utf-8")
-    home = live["tmp"] / "ledger"
-    added = ledger.sync(home, export)
+    code, out = _desk(live, capsys, "export-check", str(dump), "--out", str(export))
+    assert code == 0, out
+    added = ledger.sync(live["tmp"] / "ledger", export)
     assert len(added) == 1                                 # the log and the current record are one save
     assert added[0]["key"] == card and added[0]["fields"]["text"] == "the owner's text"
     assert routing.route(card, routing.load_rules())["target"] == "line"
@@ -343,15 +364,213 @@ def test_store_saves_round_trip_through_the_ledger(live, capsys):
 
 def test_store_not_connected_says_so(live, capsys):
     """desk: The page carries its own store"""
-    _, ops, banner = _page(live, capsys, "window.claude = { use: async () => null };")
+    [card], ops, banner, marks = _page(live, capsys, "window.claude = { use: async () => null };")
     assert ops == []
     assert "not connected" in banner.lower() and "not saved" in banner.lower()
+    assert marks[card][0] is None and marks[card][1]
+
+
+def test_known_bad_store_missing_or_use_throwing_says_not_saved(live, capsys):
+    """desk: The page carries its own store"""
+    [card], ops, banner, marks = _page(live, capsys, _fake(), hide_store=True)            # store.js did not load
+    assert ops == [] and "not saved" in banner.lower()
+    assert marks[card][0] is None and marks[card][1]
+    [card], ops, banner, marks = _page(live, capsys, "window.claude = { use: () => { throw new Error('gone'); } };",
+                                       name="d2")
+    assert ops == [] and "not saved" in banner.lower()
+    assert marks[card][0] is None and marks[card][1]
 
 
 def test_store_refusal_says_not_saved_and_unavailable_is_retried_once(live, capsys):
     """desk: The page carries its own store"""
-    _, ops, banner = _page(live, capsys, FAKE_DB % '["denied"]')
-    assert ops == [] and "not saved" in banner.lower()
-    _, ops, banner = _page(live, capsys, FAKE_DB % '["unavailable"]', name="d2")    # once: retried, then kept
+    [card], ops, banner, marks = _page(live, capsys, _fake(["denied"]))
+    assert ops == [] and "not saved" in banner.lower() and marks[card][0] is None
+    [card], ops, banner, marks = _page(live, capsys, _fake(["unavailable"]), name="d2")    # once: retried, kept
     assert [(o["op"], o["collection"]) for o in ops] == [("add", "answers_log"), ("set", "answers")]
-    assert "not saved" not in banner.lower()
+    assert "not saved" not in banner.lower() and marks[card][0]
+    [card], ops, banner, marks = _page(live, capsys, _fake(["unavailable", "unavailable"]), name="d3")
+    assert ops == [] and "not saved" in banner.lower() and marks[card][0] is None          # never a second retry
+    [card], ops, banner, marks = _page(live, capsys, _fake([], ["denied"]), name="d4")     # the current record refused
+    assert [(o["op"], o["collection"]) for o in ops] == [("add", "answers_log")]
+    assert banner.startswith("NOT SAVED") and "this visit" not in banner
+    assert marks[card][0] is None and marks[card][1]
+
+
+def test_a_failure_stays_until_dismissed_whatever_the_order(live, capsys):
+    """desk: The page carries its own store"""
+    (a, b), ops, banner, marks = _page(live, capsys, _fake(["denied"]), saves=2)            # A fails, then B is kept
+    assert marks[a][1] and marks[a][0] is None and marks[b][0] and marks[b][1] is None
+    assert "not saved" in banner.lower() and a in banner and b not in banner.split("NOT SAVED")[1]
+    assert "not saved" not in marks["after dismiss"].lower()
+    (a, b), ops, banner, marks = _page(live, capsys, _fake([None, "denied"]), saves=2, name="d2")   # B fails after A
+    assert marks[a][0] and marks[b][1] and "not saved" in banner.lower() and b in banner
+
+
+def test_export_check_keeps_the_package_collections(live, capsys):
+    """desk: The page carries its own store"""
+    from ghtr import ledger
+
+    save = {"kind": "note", "collection": "notes", "key": "read/docA/p1/l01", "at": "2026-12-11T10:00:00Z",
+            "fields": {"note": "a note"}}
+    dump = live["tmp"] / "dump.json"
+    dump.write_text(json.dumps({"notes": [{"id": "read%2FdocA%2Fp1%2Fl01", "data": save}],
+                                "notes_log": [{"id": "x1", "data": save}],
+                                "corrections": [{"id": "c1", "data": {"row": 3}}, {"id": "c2", "data": {"row": 4}}]}),
+                    encoding="utf-8")
+    with pytest.raises(ledger.ExportError, match="unknown collection 'corrections'"):
+        ledger.read_export(_raw(dump))                       # the dump as it is: refused
+    export = live["tmp"] / "export.json"
+    code, out = _desk(live, capsys, "export-check", str(dump), "--out", str(export))
+    assert code == 0, out
+    assert "dropped: corrections (2 documents)" in out
+    assert set(json.loads(export.read_text(encoding="utf-8"))["collections"]) == {"notes", "notes_log"}
+    assert len(ledger.sync(live["tmp"] / "ledger", export)) == 1
+    code, out = _desk(live, capsys, "export-check", str(dump), "--out", str(export))
+    assert code != 0 and "written once" in out
+
+
+def _raw(dump):
+    """The dump passed straight to the export reader, as if no check ran: its collections as they are."""
+    raw = dump.with_name("raw.json")
+    found = json.loads(dump.read_text(encoding="utf-8"))
+    raw.write_text(json.dumps({"exported_at": "2026-12-11T10:00:00Z", "collections": {
+        k: [d["data"] for d in v] for k, v in found.items()}}), encoding="utf-8")
+    return raw
+
+
+# --- Review findings (2026-12-11): the checks of what changed and what was published -----------------------------------
+
+def _publish(live, capsys, name, version):
+    folder = _rendered_and_set(live, capsys, name=name)
+    code, out = _desk(live, capsys, "published", name, "--artifact-version", version)
+    assert code == 0, out
+    return folder
+
+
+def _changed(live, capsys, name, hints="h1"):
+    code, out = _desk(live, capsys, "build", "--hints", hints, "--name", name)
+    assert code == 0, out
+    assert "nothing changed" not in out, out
+    return json.loads((live["out"] / "desk" / name / "build.json").read_text(encoding="utf-8"))["changed"]
+
+
+def test_each_input_counts_as_a_change(live, capsys, monkeypatch):
+    """desk: Every desk version is recorded"""
+    import time
+
+    from ghtr import desk_production, testset
+    from ghtr.cli import main
+
+    _publish(live, capsys, "d1", "v-1")
+    for key in ("package", "config", "pictures", "desk", "page", "removals", "test_version", "catalogue"):
+        assert key in json.loads((live["records"] / "desk_versions" / "0001.json").read_text(encoding="utf-8"))["inputs"]
+    monkeypatch.setattr(desk_production, "template_sha", lambda: "0" * 64)          # a template change
+    assert "page" in _changed(live, capsys, "t1")
+    monkeypatch.undo()
+    monkeypatch.setattr(desk_production, "package_stamp", lambda: "0.0.0+planted")  # a package change
+    assert _changed(live, capsys, "t2") == ["package"]
+    monkeypatch.undo()
+    config = live["config"]
+    original = open(config, encoding="utf-8").read()
+    with open(config, "a", encoding="utf-8") as f:                                  # a configuration change
+        f.write("\n# changed\n")
+    assert _changed(live, capsys, "t3") == ["config"]
+    with open(config, "w", encoding="utf-8") as f:
+        f.write(original)
+    record = json.loads((live["out"] / "desk" / "d1" / "desk.json").read_text(encoding="utf-8"))
+    card, old = next((i, c) for i, c in record["cards"].items() if i.startswith("doctag/"))
+    removals = live["tmp"] / "removals.json"
+    removals.write_text(json.dumps([{"card": card, "title": card, "place": old["place"], "words": "planted"}]),
+                        encoding="utf-8")
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "t4", "--removals", str(removals))
+    assert code == 0 and "removals" in json.loads((live["out"] / "desk" / "t4" / "build.json").read_text(
+        encoding="utf-8"))["changed"], out
+    records = live["records"]                                                       # a new test version
+    testset.register(records / "tests", testset.build(live["cfg"], live["catalogue"], datetime.now(timezone.utc),
+                                                      records / "tests"))
+    assert "test_version" in _changed(live, capsys, "t5")
+    from conftest import add_saves                                                  # new saves, a new catalogue
+    add_saves(live["data"], records / "ledger", "notes",
+              [("read/docA/p1/l01", "2026-12-11T09:00:00Z", {"note": "a later note"})], "later")
+    time.sleep(1.1)                                                                 # a new catalogue run name
+    stamp = stamp_for(records / "ledger", live["data"] / "desk_stamp", datetime.now(timezone.utc))
+    assert main(["catalogue", "build", "--stamp", stamp.name, "--config", live["config"]]) == 0
+    assert "catalogue" in _changed(live, capsys, "t6")
+
+
+def test_known_bad_desk_json_or_a_page_file_differs_between_render_and_build(live, capsys):
+    """desk: The whole desk has its commands"""
+    assert _page_set(live, capsys)[0] == 0
+    for name, rel in (("d1", "desk.json"), ("d2", "desk.js")):
+        folder, _ = _made(live, capsys, name=name)
+        with open(folder / rel, "a", encoding="utf-8") as f:               # changed after the build, before render
+            f.write("\n")
+        assert _desk(live, capsys, "render", name)[0] == 0
+        code, out = _desk(live, capsys, "publish-set", name)
+        assert code != 0 and rel in out and "differs between the build, its render and the disk" in out
+        assert not (folder / "publish.json").exists()
+
+
+def test_known_bad_published_checks_the_files_page_and_artifact_version_again(live, capsys):
+    """desk: Every desk version is recorded"""
+    import tomllib
+
+    folder = _rendered_and_set(live, capsys)
+    with open(folder / "store.js", "a", encoding="utf-8") as f:            # changed after the publish set
+        f.write("\n")
+    code, out = _desk(live, capsys, "published", "d1", "--artifact-version", "v-1")
+    assert code != 0 and "store.js" in out
+    assert not (live["records"] / "desk_versions").exists()
+    folder = _rendered_and_set(live, capsys, name="d2")
+    publish = json.loads((folder / "publish.json").read_text(encoding="utf-8"))
+    (folder / "publish.json").write_text(json.dumps({**publish, "slug": "another-page"}), encoding="utf-8")
+    code, out = _desk(live, capsys, "published", "d2", "--artifact-version", "v-1")
+    assert code != 0 and "another-page" in out and SLUG in out
+    (folder / "publish.json").write_text(json.dumps(publish), encoding="utf-8")
+    assert _desk(live, capsys, "published", "d2", "--artifact-version", "v-1")[0] == 0
+    assert tomllib.loads((live["records"] / "desk_page.toml").read_text(encoding="utf-8"))["slug"] == SLUG
+    live["model"].sha = "e" * 64
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "h2")[0] == 0
+    _rendered_and_set(live, capsys, name="d3", hints="h2")
+    code, out = _desk(live, capsys, "published", "d3", "--artifact-version", "v-1")
+    assert code != 0 and "artifact version v-1 is recorded already" in out
+    assert not (live["records"] / "desk_versions" / "0002.json").exists()
+
+
+def test_known_bad_verify_names_every_extra_missing_or_differing_live_file(live, capsys):
+    """desk: One permanent desk page"""
+    folder = _rendered_and_set(live, capsys)
+    export = live["data"] / "desk_export" / "export_4.json"
+    build = json.loads((folder / "build.json").read_text(encoding="utf-8"))["files"]
+    same = live["tmp"] / "live_same.json"
+    same.write_text(json.dumps(build), encoding="utf-8")
+    code, out = _desk(live, capsys, "verify", str(export), "--desk", "d1", "--live-files", str(same))
+    assert code == 0, out
+    picture = next(rel for rel in build if rel.startswith("pictures/"))
+    other = {**{k: v for k, v in build.items() if k != picture}, "desk.js": "0" * 64, "extra.html": "1" * 64}
+    bad = live["tmp"] / "live_bad.json"
+    bad.write_text(json.dumps(other), encoding="utf-8")
+    code, out = _desk(live, capsys, "verify", str(export), "--desk", "d1", "--live-files", str(bad))
+    assert code != 0
+    for words in (f"{picture} is missing", "desk.js differs", "extra.html is extra"):
+        assert f"the live page is not desk d1's build: {words}" in out
+    live_folder = live["tmp"] / "live_folder"                                # a folder of the live files
+    for rel in build:
+        (live_folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (live_folder / rel).write_bytes((folder / rel).read_bytes())
+    assert _desk(live, capsys, "verify", str(export), "--desk", "d1", "--live-files", str(live_folder))[0] == 0
+
+
+def test_known_bad_a_built_card_that_is_not_a_data_card(live, monkeypatch):
+    """desk: The desk is not the experiment cards"""
+    from ghtr import desk
+
+    made = desk.line_cards
+
+    def with_a_sheet(line, hints, left):
+        cards = made(line, hints, left)
+        return [*cards[:-1], {**cards[-1], "kind": "sheet"}]          # the cut card turned into a card sheet
+
+    monkeypatch.setattr(desk, "line_cards", with_a_sheet)
+    with pytest.raises(desk.DeskError, match="card kind sheet is not a data card"):
+        desk.build(live["cfg"], live["catalogue"], live["records"] / "tests", {})

@@ -3,12 +3,40 @@
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
-  const store = window.deskStore || {
+  // The store is store.js's (or the test harness's recorder). Without one, nothing is kept and the page says so: the
+  // in-memory store is used only when the render harness sets window.__deskHarness (release 31, review finding 1).
+  const banner = document.getElementById("store-state");
+  function notSaved(text) {
+    if (!banner) return;
+    banner.dataset.state = "failed";
+    banner.className = "store-state failed";
+    banner.textContent = text;
+  }
+  const store = window.deskStore || (window.__deskHarness === true ? {
     log: async (save) => { (window.__deskLog = window.__deskLog || []).push(save); },
     current: async (save) => { (window.__deskCurrent = window.__deskCurrent || {})[save.collection + ":" + save.key] = save; },
-  };
+  } : {
+    log: async (save) => {
+      notSaved("NOT SAVED: " + save.key + ": the page's store did not load; nothing you save here is kept.");
+      throw new Error("no store");
+    },
+    current: async () => { throw new Error("no store"); },
+  });
+  if (!window.deskStore && window.__deskHarness !== true) {
+    notSaved("NOT SAVED: the page's store did not load; nothing you save here is kept. Reload the page.");
+  }
 
   async function save(card, button, form) {
+    const box = form.closest(".card");
+    try {
+      await saveRecord(card, button, form);
+      if (box) { box.dataset.saved = new Date().toISOString(); delete box.dataset.failed; }
+    } catch (e) {
+      if (box) { box.dataset.failed = (e && (e.code || e.message)) || "error"; delete box.dataset.saved; }
+    }
+  }
+
+  async function saveRecord(card, button, form) {
     const fields = Object.assign({}, button.writes.value || {});
     for (const name of button.writes.fields) {
       if (name in fields) continue;

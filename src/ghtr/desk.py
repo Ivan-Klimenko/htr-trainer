@@ -32,7 +32,7 @@ BROWSER_CHANNEL = "chromium"
 NAMED_KINDS = ("cut fix", "choice")
 # The desk holds data cards only (owner 2026-12-11: "the htr desk is not the replacement of the experiment cards");
 # experiment cards keep their own pages (`ghtr card page`).
-DATA_KINDS = ("read", "recheck", "testread", "cutfix", "doctag", "script", "msg")
+DATA_KINDS = ("read", "recheck", "testread", "cutfix", "doctag", "script", "msg", "choice")   # choice: pick the variant
 PAGE_FILES = ("index.html", "store.js", "desk.js")        # with pictures/: what is published, nothing else
 HINT_BATCH = 32
 
@@ -63,6 +63,14 @@ def check_data_kinds(kinds):
         if name not in DATA_KINDS or kind.get("card") not in DATA_KINDS:
             raise DeskError(f"card kind {name} is not a data card; the desk holds data cards only "
                             f"({', '.join(DATA_KINDS)}), experiment cards have their own pages")
+
+
+def check_built_kinds(cards):
+    """Every built card's kind, not only the kinds table: a data card, else the build stops before any render."""
+    for card in cards.values():
+        if card.get("kind") not in DATA_KINDS:
+            raise DeskError(f"card {card['id']}: card kind {card.get('kind')} is not a data card; the desk holds data "
+                            f"cards only ({', '.join(DATA_KINDS)})")
 
 
 def check_kinds(kinds):
@@ -303,6 +311,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=()):
                         "group": "the owner", "prefill": None, "mark": None}
     for card in cards.values():
         card["card"] = kinds[card["kind"]]["card"] if card["kind"] in kinds else card["kind"]
+    check_built_kinds(cards)
     place_cards(cards, version)
     test_lines = [x for x in lines if x["role"] in TEST_ROLES]
     held = check_held_out(cards, current, version_left)
@@ -386,6 +395,13 @@ def write(folder, built):
     (folder / "desk.json").write_text(json.dumps(built.record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def desk_json_sha(folder):
+    import hashlib
+
+    path = Path(folder) / "desk.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
 def page_files(folder):
     """{served path: sha256} of the page's files (index.html, store.js, desk.js, pictures/...), what is published."""
     import hashlib
@@ -442,6 +458,7 @@ def render(folder):
     folder = Path(folder)
     data = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
     rendered_files = page_files(folder)                # the files this render read, for the publish set
+    rendered_desk = desk_json_sha(folder)
     with playwright_session() as p:
         b = browser(p)
         page = b.new_page()
@@ -464,7 +481,7 @@ def render(folder):
     for f in found:
         problems += [f"{f['id']}: {why}" for why in unseen(cards.get(f["id"], {}), f["text"])]
     result = {"rendered": rendered, "problems": problems, "shown": {f["id"]: f["text"] for f in found},
-              "files": rendered_files}
+              "files": rendered_files, "desk_json": rendered_desk}
     (folder / "render.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return result
 
