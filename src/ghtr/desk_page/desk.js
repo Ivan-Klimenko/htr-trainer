@@ -44,11 +44,19 @@
   }
 
   // --- A save: where each named field comes from ----------------------------------------------------------------------
-  // The illegible mark is ⁇ (U+2047); a phone keyboard gives "??", so in a line's reading (a save to "answers") a run of
-  // two or more question marks is saved as one ⁇ and the card says so (real desk, 2026-12-12): "??" never reaches the
-  // ledger or a label. A message's text is the owner's words and is saved as typed.
+  // The illegible mark is ⁇ (U+2047). A phone keyboard gives "??", but a letter may hold real double question marks,
+  // and the convention is the owner's: the owner's text is never rewritten silently. A reading (a save to "answers")
+  // with two or more "?" in a row asks first; the record keeps the text as chosen and names the choice in
+  // question_marks. A single "?" never asks; a message's text is saved as typed (2026-12-12).
   const DOUBT = "\u2047";
-  const doubt = (text) => String(text).replace(/\?{2,}/g, DOUBT);
+  const ASKS = /\?{2,}/;
+  const MARKS = {
+    unreadable: { button: "?? = letters I can't read (save as " + DOUBT + ")",
+                  field: "letters I can't read: saved as " + DOUBT,
+                  text: (t) => String(t).replace(/\?{2,}/g, DOUBT) },
+    typed: { button: "real question marks (save as typed)", field: "real question marks: saved as typed",
+             text: (t) => String(t) },
+  };
   const readsLine = (kind) => kind.buttons.some((b) => b.writes.collection === "answers");
   const FIELD = {
     text: (card, ctx) => ctx.value("text"),
@@ -68,7 +76,10 @@
       if (name in fields) continue;
       fields[name] = FIELD[name] ? FIELD[name](card, ctx) : "";
     }
-    if (button.writes.collection === "answers" && typeof fields.text === "string") fields.text = doubt(fields.text);
+    if (button.writes.collection === "answers" && typeof fields.text === "string" && ctx.marks) {
+      fields.text = MARKS[ctx.marks].text(fields.text);              // the owner's answer to the question, never a guess
+      fields.question_marks = MARKS[ctx.marks].field;
+    }
     const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
                      at: new Date().toISOString(), fields: JSON.parse(JSON.stringify(fields)) };
     await store.log(record);        // every owner save is logged first ...
@@ -172,6 +183,20 @@
     row.appendChild(b);
     row.appendChild(el("span", { "class": "says", id: id }, says));
     return row;
+  }
+
+  // "??" in a reading: the question, in the card, before anything is saved
+  function askMarks(node, form, choose) {
+    for (const old of node.querySelectorAll(".marks-ask")) old.remove();
+    const box = el("div", { "class": "marks-ask", role: "group", "aria-label": "What are the question marks?" });
+    box.appendChild(el("p", {}, "Your text has two or more ? in a row. What are they?"));
+    for (const [choice, m] of Object.entries(MARKS)) {
+      const b = el("button", { type: "button", "data-marks": choice }, m.button);
+      b.addEventListener("click", async () => { box.remove(); await choose(choice); });
+      box.appendChild(b);
+    }
+    form.appendChild(box);
+    box.scrollIntoView({ block: "nearest" });
   }
 
   // --- The hint and the prefill --------------------------------------------------------------------------------------
@@ -438,12 +463,20 @@
     for (const button of kind.buttons) {
       if (button.per_candidate) continue;
       if (button.writes.fields.includes("corners") && !card.region) continue;    // no place on its page: the note only
-      form.appendChild(actionRow(button.label, button.says, async () => {
+      const go = async () => {
         const picking = button.writes.value && "choice" in button.writes.value;
         if (picking) ctx.choice = button.writes.value.choice;
         if (await save(card, button, ctx, node) && picking) {
           for (const b of node.querySelectorAll("button[data-choice]")) b.setAttribute("aria-pressed", "false");
         }
+      };
+      form.appendChild(actionRow(button.label, button.says, async () => {
+        ctx.marks = null;
+        if (button.writes.collection === "answers" && ASKS.test(ctx.value("text"))) {
+          askMarks(node, form, async (choice) => { ctx.marks = choice; await go(); ctx.marks = null; });
+          return;
+        }
+        await go();
       }));
     }
     node.appendChild(form);

@@ -46,6 +46,7 @@ PART_ORDER = ("open", "done", "messages")
 SECTION_ORDER = (*dict.fromkeys(SECTIONS.values()), "Other lines", OLD_STYLE, OTHER_SCRIPTS, HELD, DOCUMENTS, MESSAGES)
 NO_REGION = ("This line's picture is a fixed crop from the old test, with no place on its page: its cut cannot be "
              "moved here. If it is wrong, say so in the note.")
+DOUBT = "\u2047"                    # the illegible mark (render's "??" question, release 36)
 DRAG = (24, 18)                     # render's drag of every box: the first corner, in CSS pixels (inwards)
 
 
@@ -754,7 +755,7 @@ def render(folder):
             return _write_render(folder, {"rendered": [], "problems": [
                 f"the page's script did not finish: {'; '.join(errors) or 'no error reported'}"] + [
                 f"{i}: not rendered" for i in sorted(data["cards"])], "shown": {}, "checked": {"dragged": 0, "tapped": 0,
-                                                                                               "every choice on": {}},
+                                                                                               "asked": 0, "every choice on": {}},
                 "files": rendered_files, "desk_json": rendered_desk})
         page.wait_for_function("[...document.images].every(i => i.complete)")
         found = page.eval_on_selector_all(".card", FOUND)
@@ -965,7 +966,49 @@ def interact(page, cards, kinds):
                 problems.append(f"{card['id']}: the variant tap saved other candidates")
         if len(taps) > 1:
             every = {"card": card["id"], "choices": done}
-    return {"dragged": dragged, "tapped": tapped, "every choice on": every}, problems
+    asked, more = _ask_marks(page, cards, kinds, rules)
+    return {"dragged": dragged, "tapped": tapped, "every choice on": every, "asked": asked}, problems + more
+
+
+def _reading_button(kinds, card):
+    """The button that saves a card's reading (to "answers", with its text), or None."""
+    kind = kinds.get(card.get("kind")) or {}
+    return next((b for b in kind.get("buttons", []) if b["writes"]["collection"] == "answers"
+                 and "text" in b["writes"]["fields"]), None)
+
+
+def _ask_marks(page, cards, kinds, rules):
+    """On one reading card: type "a??b" and save; the card must ask before any save, and each choice must save the text
+    as chosen with question_marks naming it (release 36, ??). -> (cards asked, problems)."""
+    for card in cards.values():
+        button, sel = _reading_button(kinds, card), _selector(card["id"])
+        if button is None or page.query_selector(f'{sel} input[name="text"]') is None:
+            continue
+        problems = []
+        for choice, want in (("typed", "a??b"), ("unreadable", "a" + DOUBT + "b")):
+            before = page.evaluate("window.__saves.length")
+            page.fill(f'{sel} input[name="text"]', "a??b")
+            page.click(f"{sel} button[data-label={json.dumps(button['label'])}]")
+            try:
+                page.wait_for_selector(f'{sel} .marks-ask button[data-marks="{choice}"]', timeout=5000)
+                asked = True
+            except Exception:
+                asked = False
+            if page.evaluate("window.__saves.length") > before:
+                return 1, problems + [f"{card['id']}: the reading's ?? was saved without asking"]
+            if not asked:
+                return 1, problems + [f"{card['id']}: the reading's ?? neither asked nor saved"]
+            page.click(f'{sel} .marks-ask button[data-marks="{choice}"]')
+            save = _last_save(page, before)
+            if save is None:
+                problems.append(f"{card['id']}: the ?? answer {choice} never reached the store")
+                continue
+            problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, button["label"])]
+            if save["fields"].get("text") != want or not save["fields"].get("question_marks"):
+                problems.append(f"{card['id']}: the ?? answer {choice} saved {save['fields'].get('text')!r} "
+                                f"(question_marks {save['fields'].get('question_marks')!r}), it gives {want!r}")
+        return 1, problems
+    return 0, []
 
 
 def too_few(cards, checked):
@@ -979,6 +1022,10 @@ def too_few(cards, checked):
         out.append(f"{choices} variant cards, none was tapped")
     if choices and not (checked.get("every choice on") or {}).get("choices"):
         out.append("no variant card had every candidate and \"Neither is right\" tapped")
+    kinds = load_kinds()
+    readings = sum(1 for c in cards.values() if "part" in c and _reading_button(kinds, c) is not None)
+    if readings and not checked.get("asked"):
+        out.append(f"{readings} reading cards, none was asked about \"??\"")
     return out
 
 

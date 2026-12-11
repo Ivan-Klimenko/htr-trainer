@@ -1,13 +1,10 @@
 """Release 36, ??: a reading with two or more "?" in a row is never rewritten silently. The card asks what they are
 (the coordinator's directive of 2026-12-12): letters the owner cannot read (saved as ⁇) or real question marks (saved
 as typed); the record keeps the text as chosen and names the choice. A single "?" never asks."""
-import pytest
 
 from conftest import sample_setup  # noqa: F401
 from test_desk_production import made_live  # noqa: F401
 from test_full_desk_page import live, _built, _page  # noqa: F401
-
-pytestmark = pytest.mark.xfail(reason="tests-first: release 36, ?? (2026-12-12)")
 
 DOUBT = chr(0x2047)
 UNREADABLE = "?? = letters I can't read (save as " + DOUBT + ")"

@@ -5,7 +5,7 @@
 
 [read]
 card = "read"
-ask = "Type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read: the ⁇ button types it, and ?? typed on the phone is saved as ⁇."
+ask = "Type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read (the ⁇ button types it)."
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[read.buttons]]
 label = "Save text"
@@ -22,7 +22,7 @@ says = "keeps the note for Claude; it changes nothing on the line"
 
 [recheck]
 card = "recheck"
-ask = "You typed this text on an earlier picture of the line. Is it right for this picture? Correct it if not. Write ⁇ where a letter cannot be read: the ⁇ button types it, and ?? typed on the phone is saved as ⁇."
+ask = "You typed this text on an earlier picture of the line. Is it right for this picture? Correct it if not. Write ⁇ where a letter cannot be read (the ⁇ button types it)."
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[recheck.buttons]]
 label = "Confirm text on this picture"
@@ -35,7 +35,7 @@ says = "keeps the note for Claude; it changes nothing on the line"
 
 [testread]
 card = "testread"
-ask = "A line of the test: type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read: the ⁇ button types it, and ?? typed on the phone is saved as ⁇."
+ask = "A line of the test: type the text you see on this picture, letter by letter. Write ⁇ where a letter cannot be read (the ⁇ button types it)."
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[testread.buttons]]
 label = "Save text"
