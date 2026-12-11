@@ -223,9 +223,10 @@ def add_legacy(cfg, card_id, approved, owner_words, now=None):
     from datetime import datetime, timezone
 
     from . import release
-    from .owner_sources import owner_words_file
+    from .owner_sources import require_words
     from .roots import write_record
 
+    require_words(cfg, owner_words, card_id, CardError)
     release.require(LEGACY_DOOR, cfg=cfg)
     path = records_home(cfg, "cards") / f"{card_id}.toml"
     if not path.is_file():
@@ -238,8 +239,6 @@ def add_legacy(cfg, card_id, approved, owner_words, now=None):
     if card_id in listed:
         raise CardError(f"{card_id}: already listed (sha256 {listed[card_id]['sha256'][:12]}...); the legacy list is "
                         "append-only")
-    if not owner_words or not owner_words_file(cfg, owner_words).is_file():
-        raise CardError(f"{card_id}: rests on no owner's words ({owner_words}: no such file in records/owner_words)")
     sha = hashlib.sha256(data).hexdigest()
     entry = {"sha256": sha, "approved": True} if approved else sha
     value = f'{{ sha256 = "{sha}", approved = true }}' if approved else f'"{sha}"'
@@ -522,8 +521,9 @@ def approve_unseen(cfg, card_id, owner_words, via):
     sha256 and to the card and the sheet as they are; reviewed by the owner later."""
     import hashlib
 
-    from .owner_sources import owner_words_file
+    from .owner_sources import owner_words_file, require_words
 
+    require_words(cfg, owner_words, f"the unseen approval of {card_id}", CardError)
     release.require("a card approval", cfg=cfg)
     card = load(cfg, card_id)
     check_legacy_approval(cfg, card)
@@ -531,8 +531,6 @@ def approve_unseen(cfg, card_id, owner_words, via):
     if not (folder / "sheet.png").is_file():
         raise CardError(f"{card_id}: no sample sheet; make it before the approval")
     path = owner_words_file(cfg, owner_words)
-    if not path.is_file():
-        raise CardError(f"{card_id}: no owner's words {owner_words} in records/owner_words")
     history_path = approvals_path(cfg, card_id)
     history = (json.loads(history_path.read_text(encoding="utf-8")) if history_path.is_file()
                else {"card": card_id, "approvals": []})

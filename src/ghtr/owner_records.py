@@ -19,7 +19,8 @@ import re
 import tomllib
 
 from . import release
-from .owner_sources import OWNER_WORDS, OwnerSourceError, owner_words_file, pending_or_none
+from .owner_sources import (OWNER_WORDS, PLAIN_NAME, OwnerSourceError, owner_words_file, pending_or_none,
+                            require_words)
 from .roots import create_record, latest_run, records_home, write_record
 from .split import SplitError, check_source, not_the_owners
 
@@ -38,7 +39,6 @@ TAGS_LINES = "document_tags.toml [lines]"     # the line-tag part of the documen
 RECORDS_FILES = "records_files"                # the plan's field: the sha256 of each records file a set was built with
 DOORS = {"page-copy": "a page-copy record", "turn-mark": "a turn-mark record", "line-tag": "a line-tag record",
          "owner-words": "an owner's words record"}
-PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 class RecordsError(Exception):
@@ -197,9 +197,7 @@ def _latest(cfg):
 
 
 def _words(cfg, words, what):
-    if not words or not owner_words_file(cfg, words).is_file():
-        raise RecordsError(f"{what} rests on no owner's words ({words}: no such file in records/owner_words)")
-    return f"{OWNER_WORDS}{words}"
+    return require_words(cfg, words, what, RecordsError)
 
 
 def _line(built, run, label):
@@ -226,8 +224,8 @@ def _append(cfg, name, text, check):
 
 def add_page_copy(cfg, page, copy_of, words):
     """Record that `page` is a copy of `copy_of` (either name of a page under several names)."""
-    release.require(DOORS["page-copy"], cfg=cfg)
     source = _words(cfg, words, f"the page copy {page}")
+    release.require(DOORS["page-copy"], cfg=cfg)
     run, built = _latest(cfg)
     by_name = {name: h for h, p in built.pages.items() for name in p["names"]}
     for name in (page, copy_of):
@@ -248,8 +246,8 @@ def add_page_copy(cfg, page, copy_of, words):
 
 def add_turn_mark(cfg, label, cut, turn, words):
     """Record the owner's look at a line's cut (the line's current cut in the latest build when cut is None)."""
-    release.require(DOORS["turn-mark"], cfg=cfg)
     source = _words(cfg, words, f"the turn mark on {label}")
+    release.require(DOORS["turn-mark"], cfg=cfg)
     if turn not in TURNS:
         raise RecordsError(f"{label}: unknown turn {turn!r} ({', '.join(TURNS)})")
     run, built = _latest(cfg)
@@ -270,8 +268,8 @@ def add_turn_mark(cfg, label, cut, turn, words):
 
 def add_line_tag(cfg, label, kind, words):
     """Record that a line is not handwriting (its kind)."""
-    release.require(DOORS["line-tag"], cfg=cfg)
     source = _words(cfg, words, f"the line tag on {label}")
+    release.require(DOORS["line-tag"], cfg=cfg)
     if kind not in LINE_KINDS:
         raise RecordsError(f"{label}: unknown line kind {kind!r} ({', '.join(LINE_KINDS)})")
     run, built = _latest(cfg)
@@ -321,8 +319,8 @@ def add_text_source(cfg, label, owner_words, at, text_from=None, text=None, note
     from . import oldtest
     from .texts import TEXT_SOURCES, last_text_save
 
-    release.require("a text source record", cfg=cfg)
     source = _words(cfg, owner_words, f"the text source for {label}")
+    release.require("a text source record", cfg=cfg)
     moment = _moment(at)
     entries, _ = oldtest.read_input(cfg)
     entry = next((e for e in entries if "page" in e and e["label"] == label), None)
@@ -368,6 +366,7 @@ def restate_teacher_draw(cfg, decision_id, owner_words, source=None):
     refusal writes nothing. -> (the new decision, the catalogue build's run)."""
     from . import oldtest
 
+    rests_on = _words(cfg, owner_words, "the teacher draw's restatement")
     release.require("a teacher draw restatement", cfg=cfg)
     path, decisions = records_home(cfg, TEACHER_DRAW), records_home(cfg, "decisions")
     if not path.is_file():
@@ -387,7 +386,6 @@ def restate_teacher_draw(cfg, decision_id, owner_words, source=None):
     kept = records_home(cfg, f"teacher_draw.{old_id}.json")
     if kept.exists():
         raise RecordsError(f"{kept.name} exists; the old draw is kept once")
-    rests_on = _words(cfg, owner_words, "the teacher draw's restatement")
     entries, _ = oldtest.read_input(cfg)
     run, built = _latest(cfg)
     id_of = {x["label"]: x["id"] for x in built.lines.values()}
@@ -563,8 +561,8 @@ def withdraw_line_tag(cfg, label, words, replaced_by):
     """Withdraw a line tag by a dated entry beside it (release 21): the tag stays as written; nothing is deleted."""
     from datetime import datetime, timezone
 
-    release.require(DOORS["line-tag"], cfg=cfg)
     source = _words(cfg, words, f"withdrawing the line tag on {label}")
+    release.require(DOORS["line-tag"], cfg=cfg)
     tags, withdrawn = line_tag_state(cfg)
     if label not in tags:
         raise RecordsError(f"{label}: no line tag to withdraw")

@@ -35,7 +35,7 @@ A test line SHALL show its state and reason on its card, with a "!" only when a 
 
 - **Source:** owner 2026-11-29 "I should see if the …" [S9]; owner 2026-11-29 "if the card was never …" [S10] (relayed); owner 2026-11-30 (old-style set).
 - **Mark:** **RIGHT**.
-- **Test:** `test_line_state_shown`.
+- **Test:** `test_every_test_line_says_where_it_stands`.
 
 #### Scenario: Sections for the sets kept apart
 - **WHEN** the desk is built
@@ -62,7 +62,7 @@ Every reading line SHALL show a hint by the current best model on the line's cur
 
 - **Source:** register `hints_open_best_model` (owner 2026-11-25 "I always read the hints …" [S11]), `hint_form`; retired `hidden_hints`, `old_hint_versions`; lessons R4, C6.
 - **Mark:** **RIGHT**.
-- **Test:** `test_hint_on_current_picture`, `test_names_apart`.
+- **Test:** `test_hints_shown_openly_on_the_current_picture`, `test_a_hint_is_shown_exactly_as_read`.
 
 #### Scenario: Hint reads during a freeze
 - **WHEN** experiments are frozen
@@ -77,7 +77,7 @@ The page SHALL write every owner save first to a log that only grows, then to th
 
 - **Source:** lessons R22, R8 (never test buttons on the live page).
 - **Mark:** **RIGHT**.
-- **Test:** `test_page_logs_every_save` (rendered on a local copy).
+- **Test:** `test_every_save_is_logged_before_it_is_current` (rendered on a local copy).
 
 #### Scenario: Two saves on one line within a minute
 - **WHEN** both are made
@@ -88,7 +88,7 @@ A card SHALL leave the desk only on the owner's word for that card, named by tit
 
 - **Source:** retired `retire_stale_word_cards` (owner 2026-11-29 "Also please remove the section …" [S12]); lessons C4, R5.
 - **Mark:** **RIGHT**.
-- **Test:** `test_card_removal_guard`.
+- **Test:** `test_removal_only_on_the_owners_word_for_that_card`.
 
 #### Scenario: Known-bad: removing a card that holds test lines
 - **WHEN** the removal is built
@@ -99,7 +99,7 @@ Every message or report to the owner that names a desk line SHALL name it by sec
 
 - **Source:** register `rows_named_by_place` (owner 2026-11-28 "Please tell me about the …" [S13]).
 - **Mark:** **RIGHT**.
-- **Test:** `test_line_place_name`.
+- **Test:** `test_lines_named_by_place`.
 
 #### Scenario: A report about one line
 - **WHEN** it is generated
@@ -110,7 +110,7 @@ The desk page SHALL be rewritten in the new project as the last step, from these
 
 - **Source:** GOAL.md point 1 (owner 2026-11-30 "1-3 yes": the page is rewritten too).
 - **Mark:** **FIXED**.
-- **Test:** `test_page_render_all_cards`.
+- **Test:** `test_render_every_card`.
 
 #### Scenario: A page change that breaks one card's rendering
 - **WHEN** the desk is built
@@ -121,7 +121,7 @@ Every card SHALL carry a free-form note field, and notes SHALL be read and answe
 
 - **Source:** register `free_note_on_every_card` (owner 2026-10-24 "an option for non-structured free …" [S14]).
 - **Mark:** **RIGHT**.
-- **Test:** `test_every_card_has_note`.
+- **Test:** `test_every_card_has_a_note`.
 
 #### Scenario: A card definition without a note field
 - **WHEN** the desk is built
@@ -132,7 +132,7 @@ No card SHALL ask anything of the teacher, and her rows SHALL stay as they are.
 
 - **Source:** owner 2026-11-19 "No, I will not ask my teacher again, sorry"; owner 2026-11-28 "Ok, let's keep teachers rows as they are" (register `teacher_pages`).
 - **Mark:** **RIGHT**.
-- **Test:** `test_no_card_for_teacher`.
+- **Test:** `test_nothing_is_asked_of_the_teacher`.
 
 #### Scenario: A card definition addressed to the teacher
 - **WHEN** the desk is built
@@ -143,7 +143,7 @@ A label SHALL come only from the owner or from the machine readers; no agent SHA
 
 - **Source:** the standing rule since 2026-11-01 (an agent reading test lines by eye scored 64.15 against 92.89 on 2026-11-21: not usable as reader or labeller).
 - **Mark:** **RIGHT**.
-- **Test:** `test_label_sources_closed`.
+- **Test:** `test_prefills_have_sources`.
 
 #### Scenario: A label whose source is an agent
 - **WHEN** any build reads it

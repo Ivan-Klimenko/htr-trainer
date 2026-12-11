@@ -183,6 +183,9 @@ def build(repo, out, now):
         raise ReleaseError(f"{repo} is not a git checkout")
     if status:
         raise ReleaseError(f"{repo} has uncommitted changes; a release is built from a clean commit")
+    if (_git(repo, "config", "core.hooksPath") or "") != ".githooks":           # release 33
+        raise ReleaseError(f"{repo}: the commit hook is not active (core.hooksPath is not .githooks), so the suite "
+                           "and the public-repository guard did not run on its commits; run `ghtr setup` first")
     tag = f"v{number}"
     if tag not in (_git(repo, "tag", "--points-at", "HEAD") or "").split():
         raise ReleaseError(f"HEAD has no tag {tag}; tag the commit first")
@@ -225,3 +228,98 @@ def build(repo, out, now):
             out.rmdir()
         raise
     return target
+
+
+# --- the acceptance run (release 33) ---------------------------------------------------------------------------------
+
+ACCEPT_WORKERS = 8          # suite workers on the server: its budget is 16 cores for everything (one thread each)
+MOST_WORKERS = 16
+OUTCOMES = ("tests", "passed", "failed", "errors", "xfailed", "skipped")
+
+
+def accept_job(project, version, workers=ACCEPT_WORKERS, tmp="/tmp"):
+    """The CPU acceptance job of release `version` in the release checkout <project>/accept-<version>: the base
+    environment, the suite on `workers` processes (one thread each, temporary files under <tmp>/ghtr-accept-<version>,
+    its wall time in suite.time), the level-1 rehearsal, and the summary (acceptance.txt). -> the queue job."""
+    if not isinstance(workers, int) or not 1 <= workers <= MOST_WORKERS:
+        raise ReleaseError(f"--workers {workers}: from 1 to {MOST_WORKERS} (the server's 16 cores)")
+    project, name = str(project).rstrip("/"), f"accept-cpu-{version}"
+    checkout, out = f"{project}/accept-{version}", f"{project}/output/{name}"
+    scratch = f"{str(tmp).rstrip('/')}/ghtr-accept-{version}"
+    env = (f"export PATH={project}/tools:$PATH PLAYWRIGHT_BROWSERS_PATH={project}/.cache/ms-playwright "
+           f"TMPDIR={scratch} UV_CACHE_DIR={project}/.cache/uv UV_PYTHON_DOWNLOADS=never CUDA_VISIBLE_DEVICES=''; "
+           f"mkdir -p {scratch} {out}; ")
+
+    def step(name, command, writes=()):
+        return {"name": name, "writes": list(writes), "command": ["bash", "-c", env + command]}
+
+    base = (f"cd {checkout} && {project}/tools/uv sync --frozen --quiet && .venv/bin/python -c \"import importlib.util "
+            "as u; assert u.find_spec('numpy') is None and u.find_spec('transformers') is None; print('base lock env: "
+            "no numpy, no transformers')\" && .venv/bin/ghtr setup && test \"$(git config core.hooksPath)\" = .githooks")
+    suite = (f"cd {checkout} && start=$(date +%s); OMP_NUM_THREADS=1 .venv/bin/python -m pytest -n {workers} -q -rA "
+             f"--junitxml={out}/suite.xml > {out}/suite.log 2>&1; echo \"$start $(date +%s)\" > {out}/suite.time; "
+             f"tail -3 {out}/suite.log; exit 0")
+    rehearse = (f"cd {checkout} && OMP_NUM_THREADS=4 .venv/bin/ghtr rehearse --work {out}/rehearse1 > {out}/rehearse1.log "
+                f"2>&1; tail -6 {out}/rehearse1.log; exit 0")
+    summary = f"{checkout}/.venv/bin/ghtr release summary --folder {out}"
+    return {"name": name, "kind": "other", "version": version, "freeze": [], "wait_for": [], "time_limit_minutes": 90,
+            "steps": [step("base-env", base),
+                      step("suite", suite, [f"{out}/suite.xml", f"{out}/suite.time"]),
+                      step("rehearse-level-1", rehearse, [f"{out}/rehearse1.log"]),
+                      step("summary", summary, [f"{out}/acceptance.txt"])]}
+
+
+def suite_summary(path, group_prefix="test_real_"):
+    """The suite's junit record by outcome: {"all": counts, "group": counts of the tests named <group_prefix>...,
+    "held": the tests held as expected failures}; a held test is never counted as passed."""
+    import xml.etree.ElementTree as ElementTree
+
+    counts = {"all": dict.fromkeys(OUTCOMES, 0), "group": dict.fromkeys(OUTCOMES, 0)}
+    held = []
+    for case in ElementTree.parse(path).getroot().iter("testcase"):
+        if case.find("error") is not None:
+            outcome = "errors"
+        elif case.find("failure") is not None:
+            outcome = "failed"
+        elif case.find("skipped") is not None:
+            outcome = "xfailed" if case.find("skipped").get("type") == "pytest.xfail" else "skipped"
+        else:
+            outcome = "passed"
+        if outcome == "xfailed":
+            held.append(f"{case.get('classname')}::{case.get('name')}")
+        for key in ("all", "group") if case.get("name", "").startswith(group_prefix) else ("all",):
+            counts[key]["tests"] += 1
+            counts[key][outcome] += 1
+    return {**counts, "held": held}
+
+
+def summary_line(got):
+    a, g = got["all"], got["group"]
+    return (f"suite: {a['tests']} tests: {a['passed']} passed, {a['failed']} failed, {a['errors']} errors, "
+            f"{a['xfailed']} held as expected failures, {a['skipped']} skipped (real-model tests: {g['tests']}, "
+            f"{g['passed']} passed, {g['skipped']} not run)")
+
+
+def accepted(got):
+    a = got["all"]
+    return a["tests"] > 0 and a["failed"] == 0 and a["errors"] == 0
+
+
+def acceptance_summary(folder):
+    """An acceptance folder (suite.xml, suite.time, rehearse1.log) -> (the acceptance text, accepted)."""
+    folder = Path(folder)
+    got = suite_summary(folder / "suite.xml")
+    lines, why = [summary_line(got)], [] if accepted(got) else ["the suite"]
+    times = folder / "suite.time"
+    try:
+        start, end = (int(x) for x in times.read_text(encoding="utf-8").split())
+        lines.append(f"suite wall {end - start} s")
+    except (OSError, ValueError):
+        why.append("no wall time (suite.time missing or unreadable)")
+    log = folder / "rehearse1.log"
+    rehearsal = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+    lines += [x for x in rehearsal if x.startswith(("old-test", "rehearse level 1"))]
+    if not any(x.startswith("rehearse level 1: PASS") for x in rehearsal):
+        why.append("level 1")
+    head = ["CPU PART ACCEPTED"] if not why else ["NOT ACCEPTED"] + [f"NOT ACCEPTED: {w}" for w in why]
+    return "\n".join(head + lines) + "\n", not why

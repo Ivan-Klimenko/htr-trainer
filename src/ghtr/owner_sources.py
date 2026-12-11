@@ -2,6 +2,7 @@
 decision record carrying the owner's words) or on the owner's own words (owner_words:<name>, a file in
 records/owner_words), and then it is pending their review. A session's record is never such a source."""
 import json
+import re
 
 from .roots import records_home
 
@@ -12,8 +13,28 @@ class OwnerSourceError(Exception):
     pass
 
 
+PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
 def owner_words_file(cfg, name):
     return records_home(cfg, "owner_words") / f"{name}.txt"
+
+
+def require_words(cfg, name, what, error=OwnerSourceError):
+    """The one check of the owner's words (release 33): a plain name of a file in records/owner_words holding words.
+    -> its source string "owner_words:<name>"; else `error` ("<what> rests on no owner's words (...)")."""
+    name = "" if name is None else str(name)
+    if not name:
+        why = "no name given"
+    elif not PLAIN_NAME.fullmatch(name) or ".." in name:
+        why = f"{name}: not a plain name"
+    elif not owner_words_file(cfg, name).is_file():
+        why = f"{name}: no such file in records/owner_words"
+    elif not owner_words_file(cfg, name).read_bytes().decode("utf-8", "replace").strip():
+        why = f"{name}: the file holds no words"
+    else:
+        return f"{OWNER_WORDS}{name}"
+    raise error(f"{what} rests on no owner's words ({why})")
 
 
 def pending_or_none(cfg, what, source, words_only=False):
@@ -21,8 +42,7 @@ def pending_or_none(cfg, what, source, words_only=False):
     anything else is refused. With words_only, only the owner's words themselves are accepted."""
     source = str(source or "")
     if source.startswith(OWNER_WORDS):
-        if not owner_words_file(cfg, source[len(OWNER_WORDS):]).is_file():
-            raise OwnerSourceError(f"{what} rests on no owner's words ({source}: no such file)")
+        require_words(cfg, source[len(OWNER_WORDS):], what)
         return {"what": what, "rests_on": source}
     if not words_only and source.startswith("decision:"):
         path = records_home(cfg, "decisions") / f"{source.split(':', 1)[1]}.json"

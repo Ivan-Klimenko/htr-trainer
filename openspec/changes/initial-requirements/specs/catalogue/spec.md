@@ -73,7 +73,7 @@ Conflicts the catalogue finds (two owner texts on one cut, a frozen test text ol
 
 - **Source:** lessons R10, R12.
 - **Mark:** **RIGHT**.
-- **Test:** `test_conflict_blocks_card`.
+- **Test:** `test_conflicts_are_listed`.
 
 #### Scenario: Known-bad: a line with two different owner texts on the same cut
 - **WHEN** a card containing it is built

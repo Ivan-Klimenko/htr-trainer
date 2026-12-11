@@ -38,7 +38,7 @@ def test_an_unseen_approval_is_bound_to_the_owners_words(sample_setup, prepared)
     digest = _words(sample_setup)
     _ready(prepared, approve=False)
     cfg = prepared["cfg"]
-    with pytest.raises(cards.CardError, match="no owner's words w2"):
+    with pytest.raises(cards.CardError, match=r"no owner's words \(w2: no such file"):     # release 33: the one words check
         cards.approve_unseen(cfg, "C0001", owner_words="w2", via="the sample (written by the test)")
     cards.approve_unseen(cfg, "C0001", owner_words="w1", via="the sample (written by the test)")
     approval = cards.latest_approval(cfg, "C0001")
@@ -184,4 +184,4 @@ def test_card_approve_unseen_command(sample_setup, prepared, capsys):  # noqa: F
     assert digest[:12] in out
     assert cards.latest_approval(prepared["cfg"], "C0001")["kind"] == "unseen"
     assert main(["card", "approve-unseen", "C0001", "--owner-words", "w9", "--via", "x",
-                 "--config", str(sample_setup["config"])]) == 1
+                 "--config", str(sample_setup["config"])]) == 2      # release 33: refused before the command runs

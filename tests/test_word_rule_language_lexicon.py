@@ -281,7 +281,8 @@ def test_the_report_names_the_lexicon_its_file_sha256_and_licence(lexicon_setup,
     ("not word-tab-count", "lexicons/made_up_words.tsv line 2: not word<TAB>count"),
     # added 2026-12-03 (research): the owner's words that registered it
     ("no source", "lexicon made-up-words: no source (owner_words:<name>, the owner's words that registered it)"),
-    ("no such words", "lexicon made-up-words rests on no owner's words (owner_words:missing-words: no such file)"),
+    ("no such words", "lexicon made-up-words rests on no owner's words (missing-words: no such file in "
+                      "records/owner_words)"),                                       # release 33: the one words check
     ("a decision", "lexicon made-up-words rests on no owner's words"),
 ])
 def test_a_lexicon_not_registered_or_not_as_listed_is_refused(lexicon_setup, tmp_path, capsys, case, message):

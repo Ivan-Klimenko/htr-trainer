@@ -87,7 +87,7 @@ def test_register_writes_the_rows_and_the_method_entry_once(registered_setup, ca
 
 @pytest.mark.parametrize("case, message", [
     ("no such run", "labels-agree/ag9: no such run"),
-    ("no such words", "the label method agree/1 rests on no owner's words (w9: no such file in records/owner_words)"),
+    ("no such words", "labels register rests on no owner's words (w9: no such file in records/owner_words)"),  # release 33
 ])
 def test_register_refusals_are_named(registered_setup, capsys, case, message):
     """labels: A labelling method comes with its whole list of changes"""

@@ -11,7 +11,7 @@ latest catalogue build: `relabelled` (the line had a reading of another method) 
 import hashlib
 import json
 
-from .owner_sources import OWNER_WORDS, owner_words_file
+from .owner_sources import OWNER_WORDS, require_words
 from .roots import check_input, existing_run, latest_run, records_home, write_record
 
 FIELDS = ("line", "cut", "text", "agreement", "doubt", "rule")
@@ -41,12 +41,10 @@ def split_of(cfg, method, rows):
 
 def register(cfg, run_name, method, words, readers_why):
     """Write the run's rows and the method's entry; -> (the file's name, rows written, relabelled, new)."""
+    require_words(cfg, words, f"the label method {method}", RegisterError)
     folder = existing_run(cfg, "labels-agree", run_name)
     if not str(readers_why or "").strip():
         raise RegisterError("labels register: --readers-why: say why these readers were chosen")
-    if not words or not owner_words_file(cfg, words).is_file():
-        raise RegisterError(f"the label method {method} rests on no owner's words ({words}: no such file in "
-                            "records/owner_words)")
     methods = records_home(cfg, "label_methods.toml")
     text = methods.read_text(encoding="utf-8") if methods.is_file() else ""
     if f'[methods."{method}"]' in text:

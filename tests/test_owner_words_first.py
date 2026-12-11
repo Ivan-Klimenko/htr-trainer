@@ -13,8 +13,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 33 (2026-12-11)")
-
 SRC = Path(__file__).resolve().parent.parent / "src" / "ghtr"
 REFUSED = r"rests on no owner's words"
 

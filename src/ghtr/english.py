@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import release
-from .owner_sources import OWNER_WORDS, OwnerSourceError, owner_words_file, pending_or_none
+from .owner_sources import OwnerSourceError, pending_or_none, require_words
 from .roots import check_input, records_home, run_folder
 from .script import script_of
 
@@ -93,9 +93,7 @@ def _pools(cfg):
 
 
 def _words_source(cfg, what, owner_words):
-    if not owner_words_file(cfg, owner_words).is_file():
-        raise EnglishError(f"{what} rests on no owner's words ({OWNER_WORDS}{owner_words}: no such file)")
-    return f"{OWNER_WORDS}{owner_words}"
+    return require_words(cfg, owner_words, what, EnglishError)
 
 
 def _origins(rows):
@@ -107,10 +105,10 @@ def _origins(rows):
 
 def register_pool(cfg, name, folder_name, owner_words, made_by):
     """Name a pool folder (input "english") in records/english_pools.toml, once. -> the entry."""
+    source = _words_source(cfg, f"english pool {name}", owner_words)
     release.require("an English pool", cfg=cfg)
     if name in _pools(cfg):
         raise EnglishError(f"english pool {name} is already registered")
-    source = _words_source(cfg, f"english pool {name}", owner_words)
     folder = check_input(cfg, "english", "train") / folder_name
     data = (folder / "pool.jsonl").read_bytes()
     rows = _rows(folder / "pool.jsonl")
@@ -218,6 +216,7 @@ def _registry(home):
 def register_test(cfg, name, pool_folder, owner_words):
     """An English test from a pool folder (its pictures and texts), written once under records/english_tests/<name>/
     with its own registry; the Georgian tests are never touched. -> the version record."""
+    source = _words_source(cfg, f"English test {name}", owner_words)
     release.require("an English test", cfg=cfg)
     if not TEST_NAME.match(name):
         raise EnglishError(f"{name} is not an English test name (iam_… or english_…)")
@@ -225,7 +224,6 @@ def register_test(cfg, name, pool_folder, owner_words):
     registry = _registry(home)
     if name in registry or (home / name).exists():
         raise EnglishError(f"{name} is already registered")
-    source = _words_source(cfg, f"English test {name}", owner_words)
     pool_folder = Path(pool_folder)
     data = (pool_folder / "pool.jsonl").read_bytes()
     pool = _rows(pool_folder / "pool.jsonl")

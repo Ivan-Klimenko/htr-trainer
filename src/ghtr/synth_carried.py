@@ -139,8 +139,9 @@ def register_pool(cfg, name, folder, owner_words, exception, retired, supersedes
     --supersedes adds a superseded entry for the old pool, never editing it. -> the entry."""
     from datetime import datetime, timezone
 
-    from .owner_sources import owner_words_file
+    from .owner_sources import require_words
 
+    require_words(cfg, owner_words, f"the carried pool {name}", SynthError)
     path = records_home(cfg, "synthetic_carried.toml")
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     data = tomllib.loads(text) if text else {}
@@ -149,8 +150,6 @@ def register_pool(cfg, name, folder, owner_words, exception, retired, supersedes
         raise SynthError(f"{name} is already listed; a pool is registered once")
     if supersedes and supersedes not in pools:
         raise SynthError(f"{supersedes} is not listed; nothing to supersede")
-    if not owner_words_file(cfg, owner_words).is_file():
-        raise SynthError(f"no owner's words {owner_words} in records/owner_words")
     if not str(exception).strip():
         raise SynthError(f"{name}: no exception in words")
     base = check_input(cfg, "synthetic_carried", "train") / folder

@@ -16,7 +16,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from . import catalogue, desk, ledger, named_desk, reading, release, testset
-from .owner_sources import owner_words_file
+from .owner_sources import require_words
 from .roots import create_record, existing_run, latest_run, planned_run, records_home, run_folder
 
 PAGE_RECORD = "desk_page.toml"
@@ -309,8 +309,7 @@ def page_record(cfg):
 
 def set_page(cfg, slug, url, owner_words):
     """records/desk_page.toml, written once: the one page the desk is published to."""
-    if not owner_words_file(cfg, owner_words).is_file():
-        raise DeskError(f"the desk page rests on no owner's words ({owner_words}: no such words file)")
+    require_words(cfg, owner_words, "the desk page", DeskError)
     path = records_home(cfg, PAGE_RECORD)
     if path.exists():
         raise DeskError(f"records/{PAGE_RECORD} is written once; it names {page_record(cfg)['slug']}")

@@ -18,6 +18,7 @@ from .owner_records import RecordsError
 
 from . import cards, catalogue, ledger, oldtest, queue, reading, rehearse, release, scoring, testset, train, trainset
 from .config import ConfigError, from_args
+from .owner_sources import OwnerSourceError
 from .roots import (InputRefused, RunNameUsed, check_input, existing_run, latest_run, records_home, report_folder,
                     run_folder, run_name)
 from .split import SplitError
@@ -27,7 +28,7 @@ REFUSALS = (ConfigError, InputRefused, RunNameUsed, ledger.ExportError, ledger.C
             ledger.LedgerLocked, catalogue.BuildStopped, SplitError, testset.TestSetError, trainset.TrainSetError,
             cards.CardError, queue.QueueError, train.TrainingStopped, reading.ReadError, scoring.ScoreError,
             release.ReleaseError, ModelError, oldtest.OldTestError, RecordsError, NamedDeskError, AgreeError, LexiconError,
-            SoupError, RegisterError, DoublesError, InspectError, RebuildError)
+            SoupError, RegisterError, DoublesError, InspectError, RebuildError, OwnerSourceError)
 
 
 def file_in(cfg, folder, name):
@@ -219,6 +220,23 @@ def cmd_release_build(args):
     folder = release.build(Path(args.repo), Path(args.out), datetime.now(timezone.utc))
     print(f"release {folder.name}: {folder} (install as {folder / 'INSTALL.txt'} says)")
     return 0
+
+
+def cmd_release_accept_job(args):
+    out = Path(args.out)
+    if out.exists():
+        raise release.ReleaseError(f"{out} exists; a job file is written once")
+    job = release.accept_job(args.project, args.version, workers=args.workers, tmp=args.tmp)
+    out.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"{job['name']}: {out} (suite on {args.workers} workers, temporary files under {args.tmp})")
+    return 0
+
+
+def cmd_release_summary(args):
+    text, ok = release.acceptance_summary(args.folder)
+    (Path(args.folder) / "acceptance.txt").write_text(text, encoding="utf-8")
+    print(text, end="")
+    return 0 if ok else 1
 
 
 def cmd_rehearse(args):
@@ -675,7 +693,7 @@ def cmd_labels_register(args):
     from . import label_register
 
     cfg = from_args(args.config)
-    file, count, relabelled, new = label_register.register(cfg, args.agree_run, args.method, args.words,
+    file, count, relabelled, new = label_register.register(cfg, args.agree_run, args.method, args.owner_words,
                                                             args.readers_why)
     print(f"label method {args.method}: {count} rows from agreement run {args.agree_run} in machine_labels/{file} "
           f"({relabelled} relabelled, {new} new; pending the owner's review)")
@@ -1307,6 +1325,17 @@ def parser():
     rb.add_argument("--repo", default=".", help="the checkout (default: here)")
     rb.add_argument("--out", required=True, help="the releases folder (outside the repository)")
     rb.set_defaults(run=cmd_release_build)
+    ra = rl.add_parser("accept-job", help="write the CPU acceptance job of a release (the suite in parallel), once")
+    ra.add_argument("--version", required=True, help="the release number")
+    ra.add_argument("--project", required=True, help="the project folder holding accept-<version>/ and output/")
+    ra.add_argument("--workers", type=int, default=release.ACCEPT_WORKERS,
+                    help=f"suite workers, 1 to {release.MOST_WORKERS} (default {release.ACCEPT_WORKERS})")
+    ra.add_argument("--tmp", default="/tmp", help="a local folder for the suite's temporary files (default /tmp)")
+    ra.add_argument("--out", required=True, help="the job file to write")
+    ra.set_defaults(run=cmd_release_accept_job)
+    rs = rl.add_parser("summary", help="the acceptance summary of an acceptance folder, into its acceptance.txt")
+    rs.add_argument("--folder", required=True, help="the folder holding suite.xml, suite.time and rehearse1.log")
+    rs.set_defaults(run=cmd_release_summary)
     sub.add_parser("setup", help="make this copy ready: enable the hooks, check the browser").set_defaults(
         run=cmd_setup)
     bk = sub.add_parser("backup", help="archive what may leave the machines to the private Drive (never deletes)")
@@ -1635,7 +1664,8 @@ def parser():
     lr.add_argument("agree_run", metavar="AGREE_RUN",
                     help="the agreement run's name under the output root's labels-agree folder")
     lr.add_argument("--method", required=True, help="the label method's name (e.g. agree/1)")
-    lr.add_argument("--words", required=True, help="the owner's words (records/owner_words/NAME.txt) it rests on")
+    lr.add_argument("--owner-words", "--words", dest="owner_words", required=True,
+                    help="the owner's words (records/owner_words/NAME.txt) it rests on")
     lr.add_argument("--readers-why", required=True, help="why these readers were chosen (for the card page)")
     lr.add_argument("--config", help="the configuration file (else GHTR_CONFIG)")
     lr.set_defaults(run=cmd_labels_register)
@@ -1803,9 +1833,30 @@ def parser():
     return p
 
 
+def check_owner_words(args):
+    """Release 33: every command given the owner's words (--owner-words) has them checked here, before it runs."""
+    if getattr(args, "owner_words", None) is None:
+        return
+    from .owner_sources import require_words
+
+    require_words(from_args(getattr(args, "config", None)), args.owner_words, getattr(args, "command_name", "ghtr"))
+
+
+def _name_commands(p, path=()):
+    """Every command's parser learns its own name (`labels register`), for the central words check's message."""
+    for action in p._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, sub in action.choices.items():
+                _name_commands(sub, path + (name,))
+            return p
+    p.set_defaults(command_name=" ".join(path))
+    return p
+
+
 def main(argv=None):
-    args = parser().parse_args(argv)
+    args = _name_commands(parser()).parse_args(argv)
     try:
+        check_owner_words(args)
         return args.run(args)
     except REFUSALS as e:
         sys.stdout.flush()                          # release 17: what was printed first, so the refusal is last

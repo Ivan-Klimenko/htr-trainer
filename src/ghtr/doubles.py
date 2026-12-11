@@ -222,10 +222,10 @@ def replace(cfg, old, new, words):
     """Replace a set-aside listing's double tags by another listing's (release 21), one pile with its history: every
     OLD line tagged double and not in NEW gets a dated withdrawn entry beside its tag (nothing deleted); every NEW line
     not yet tagged is tagged; on the owner's words. -> (withdrawn, tagged)."""
+    owner_records.check_words(cfg, words, f"replacing the doubles of {old} by {new}")    # first (release 33)
     lists = {}
     for name in (old, new):
         lists[name] = json.loads((existing_run(cfg, "doubles", name) / "doubles.json").read_text(encoding="utf-8"))
-    owner_records.check_words(cfg, words, f"replacing the doubles of {old} by {new}")
     tags, withdrawn = owner_records.line_tag_state(cfg)
     old_out, new_out = set(lists[old]["left_out"]), set(lists[new]["left_out"])
     to_withdraw = sorted(label for label in old_out - new_out

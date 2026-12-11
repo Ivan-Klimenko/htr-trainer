@@ -70,6 +70,9 @@ def cut_for(line, kind, made_before):
 def import_labels(cfg, name, catalogue_run, made_before, owner_words, lines="p2f_mix", only=None, method=METHOD,
                   file=FILE, roles="training"):
     """-> the summary; writes the labels, the method entry, its decision and the listing."""
+    from .owner_sources import require_words
+
+    require_words(cfg, owner_words, "the labels", ImportStopped)
     out_folder = check_input(cfg, "machine_labels", "read")
     target = out_folder / file
     if target.exists():
@@ -79,11 +82,6 @@ def import_labels(cfg, name, catalogue_run, made_before, owner_words, lines="p2f
     allowed = {"training": TRAINS, "validation": VALIDATION_ROLES}.get(roles)
     if allowed is None:
         raise ImportStopped(f"--roles {roles!r}: training or validation")
-    from .owner_sources import owner_words_file
-
-    if not owner_words or not owner_words_file(cfg, owner_words).is_file():
-        raise ImportStopped(f"the labels rest on the owner's words: no owner's words {owner_words!r} in "
-                            "records/owner_words")
     made_before = ledger.to_utc(made_before, "--made-before")
     mix, mix_entry = carried(cfg, lines)
     rules = {r["stem"]: r for r in carried(cfg, "p2f_rules")[0]} if lines == "p2f_mix" else {}

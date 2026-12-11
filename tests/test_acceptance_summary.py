@@ -1,7 +1,6 @@
 """release: the acceptance summary reads the suite's junit record by outcome (research session, 2026-12-01; tests
 first, 0.2.24). Known-bad of the night of 2026-12-01: a summary counted a test held as an expected failure (strict
 xfail) among the passed ("14 tests, 14 passed" where 13 passed and one was held)."""
-import pytest
 
 JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest" errors="0" failures="1" skipped="2" tests="6">
@@ -14,10 +13,6 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 </testsuite></testsuites>
 """
 
-sm = pytest.mark.xfail(strict=True, reason="tests-first: the acceptance summary by outcome (0.2.24)")
-
-
-@sm
 def test_the_summary_counts_each_outcome_apart(tmp_path):
     """release: Every requirement has a passing test"""
     from ghtr import release

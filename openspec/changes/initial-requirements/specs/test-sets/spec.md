@@ -113,7 +113,7 @@ The validation set (fixed lines from documents that never train) SHALL be the on
 
 - **Source:** the project's method (checkpoints by validation, never by test); `split_by_document`; owner 2026-11-30, Q10, Q11.
 - **Mark:** **FIXED** (old: only in job arguments).
-- **Test:** `test_validation_and_development_roles`.
+- **Test:** `test_development_and_validation_never_train`.
 
 #### Scenario: Known-bad: a development line in a training set
 - **WHEN** the training-set check runs

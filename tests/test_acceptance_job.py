@@ -14,8 +14,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 33 (2026-12-11)")
-
 ROOT = Path(__file__).resolve().parent.parent
 JUNIT_OK = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest" errors="0" failures="0" skipped="1" tests="4">
@@ -76,7 +74,7 @@ def test_the_command_writes_the_job_once(tmp_path, capsys):
 
 def _folder(tmp_path, junit, rehearsal="rehearse level 1: PASS\nold-test: PASS\n", times="1000 1125\n"):
     folder = tmp_path / "accept-cpu-9.9.9"
-    folder.mkdir()
+    folder.mkdir(parents=True)
     (folder / "suite.xml").write_text(junit, encoding="utf-8")
     (folder / "rehearse1.log").write_text("made-up lines\n" + rehearsal, encoding="utf-8")
     if times is not None:

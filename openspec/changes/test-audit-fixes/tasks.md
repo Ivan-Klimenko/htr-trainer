@@ -1,5 +1,5 @@
 - [x] The owner's yes (2026-12-11, "yes, start with those three fixes").
 - [x] Tests first: uneven data and the slipped faults; the limits; the owner's words table; the acceptance job and summary; the hook test; existing **Test:** names.
-- [ ] Code: owner_sources.require_words and its callers; release.accept_job / suite_summary / summary_line / accepted; CLI `release accept-job`, `release summary`; release build refuses an inactive hook; spec names fixed.
+- [x] Code: owner_sources.require_words and its callers; release.accept_job / suite_summary / summary_line / accepted; CLI `release accept-job`, `release summary`; release build refuses an inactive hook; spec names fixed.
 - [ ] Full suite; independent review from a fresh clone; findings in review.md.
 - [ ] Release; the next acceptance made by `ghtr release accept-job`.
