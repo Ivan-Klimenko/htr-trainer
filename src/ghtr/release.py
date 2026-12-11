@@ -237,15 +237,22 @@ MOST_WORKERS = 16
 OUTCOMES = ("tests", "passed", "failed", "errors", "xfailed", "skipped")
 
 
-def accept_job(project, version, workers=ACCEPT_WORKERS, tmp="/tmp"):
-    """The CPU acceptance job of release `version` in the release checkout <project>/accept-<version>: the base
-    environment, the suite on `workers` processes (one thread each, temporary files under <tmp>/ghtr-accept-<version>,
-    its wall time in suite.time), the level-1 rehearsal, and the summary (acceptance.txt). -> the queue job."""
+def accept_job(project, version, workers=ACCEPT_WORKERS, tmp=None, number=None):
+    """The CPU acceptance job of release `version` (this package's own number) in the release checkout
+    <project>/accept-<version>: the base environment, the suite on `workers` processes (one thread each, the browser's
+    tests on one of them, temporary files under <project>/work/tmp-accept-<version> unless `tmp` is given, pytest keeping
+    only a failed test's folders, the folder's size and the wall time recorded), the level-1 rehearsal, and the summary
+    (acceptance.txt). -> the queue job."""
+    number = number or installed_number("ghtr")
+    if version != number:
+        raise ReleaseError(f"--version {version} is not this package's number {number}: the queue's preflight would "
+                           "refuse the job; write it with the release's own ghtr")
     if not isinstance(workers, int) or not 1 <= workers <= MOST_WORKERS:
         raise ReleaseError(f"--workers {workers}: from 1 to {MOST_WORKERS} (the server's 16 cores)")
     project, name = str(project).rstrip("/"), f"accept-cpu-{version}"
     checkout, out = f"{project}/accept-{version}", f"{project}/output/{name}"
-    scratch = f"{str(tmp).rstrip('/')}/ghtr-accept-{version}"
+    scratch = (f"{str(tmp).rstrip('/')}/ghtr-accept-{version}" if tmp      # outside the project: only when asked
+               else f"{project}/work/tmp-accept-{version}")
     env = (f"export PATH={project}/tools:$PATH PLAYWRIGHT_BROWSERS_PATH={project}/.cache/ms-playwright "
            f"TMPDIR={scratch} UV_CACHE_DIR={project}/.cache/uv UV_PYTHON_DOWNLOADS=never CUDA_VISIBLE_DEVICES=''; "
            f"mkdir -p {scratch} {out}; ")
@@ -256,15 +263,16 @@ def accept_job(project, version, workers=ACCEPT_WORKERS, tmp="/tmp"):
     base = (f"cd {checkout} && {project}/tools/uv sync --frozen --quiet && .venv/bin/python -c \"import importlib.util "
             "as u; assert u.find_spec('numpy') is None and u.find_spec('transformers') is None; print('base lock env: "
             "no numpy, no transformers')\" && .venv/bin/ghtr setup && test \"$(git config core.hooksPath)\" = .githooks")
-    suite = (f"cd {checkout} && start=$(date +%s); OMP_NUM_THREADS=1 .venv/bin/python -m pytest -n {workers} -q -rA "
+    suite = (f"cd {checkout} && start=$(date +%s); OMP_NUM_THREADS=1 .venv/bin/python -m pytest -n {workers} "
+             f"--dist loadgroup -o tmp_path_retention_count=1 -o tmp_path_retention_policy=failed -q -rA "
              f"--junitxml={out}/suite.xml > {out}/suite.log 2>&1; echo \"$start $(date +%s)\" > {out}/suite.time; "
-             f"tail -3 {out}/suite.log; exit 0")
+             f"echo \"$(du -sk {scratch} | cut -f1) {scratch}\" > {out}/scratch.kb; tail -3 {out}/suite.log; exit 0")
     rehearse = (f"cd {checkout} && OMP_NUM_THREADS=4 .venv/bin/ghtr rehearse --work {out}/rehearse1 > {out}/rehearse1.log "
                 f"2>&1; tail -6 {out}/rehearse1.log; exit 0")
     summary = f"{checkout}/.venv/bin/ghtr release summary --folder {out}"
     return {"name": name, "kind": "other", "version": version, "freeze": [], "wait_for": [], "time_limit_minutes": 90,
             "steps": [step("base-env", base),
-                      step("suite", suite, [f"{out}/suite.xml", f"{out}/suite.time"]),
+                      step("suite", suite, [f"{out}/suite.xml", f"{out}/suite.time", f"{out}/scratch.kb"]),
                       step("rehearse-level-1", rehearse, [f"{out}/rehearse1.log"]),
                       step("summary", summary, [f"{out}/acceptance.txt"])]}
 
@@ -275,7 +283,7 @@ def suite_summary(path, group_prefix="test_real_"):
     import xml.etree.ElementTree as ElementTree
 
     counts = {"all": dict.fromkeys(OUTCOMES, 0), "group": dict.fromkeys(OUTCOMES, 0)}
-    held = []
+    held, skipped = [], []
     for case in ElementTree.parse(path).getroot().iter("testcase"):
         if case.find("error") is not None:
             outcome = "errors"
@@ -287,17 +295,27 @@ def suite_summary(path, group_prefix="test_real_"):
             outcome = "passed"
         if outcome == "xfailed":
             held.append(f"{case.get('classname')}::{case.get('name')}")
+        if outcome == "skipped":
+            skipped.append(f"{case.get('classname')}::{case.get('name')}: {case.find('skipped').get('message', '')}")
         for key in ("all", "group") if case.get("name", "").startswith(group_prefix) else ("all",):
             counts[key]["tests"] += 1
             counts[key][outcome] += 1
-    return {**counts, "held": held}
+    return {**counts, "held": held, "skipped": skipped, "not_run": 0}
+
+
+def not_run_here(log_text):
+    """The count of tests the package's own plugin left out here (its "not run here: ...: N tests" line), else 0."""
+    import re
+
+    found = re.search(r"^not run here: [^:]*: (\d+) tests?\b", log_text, re.M)
+    return int(found.group(1)) if found else 0
 
 
 def summary_line(got):
     a, g = got["all"], got["group"]
     return (f"suite: {a['tests']} tests: {a['passed']} passed, {a['failed']} failed, {a['errors']} errors, "
-            f"{a['xfailed']} held as expected failures, {a['skipped']} skipped (real-model tests: {g['tests']}, "
-            f"{g['passed']} passed, {g['skipped']} not run)")
+            f"{a['xfailed']} held as expected failures, {a['skipped']} skipped (real-model tests: {g['tests']} run, "
+            f"{g['passed']} passed, {got.get('not_run', 0)} not run here); no reruns")
 
 
 def accepted(got):
@@ -309,13 +327,21 @@ def acceptance_summary(folder):
     """An acceptance folder (suite.xml, suite.time, rehearse1.log) -> (the acceptance text, accepted)."""
     folder = Path(folder)
     got = suite_summary(folder / "suite.xml")
+    log = folder / "suite.log"
+    got["not_run"] = not_run_here(log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else 0
     lines, why = [summary_line(got)], [] if accepted(got) else ["the suite"]
+    lines += [f"skipped: {name}" for name in got["skipped"]] + [f"held: {name}" for name in got["held"]]
     times = folder / "suite.time"
     try:
         start, end = (int(x) for x in times.read_text(encoding="utf-8").split())
         lines.append(f"suite wall {end - start} s")
     except (OSError, ValueError):
         why.append("no wall time (suite.time missing or unreadable)")
+    try:                                                 # the NFS is nearly full: the temporary folder's size shows
+        kb, place = (folder / "scratch.kb").read_text(encoding="utf-8").split(maxsplit=1)
+        lines.append(f"temporary folder {place.strip()}: {int(kb) / 1024:.0f} MB")
+    except (OSError, ValueError):
+        lines.append("temporary folder: size not recorded")
     log = folder / "rehearse1.log"
     rehearsal = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
     lines += [x for x in rehearsal if x.startswith(("old-test", "rehearse level 1"))]

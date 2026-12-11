@@ -5,4 +5,4 @@ python3 -I guards/public_repo.py || exit 1
 # The tests run outside git's hook variables (a linked worktree's absolute GIT_DIR / GIT_INDEX_FILE reached a test's own
 # git commands on 2026-12-01); the guard above still sees them.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_ALTERNATE_OBJECT_DIRECTORIES
-exec uv run --quiet pytest -q -n auto
+exec uv run --quiet pytest -q -n auto --dist loadgroup        # the browser's tests on one worker (release 33)

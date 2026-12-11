@@ -138,6 +138,62 @@ def add_saves(data_root, home, collection, saves, name):
 
 # --- No test writes outside its own temporary folder (tests/stray.py) -------------------------------------------------
 
+# --- The browser's tests on one worker (release 33, the second reader's findings) -----------------------------------
+# Under many workers a loaded machine timed the browser's start out (180 s) and the worker's later browser tests failed
+# after it. These files start the browser; with `--dist loadgroup` (the hook, the acceptance job) they share one
+# worker. A test that starts the browser from a file not listed here fails, named (browser_outside_group).
+
+BROWSER_GROUP = "browser"
+BROWSER_FILES = {"test_browser_temp_root.py", "test_desk.py", "test_desk_production.py", "test_installed_rehearsal.py",
+                 "test_named_desk_choices.py", "test_named_desk_hints.py", "test_named_desk_owner_suggestion.py",
+                 "test_named_desk_tool.py", "test_read_parts_suggested.py", "test_setup.py", "test_temp_leftovers.py",
+                 "test_desk_scope.py", "test_official_read_kinds.py", "test_rehearse.py", "test_release.py"}
+BROWSER_STARTS = [0]
+
+
+def _count_browser_starts():
+    from contextlib import contextmanager
+
+    from ghtr import desk
+
+    started = desk.playwright_session
+
+    @contextmanager
+    def counted(*args, **kwargs):
+        BROWSER_STARTS[0] += 1
+        with started(*args, **kwargs) as session:
+            yield session
+
+    desk.playwright_session = counted
+
+
+_count_browser_starts()
+
+
+def browser_outside_group(nodeid, started, grouped):
+    """-> the failure for a test that started the browser outside the browser's group, else None."""
+    if started and not grouped:
+        return (f"{nodeid} starts the browser but its file is not in BROWSER_FILES (tests/conftest.py): under many "
+                "workers its browser would start beside the others")
+    return None
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if Path(str(item.fspath)).name in BROWSER_FILES:
+            item.add_marker(pytest.mark.xdist_group(BROWSER_GROUP))
+
+
+@pytest.fixture(autouse=True)
+def _browser_in_its_group(request):
+    before = BROWSER_STARTS[0]
+    yield
+    wrong = browser_outside_group(request.node.nodeid, BROWSER_STARTS[0] > before,
+                                  request.node.get_closest_marker("xdist_group") is not None)
+    if wrong:
+        pytest.fail(wrong)
+
+
 def _controller(config):
     return not hasattr(config, "workerinput")         # pytest-xdist workers report to one controller
 
@@ -151,6 +207,10 @@ def pytest_sessionstart(session):
 
         session.config._temp_folder = tempfile.gettempdir()          # the temporary folder the session started with
         session.config._temp_before = stray.temp_entries(session.config._temp_folder)
+        from ghtr.desk import browser_temp_parent                     # the browser's own folders: /tmp/ghtr-browser-*
+
+        session.config._browser_folder = browser_temp_parent()
+        session.config._browser_before = stray.browser_entries(session.config._browser_folder)
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -166,4 +226,9 @@ def pytest_sessionfinish(session, exitstatus):
     left = stray.temp_leftovers(session.config._temp_before, stray.temp_entries(session.config._temp_folder))
     if left:                                         # release 9: a run leaves nothing in the temporary folder
         print(f"\nleftovers in the temporary folder {session.config._temp_folder}: " + ", ".join(left))
+        session.exitstatus = 1
+    left = stray.temp_leftovers(session.config._browser_before, stray.browser_entries(session.config._browser_folder),
+                                stray.BROWSER_PREFIXES)
+    if left:                                         # release 33 review: the browser's folders outside TMPDIR too
+        print(f"\nthe browser's leftovers in {session.config._browser_folder}: " + ", ".join(left))
         session.exitstatus = 1

@@ -126,6 +126,7 @@ def _calls():
 
     return {
         "doubles.replace": lambda cfg, w: doubles.replace(cfg, "d1", "d2", w),
+        "doubles.set_aside": lambda cfg, w: doubles.set_aside(cfg, "d1", w),          # release 33 review
         "owner_records.add_page_copy": lambda cfg, w: owner_records.add_page_copy(cfg, "p", "q", w),
         "owner_records.add_turn_mark": lambda cfg, w: owner_records.add_turn_mark(cfg, "d/p1/l01", None, "0", w),
         "owner_records.add_line_tag": lambda cfg, w: owner_records.add_line_tag(cfg, "d/p1/l01", "printed", w),
@@ -192,3 +193,35 @@ def test_no_module_checks_the_words_file_by_itself():
             if re.search(r"owner_words_file\([^)]*\)\.is_file\(\)", line):
                 found.append(f"{path.name}:{i}")
     assert found == []
+
+
+def test_the_doubles_set_aside_with_nothing_left_out_still_needs_the_words(words_setup):
+    """owner-words: The owner's words are checked first, by one check"""
+    import json
+
+    from ghtr import doubles
+    from ghtr.config import load
+
+    cfg = load(words_setup["config"])
+    run = words_setup["output_root"] / "doubles" / "d1"
+    run.mkdir(parents=True)
+    (run / "doubles.json").write_text(json.dumps({"catalogue_build": "none", "left_out": []}), encoding="utf-8")
+    with pytest.raises(Exception, match=REFUSED):
+        doubles.set_aside(cfg, "d1", "nosuch")
+
+
+@pytest.mark.parametrize("planted", ["missing", "blank"])
+def test_the_splits_words_files_have_the_one_check(words_setup, capsys, planted, tmp_path):
+    """owner-words: The owner's words are checked first, by one check"""
+    from ghtr.cli import main
+
+    given = tmp_path / "words.txt"
+    if planted == "blank":
+        given.write_text(" \n", encoding="utf-8")
+    before = _tree(words_setup["records_root"], words_setup["output_root"])
+    code = main(["import", "split-apply", "x", "--words-file", str(given), "--via", "x",
+                 "--config", str(words_setup["config"])])
+    err = capsys.readouterr().err
+    assert code == 2 and re.search(REFUSED, err) and "words.txt" in err, err
+    assert _tree(words_setup["records_root"], words_setup["output_root"]) == before
+

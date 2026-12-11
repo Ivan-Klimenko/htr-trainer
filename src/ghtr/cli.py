@@ -129,8 +129,11 @@ def cmd_import(args):
         if args.step == "split-apply":
             words, lists = args.words, {}
             if args.words_file or args.lists_words_file:
-                words = ("THE IMPORTED ROLE LISTS: " + Path(args.words_file).read_text(encoding="utf-8") +
-                         ("\nTHE DOCUMENTS NO OLD RECORD PLACES: " + Path(args.lists_words_file).read_text(encoding="utf-8")
+                from .owner_sources import words_text           # release 33 review: the one check, before the prefix
+
+                words = ("THE IMPORTED ROLE LISTS: " + words_text(args.words_file, "the split's role lists") +
+                         ("\nTHE DOCUMENTS NO OLD RECORD PLACES: " +
+                          words_text(args.lists_words_file, "the split's unplaced documents")
                           if args.lists_words_file else ""))
             for kind in ("held", "training"):
                 given = getattr(args, kind)
@@ -228,7 +231,8 @@ def cmd_release_accept_job(args):
         raise release.ReleaseError(f"{out} exists; a job file is written once")
     job = release.accept_job(args.project, args.version, workers=args.workers, tmp=args.tmp)
     out.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{job['name']}: {out} (suite on {args.workers} workers, temporary files under {args.tmp})")
+    where = job["steps"][1]["command"][2].split("TMPDIR=", 1)[1].split()[0]
+    print(f"{job['name']}: {out} (suite on {args.workers} workers, temporary files under {where})")
     return 0
 
 
@@ -1330,7 +1334,9 @@ def parser():
     ra.add_argument("--project", required=True, help="the project folder holding accept-<version>/ and output/")
     ra.add_argument("--workers", type=int, default=release.ACCEPT_WORKERS,
                     help=f"suite workers, 1 to {release.MOST_WORKERS} (default {release.ACCEPT_WORKERS})")
-    ra.add_argument("--tmp", default="/tmp", help="a local folder for the suite's temporary files (default /tmp)")
+    ra.add_argument("--tmp", help="a folder for the suite's temporary files OUTSIDE the project (e.g. /tmp); the "
+                                  "server's rule keeps work inside the project, so give it only when allowed "
+                                  "(default: <project>/work/tmp-accept-<version>)")
     ra.add_argument("--out", required=True, help="the job file to write")
     ra.set_defaults(run=cmd_release_accept_job)
     rs = rl.add_parser("summary", help="the acceptance summary of an acceptance folder, into its acceptance.txt")

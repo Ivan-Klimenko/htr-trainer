@@ -14,7 +14,9 @@ SHALL leave the records and the outputs as they were. The command line SHALL nam
   `test_every_option_naming_the_owners_words_is_one_option`,
   `test_every_command_refuses_missing_words_before_anything_else`, `test_every_function_checks_the_words_first`,
   `test_the_doubles_replace_with_nothing_to_change_still_needs_the_words`,
-  `test_no_module_checks_the_words_file_by_itself`.
+  `test_no_module_checks_the_words_file_by_itself`,
+  `test_the_doubles_set_aside_with_nothing_left_out_still_needs_the_words`,
+  `test_the_splits_words_files_have_the_one_check`.
 
 #### Scenario: Known-bad: the words check removed from one command
 - **WHEN** a command's own check is removed or a missing or empty words file is given

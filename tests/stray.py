@@ -38,6 +38,15 @@ def temp_entries(folder):
     return {p.name for p in folder.iterdir() if p.name.startswith(LEFTOVER_PREFIXES)} if folder.is_dir() else set()
 
 
-def temp_leftovers(before, after):
+def temp_leftovers(before, after, prefixes=LEFTOVER_PREFIXES):
     """The leftovers a session added: new ghtr-* / playwright* names, sorted."""
-    return sorted(n for n in set(after) - set(before) if n.startswith(LEFTOVER_PREFIXES))
+    return sorted(n for n in set(after) - set(before) if n.startswith(prefixes))
+
+
+BROWSER_PREFIXES = ("ghtr-browser-",)     # release 33 review: made under /tmp (desk.browser_temp_parent), not TMPDIR
+
+
+def browser_entries(folder):
+    """The browser's temporary roots in its folder (/tmp unless unwritable)."""
+    folder = Path(folder)
+    return {p.name for p in folder.iterdir() if p.name.startswith(BROWSER_PREFIXES)} if folder.is_dir() else set()

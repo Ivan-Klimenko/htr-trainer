@@ -206,6 +206,7 @@ def listing(cfg, name, inside, judge=None):
 def set_aside(cfg, name, words):
     """Record each line a listing leaves out as a line tag of kind "double" on the owner's words; the listing must be
     of the latest catalogue build. -> the labels tagged."""
+    owner_records.check_words(cfg, words, f"setting aside the doubles of {name}")      # first (release 33 review)
     record = json.loads((existing_run(cfg, "doubles", name) / "doubles.json").read_text(encoding="utf-8"))
     build = latest_run(cfg, "catalogue")
     if build is None or build.name != record["catalogue_build"]:

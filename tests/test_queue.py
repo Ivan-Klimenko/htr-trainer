@@ -183,7 +183,8 @@ def test_stop_only_own_process(sample_setup):
             break
         time.sleep(0.05)
     queue.stop(cfg, "long")
-    worker.join(timeout=10)
+    worker.join(timeout=60)                    # release 33 review: headroom under a loaded parallel suite
+    assert not worker.is_alive(), "the worker did not end within 60 s of the stop"
     record = _record(sample_setup, "failed", "long")
     assert record["reason"] == "stopped by ghtr queue stop" and record["step"] == "sleep"
 
@@ -245,7 +246,8 @@ def test_two_workers_take_a_job_once(sample_setup, tmp_path):
     for t in threads:
         t.start()
     for t in threads:
-        t.join(timeout=20)
+        t.join(timeout=60)                     # release 33 review: headroom under a loaded parallel suite
+    assert not any(t.is_alive() for t in threads), "a worker did not end within 60 s"
     assert marks.read_text(encoding="utf-8") == "ran;"                 # the step ran exactly once
     assert sorted(results, key=str) == [None, "once"]
 
@@ -384,7 +386,8 @@ def test_stop_ends_the_steps_children_too(sample_setup, tmp_path):
             break
         time.sleep(0.05)
     queue.stop(cfg, "family")
-    worker.join(timeout=15)
+    worker.join(timeout=60)                    # release 33 review: headroom under a loaded parallel suite
+    assert not worker.is_alive(), "the worker did not end within 60 s of the stop"
     pid = int(child_pid.read_text())
     time.sleep(0.2)
     alive = subprocess.run(["ps", "-o", "pid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()

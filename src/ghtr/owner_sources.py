@@ -3,6 +3,7 @@ decision record carrying the owner's words) or on the owner's own words (owner_w
 records/owner_words), and then it is pending their review. A session's record is never such a source."""
 import json
 import re
+from pathlib import Path
 
 from .roots import records_home
 
@@ -30,11 +31,27 @@ def require_words(cfg, name, what, error=OwnerSourceError):
         why = f"{name}: not a plain name"
     elif not owner_words_file(cfg, name).is_file():
         why = f"{name}: no such file in records/owner_words"
-    elif not owner_words_file(cfg, name).read_bytes().decode("utf-8", "replace").strip():
-        why = f"{name}: the file holds no words"
     else:
+        words_text(owner_words_file(cfg, name), what, error, shown=name)
         return f"{OWNER_WORDS}{name}"
     raise error(f"{what} rests on no owner's words ({why})")
+
+
+def words_text(path, what, error=OwnerSourceError, shown=None):
+    """The owner's words in a file given by its path (the import's --words-file): the same check's refusals for a
+    missing or empty file. -> the text."""
+    if not path:
+        raise error(f"{what} rests on no owner's words (no file given)")
+    shown = shown or str(path)
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        raise error(f"{what} rests on no owner's words ({shown}: no such file)") from None
+    except (OSError, UnicodeDecodeError) as e:
+        raise error(f"{what} rests on no owner's words ({shown}: unreadable: {e})") from None
+    if not text.strip():
+        raise error(f"{what} rests on no owner's words ({shown}: the file holds no words)")
+    return text
 
 
 def pending_or_none(cfg, what, source, words_only=False):
