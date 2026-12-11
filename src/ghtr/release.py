@@ -255,7 +255,7 @@ def accept_job(project, version, workers=ACCEPT_WORKERS, tmp=None, number=None):
                else f"{project}/work/tmp-accept-{version}")
     env = (f"export PATH={project}/tools:$PATH PLAYWRIGHT_BROWSERS_PATH={project}/.cache/ms-playwright "
            f"TMPDIR={scratch} UV_CACHE_DIR={project}/.cache/uv UV_PYTHON_DOWNLOADS=never CUDA_VISIBLE_DEVICES=''; "
-           f"mkdir -p {scratch} {out}; ")
+           f"mkdir -p {scratch} {out} {out}/rehearse1; ")     # release 34: every folder a step names, made first
 
     def step(name, command, writes=()):
         return {"name": name, "writes": list(writes), "command": ["bash", "-c", env + command]}

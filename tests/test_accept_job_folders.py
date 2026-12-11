@@ -12,8 +12,6 @@ from importlib.metadata import version
 
 import pytest
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 34 (2026-12-11)")
-
 V = version("ghtr")
 STAND_IN = r"""#!/bin/bash
 # A stand-in: records its call; refuses a folder it is given that does not exist.

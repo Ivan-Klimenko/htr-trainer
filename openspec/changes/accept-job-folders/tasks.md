@@ -1,4 +1,4 @@
 - [x] The cause read from the 0.2.72 acceptance (output/accept-cpu-0.2.72/rehearse1.log, relayed by the coordinator).
 - [x] Tests first: the job's steps run in a made-up project; `ghtr rehearse --work` makes its folder.
-- [ ] Code: the job makes the rehearsal's work folder; cmd_rehearse makes --work.
-- [ ] Full suite; push.
+- [x] Code: the job makes the rehearsal's work folder; cmd_rehearse makes --work.
+- [x] Full suite; push.
