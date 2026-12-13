@@ -331,11 +331,36 @@ def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypat
     gone = sorted(set(files["d1"]) - set(files["d2"]))
     held = json.loads(desk_production.desk._page_data_text(live["out"] / "desk" / "d1"))["cards"]
     sheet = next(c["picture"]["sheet"] for c in held if c.get("line_id") == line["id"])
-    assert sheet in gone and names.region_path(line["id"]) not in files["d1"]
+    assert gone == [sheet] and names.region_path(line["id"]) not in files["d1"]       # exactly its sheet
     assert sorted(publish["remove"]) == gone and not set(gone) & set(flat)
     monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 250, "bytes": 10})
     code, out = _desk(live, capsys, "publish-set", "d2")
     assert code != 0 and "over the 10 bytes of one publish call" in out
+
+
+@pytest.mark.xfail(reason="tests-first: release 38, the second reader's findings (2026-12-13)")
+def test_a_leaving_line_with_a_cut_card_takes_its_region(live, capsys, monkeypatch):
+    """desk: The desk has a scope
+
+    Release 38 review, finding 6: a line with a cut fix card (here: on the desk before round lines lost theirs) leaves;
+    the publish set removes exactly its sheet and its region."""
+    from ghtr import desk, desk_production, names
+
+    line = _docv(live)
+    rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
+    monkeypatch.setattr(desk, "came_by_round", lambda *a, **k: False)          # the cut card a desk v2 gave it
+    _publish(live, capsys, "d1", "--round", str(rnd))
+    monkeypatch.undo()
+    held = json.loads(desk_production.desk._page_data_text(live["out"] / "desk" / "d1"))["cards"]
+    assert any(c["kind"] == "cutfix" and c.get("line_id") == line["id"] and c.get("region") for c in held)
+    sheet = next(c["picture"]["sheet"] for c in held if c.get("line_id") == line["id"])
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": line["id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
+    assert _build(live, capsys, "d2", "--scope-exits", str(exits))[0] == 0
+    assert _desk(live, capsys, "render", "d2")[0] == 0
+    assert _desk(live, capsys, "publish-set", "d2")[0] == 0
+    publish = json.loads((live["out"] / "desk" / "d2" / "publish.json").read_text(encoding="utf-8"))
+    assert publish["remove"] == sorted([sheet, names.region_path(line["id"])])
 
 
 def test_teacher_and_held_lines_stated_apart_from_the_count(live):

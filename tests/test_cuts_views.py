@@ -108,7 +108,8 @@ def test_cut_fix_used_everywhere(sample_setup, home):
     box = card["picture"]
     shown = Image.open(io.BytesIO(built.pictures[box["sheet"]])).convert("RGB").crop(
         (box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"]))
-    assert shown.tobytes() == Image.open(io.BytesIO(fixed)).convert("RGB").tobytes()
+    want = Image.open(io.BytesIO(fixed)).convert("RGB")
+    assert shown.size == want.size and shown.tobytes() == want.tobytes()
 
 
 def test_missing_fix_picture_fails(sample_setup, home):

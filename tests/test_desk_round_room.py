@@ -90,7 +90,7 @@ def test_line_pictures_are_packed_into_sheets_named_by_content(live, capsys, mon
         if not card.get("line_id"):
             continue
         box = card["picture"]
-        assert box["sheet"] in sheets and set(box) >= {"x", "y", "w", "h", "sheet_w", "sheet_h", "pixels"}
+        assert box["sheet"] in sheets and set(box) >= {"x", "y", "w", "h", "sheet_w", "sheet_h"}
         seen.setdefault(card["line_id"], box)
         assert box == seen[card["line_id"]]                                       # one box per line, on all its cards
     per_sheet = {}
@@ -347,3 +347,188 @@ def test_render_checks_every_box_and_every_document_picture(live, capsys, monkey
                                                          if c["kind"] == "document")
     assert result["checked"]["frames"] == sum(1 for c in data["cards"] if c.get("picture")) + \
         result["checked"]["document pictures"]
+
+
+# --- The second reader's findings (release 38 review) ------------------------------------------------------------------
+
+REVIEW = pytest.mark.xfail(reason="tests-first: release 38, the second reader's findings (2026-12-13)")
+SQUASH_FROM = ".docpics{display:flex;flex-direction:column;gap:6px;margin:8px 0}"
+
+
+def _recorded(live, capsys, name, version, *extra, round_path=True):
+    """A desk built (hints h1, variants h2, the live round unless round_path is False), rendered and recorded as a
+    published version."""
+    from test_desk_production import _page_set
+
+    _hints(live, capsys, "h1", "planted reading", "f" * 64)
+    _hints(live, capsys, "h2", "another reading", "e" * 64)
+    args = ["build", "--hints", "h1", "--name", name, "--variants", "h2", *extra]
+    if round_path:
+        args += ["--round", str(live["round"])]
+    code, out = _desk(live, capsys, *args)
+    assert code == 0, out
+    code, out = _desk(live, capsys, "render", name)
+    assert code == 0, out
+    if not (live["records"] / "desk_page.toml").exists():
+        assert _page_set(live, capsys)[0] == 0
+    assert _desk(live, capsys, "publish-set", name)[0] == 0
+    code, out = _desk(live, capsys, "published", name, "--artifact-version", version)
+    assert code == 0, out
+    return live["out"] / "desk" / name
+
+
+def _save_reading(live, card, text="the owner's reading"):
+    from datetime import datetime, timezone
+
+    from test_full_desk_page import _synced
+
+    at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    export = live["tmp"] / f"answer_{card['about'].replace('/', '_')}.json"
+    export.write_text(json.dumps({"exported_at": at, "collections": {"answers": [
+        {"key": f"{card['card']}/{card['about']}", "at": at, "fields": {"text": text, "cut": card["cut"]}}]}}),
+        encoding="utf-8")
+    _synced(live, export)
+    from ghtr import desk_production
+    live["catalogue"] = desk_production.latest_catalogue(live["cfg"])[1]
+
+
+def _build_json(folder):
+    return json.loads((folder / "build.json").read_text(encoding="utf-8"))
+
+
+@REVIEW
+def test_a_saved_reading_on_a_round_line_keeps_its_choice_card_done(live, capsys):
+    """desk: Round lines without a cut card
+
+    Review finding 1: the reading of a round line with a choice card is saved; the next build keeps the choice card,
+    done ("the reading was saved"), instead of refusing a shrink."""
+    folder = _recorded(live, capsys, "d1", "v-1")
+    data = _cards(folder)
+    choice = next(c for c in data["cards"] if c["kind"] == "choice" and _round_only(c))
+    reading = next(c for c in data["cards"] if c.get("line_id") == choice["line_id"] and c["role"] == "answer")
+    _save_reading(live, reading)
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d2", "--variants", "h2", "--round",
+                      str(live["round"]))
+    assert code == 0, out
+    again = {c["id"]: c for c in _cards(live["out"] / "desk" / "d2")["cards"]}
+    assert again[choice["id"]]["status"] == "done" and "the reading was saved" in again[choice["id"]]["done_what"]
+
+
+@REVIEW
+def test_a_round_line_keeps_no_cut_card_after_its_save_and_after_its_round(live, capsys):
+    """desk: Round lines without a cut card
+
+    Review finding 2: a round line's own save does not give it a cut card; nor does a build without the round, while
+    it came on through a round (now or in the previous recorded version); the regions stay as many."""
+    folder = _recorded(live, capsys, "d1", "v-1")
+    data = _cards(folder)
+    reading = next(c for c in data["cards"] if c["role"] == "answer" and _round_only(c))
+    regions = _build_json(folder)["pictures"]["regions"]
+    _save_reading(live, reading)
+    second = _recorded(live, capsys, "d2", "v-2")
+    kinds = {c["kind"] for c in _cards(second)["cards"] if c.get("line_id") == reading["line_id"]}
+    assert "cutfix" not in kinds and _build_json(second)["pictures"]["regions"] == regions
+    third = _recorded(live, capsys, "d3", "v-3", round_path=False)              # the round file not given again
+    kinds = {c["kind"] for c in _cards(third)["cards"] if c.get("line_id") == reading["line_id"]}
+    assert kinds and "cutfix" not in kinds
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d4", "--variants", "h2")    # and after it
+    assert code == 0, out
+    kinds = {c["kind"] for c in _cards(live["out"] / "desk" / "d4")["cards"] if c.get("line_id") == reading["line_id"]}
+    assert kinds and "cutfix" not in kinds
+
+
+@REVIEW
+def test_known_bad_a_squashed_sheet_inside_the_card(live, capsys):
+    """desk: Render checks every picture
+
+    Review finding 3: a page rule that squashes the sheet inside the card (the image's height) is reported, by the
+    phone check (the image's height) and by the pixel check on the node in place."""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    html = (folder / "index.html").read_text(encoding="utf-8")
+    assert SQUASH_FROM in html
+    (folder / "index.html").write_text(html.replace(SQUASH_FROM, SQUASH_FROM + "\n.card .sheetpic img{height:100%}"),
+                                       encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    assert any("a picture frame is not its box's shape" in p for p in problems), problems[:5]
+    assert any(p.endswith("the picture shown is not its line picture") for p in problems), problems[:5]
+
+
+@REVIEW
+def test_known_bad_two_lines_swap_their_boxes(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets
+
+    Review finding 4: each line's picture hash is recorded from its own picture at build (desk.json line_pictures);
+    two lines whose boxes are swapped are reported by render and refused by publish-set."""
+    from ghtr import desk
+
+    packed = desk.pack_sheets
+
+    def swapped(groups):
+        sheets, boxes = packed(groups)
+        a, b = sorted(boxes)[:2]
+        boxes[a], boxes[b] = boxes[b], boxes[a]
+        return sheets, boxes
+
+    monkeypatch.setattr(desk, "pack_sheets", swapped)
+    folder = _built(live, capsys)
+    record = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    assert len(record["line_pictures"]) == len({c["line_id"] for c in _cards(folder)["cards"] if c.get("line_id")})
+    problems = desk.render(folder)["problems"]
+    swapped_ids = sorted(record["line_pictures"])[:2]
+    for line_id in swapped_ids:
+        assert any(p.startswith(f"line {line_id}: its box shows another picture") for p in problems), problems[:5]
+    box = next(c["picture"] for c in _cards(folder)["cards"] if c.get("picture"))
+    assert "pixels" not in box                                   # no hash beside the box: the record is the line's own
+
+
+@REVIEW
+def test_a_line_leaving_changes_only_its_own_sheet(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets
+
+    Review finding 5: each staying line keeps its previous sheet, so a line leaving the desk changes only the sheet it
+    was on."""
+    from ghtr import desk
+
+    monkeypatch.setattr(desk, "SHEET_SIZE", 4)
+    first = _recorded(live, capsys, "d1", "v-1")
+    data = _cards(first)
+    leaving = next(c for c in data["cards"] if c["role"] == "answer" and _round_only(c))
+    before = {c["picture"]["sheet"] for c in data["cards"] if c.get("picture")}
+    assert len(before) >= 3
+    exits = live["tmp"] / "exits.json"
+    exits.write_text(json.dumps([{"line": leaving["line_id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
+    items = json.loads(live["round"].read_text(encoding="utf-8"))["cards"]
+    smaller = live["tmp"] / "smaller.json"
+    smaller.write_text(json.dumps({"cards": [x for x in items if x["line"] != leaving["line_id"]]}), encoding="utf-8")
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d2", "--variants", "h2", "--round",
+                      str(smaller), "--scope-exits", str(exits))
+    assert code == 0, out
+    after = {c["picture"]["sheet"] for c in _cards(live["out"] / "desk" / "d2")["cards"] if c.get("picture")}
+    assert before - after == {leaving["picture"]["sheet"]} and len(after - before) == 1
+
+
+@REVIEW
+def test_a_held_document_says_its_lines_are_held(live, capsys, monkeypatch):
+    """desk: The document card shows its document
+
+    Review finding 8: a held document's card says its lines are held (not "no line of this document is on the
+    desk")."""
+    from ghtr import desk
+
+    real = desk.build
+
+    def holding(cfg, catalogue, *args, **kwargs):
+        import copy
+        held = copy.deepcopy(catalogue)
+        doc = sorted({x["doc"] for x in held.lines.values() if x["role"] in ("training", "validation")})[0]
+        for x in held.lines.values():
+            if x["doc"] == doc:
+                x["role"] = "held"
+        return real(cfg, held, *args, **kwargs)
+
+    monkeypatch.setattr(desk, "build", holding)
+    folder = _built(live, capsys)
+    cards = [c for c in _cards(folder)["cards"] if c["kind"] == "document" and c["section"] == desk.HELD]
+    assert cards and all(c["no_pictures"] == desk.HELD_DOC_LINES and c["pictures"] == [] for c in cards)
