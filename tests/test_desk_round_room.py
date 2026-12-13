@@ -1,0 +1,334 @@
+"""Room for rounds, and the document's pictures (change desk-round-room, release 38; the owner, 2026-12-13, "yes" to the
+proposal: a first round of 200 lines beside the current cards, and pictures on the document cards).
+
+The build packs the line pictures into sheets of at most 24 (content-hashed names, each card's box in its sheet); the
+page shows exactly the box; regions stay single files; the cap counts sheets. A document card shows up to three of its
+desk lines. A line on the desk only through a round gets its reading card (and a choice card) but no cut fix card.
+Render compares every box's pixels with the line picture, on the sheet and as shown, and every document card's pictures.
+"""
+import io
+import json
+import math
+
+import pytest
+
+from test_desk_production import _desk, made_live  # noqa: F401
+from test_full_desk_page import PHONE, _built, _cards, _hints, live  # noqa: F401
+
+pytestmark = pytest.mark.xfail(reason="tests-first: release 38, desk-round-room (2026-12-13)")
+
+NEIGHBOUR_FROM = 'img.style.top = (-p.y / p.h * 100) + "%";'
+DOCPICS_FROM = "for (const p of card.pictures || []) pics.appendChild(sheetPicture(p, card.title));"
+WIDE = {"width": 1800, "height": 1000}
+
+
+def _line_pixels(live, line):
+    """The line picture the desk shows, decoded (what a sheet's box must hold)."""
+    from PIL import Image
+
+    from ghtr import desk, oldtest
+
+    _, crops = oldtest.read_input(live["cfg"])
+    data = desk.screen_png(oldtest.current_picture(line, desk.page_store(live["cfg"]), crops))
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def _crop(folder, box):
+    from PIL import Image
+
+    with Image.open(folder / box["sheet"]) as sheet:
+        return sheet.convert("RGB").crop((box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"]))
+
+
+def _page_at(folder, viewport, address="view=all"):
+    from contextlib import contextmanager
+
+    from ghtr import desk
+
+    @contextmanager
+    def opened():
+        with desk.playwright_session() as p:
+            b = desk.browser(p)
+            page = b.new_context(viewport=viewport).new_page()
+            page.goto((folder / "index.html").resolve().as_uri() + "#" + address)
+            page.wait_for_function("window.__deskReady === true")
+            page.wait_for_function("[...document.images].every(i => i.complete)")
+            try:
+                yield page
+            finally:
+                b.close()
+    return opened()
+
+
+def _round_only(card):
+    return bool(card.get("scope")) and all(r.startswith("round: ") for r in card["scope"].split("; "))
+
+
+# --- Sheets ------------------------------------------------------------------------------------------------------------
+
+def test_line_pictures_are_packed_into_sheets_named_by_content(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets"""
+    import hashlib
+
+    from ghtr import desk, names
+
+    monkeypatch.setattr(desk, "SHEET_SIZE", 4)
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    files = sorted(p.relative_to(folder).as_posix() for p in (folder / "pictures").iterdir())
+    sheets = [f for f in files if f.startswith("pictures/sheet-")]
+    line_ids = sorted({c["line_id"] for c in data["cards"] if c.get("line_id")})
+    assert len(sheets) == math.ceil(len(line_ids) / 4) and len(sheets) >= 2
+    for rel in sheets:
+        assert rel == f"pictures/sheet-{hashlib.sha256((folder / rel).read_bytes()).hexdigest()[:20]}.png"
+    assert not any(names.picture_path(i) in files for i in line_ids)              # no single line picture files
+    regions = {c["region"] for c in data["cards"] if c["kind"] == "cutfix" and c.get("region")}
+    assert regions and regions <= set(files) and set(files) == set(sheets) | regions
+    lines = live["catalogue"].lines
+    seen = {}
+    for card in data["cards"]:
+        if not card.get("line_id"):
+            continue
+        box = card["picture"]
+        assert box["sheet"] in sheets and set(box) >= {"x", "y", "w", "h", "sheet_w", "sheet_h", "pixels"}
+        seen.setdefault(card["line_id"], box)
+        assert box == seen[card["line_id"]]                                       # one box per line, on all its cards
+    per_sheet = {}
+    for line_id, box in seen.items():
+        per_sheet.setdefault(box["sheet"], []).append(box)
+        want = _line_pixels(live, lines[line_id])
+        got = _crop(folder, box)
+        assert got.size == want.size and got.tobytes() == want.tobytes(), lines[line_id]["label"]
+    assert max(len(v) for v in per_sheet.values()) <= 4
+
+
+def test_the_page_shows_exactly_the_box(live, capsys):
+    """desk: Line pictures in sheets"""
+    from PIL import Image
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    card = next(c for c in data["cards"] if c["kind"] == "read" and c["picture"]["y"] > 0)
+    sel = f'[data-card="{card["id"]}"] .sheetpic'
+    with _page_at(folder, WIDE) as page:                                          # at its own size: pixel for pixel
+        shown = Image.open(io.BytesIO(page.locator(sel).first.screenshot())).convert("RGB")
+    want = _crop(folder, card["picture"])
+    assert shown.size == want.size and shown.tobytes() == want.tobytes()
+    with _page_at(folder, PHONE) as page:                                         # at a phone's width: the same shape
+        frame = page.eval_on_selector(sel, "e => { const r = e.getBoundingClientRect(), i = e.querySelector('img')"
+                                           ".getBoundingClientRect(); return [r.width, r.height, i.left - r.left, "
+                                           "i.top - r.top, i.width]; }")
+    box = card["picture"]
+    k = frame[0] / box["w"]
+    assert abs(frame[1] - box["h"] * k) <= 0.5 and abs(frame[2] + box["x"] * k) <= 0.5
+    assert abs(frame[3] + box["y"] * k) <= 0.5 and abs(frame[4] - box["sheet_w"] * k) <= 0.5
+
+
+def test_known_bad_a_page_that_shows_the_neighbour(live, capsys):
+    """desk: Line pictures in sheets
+
+    Known-bad: a page that shows the neighbour"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    assert NEIGHBOUR_FROM in script
+    (folder / "desk.js").write_text(script.replace(NEIGHBOUR_FROM, 'img.style.top = "0";'), encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    shifted = {c["id"] for c in _cards(folder)["cards"] if c.get("picture") and c["picture"]["y"] > 0}
+    named = {p.split(": ", 1)[0] for p in problems if p.endswith(": the picture shown is not its line picture")}
+    assert named and named <= shifted, problems[:5]
+
+
+def test_known_bad_a_sheet_box_that_is_not_the_line(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets
+
+    Known-bad: a sheet box that is not the line"""
+    from ghtr import desk
+
+    packed = desk.pack_sheets
+
+    def shifted(pictures):
+        sheets, boxes = packed(pictures)
+        return sheets, {i: {**b, "y": b["y"] + 1} for i, b in boxes.items()}
+
+    monkeypatch.setattr(desk, "pack_sheets", shifted)
+    folder = _built(live, capsys)
+    problems = desk.render(folder)["problems"]
+    assert any("the box's pixels are not the line picture of" in p for p in problems), problems[:5]
+
+
+def test_the_cap_counts_sheets_and_names_the_counts(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets"""
+    from ghtr import desk, desk_production
+
+    monkeypatch.setattr(desk, "SHEET_SIZE", 4)
+    folder = _built(live, capsys, name="d1")
+    counts = json.loads((folder / "build.json").read_text(encoding="utf-8"))["pictures"]
+    sheets, lines, regions = counts["sheets"], counts["line pictures"], counts["regions"]
+    assert sheets == math.ceil(lines / 4) and lines + regions + 3 > sheets + regions + 3
+    monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", sheets + regions + 3)    # exactly what sheets need
+    _built(live, capsys, name="d2")
+    monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", sheets + regions + 2)
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d3", "--round", str(live["round"]),
+                      "--variants", "h2")
+    assert code != 0 and f"{sheets} sheets of {lines} line pictures" in out and f"{regions} regions" in out, out
+
+
+# --- The document card shows its document ------------------------------------------------------------------------------
+
+def test_the_document_card_shows_up_to_three_of_its_lines(live, capsys):
+    """desk: The document card shows its document"""
+    from conftest import add_saves
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    boxes = {}
+    for card in data["cards"]:
+        if card.get("line_id"):
+            boxes.setdefault(card["document"], {})[card["line"]] = card["picture"]
+    docs = [c for c in data["cards"] if c["kind"] == "document"]
+    assert any(len(boxes.get(c["document"], {})) > 1 for c in docs)
+    for card in docs:
+        lines = sorted(boxes.get(card["document"], {}))[:3]                   # the desk's own lines, in the build's order
+        assert card["pictures"] == [boxes[card["document"]][x] for x in lines], card["id"]
+    with _page_at(folder, PHONE) as page:
+        for card in docs:
+            n = page.eval_on_selector_all(f'[data-card="{card["id"]}"] .sheetpic', "els => els.length")
+            assert n == len(card["pictures"])
+    # a document on the desk by a document save alone, none of its lines on the desk: it says so
+    line = next(x for x in live["catalogue"].lines.values() if x["label"] == "docV/p1/l01")
+    add_saves(live["data"], live["records"] / "ledger", "tags",
+              [("doctag/docV", "2026-12-11T09:00:00Z", {"tag": "hand", "value": "one"})], "docv_tag")
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d9")
+    assert code == 0, out
+    again = _cards(live["out"] / "desk" / "d9")
+    assert not any(c.get("line_id") == line["id"] for c in again["cards"])
+    card = next(c for c in again["cards"] if c["id"] == "document/docV")
+    assert card["pictures"] == [] and card["no_pictures"] == "No line of this document is on the desk."
+    with _page_at(live["out"] / "desk" / "d9", PHONE) as page:
+        assert card["no_pictures"] in page.inner_text('[data-card="document/docV"]')
+
+
+def test_known_bad_a_document_card_without_its_pictures(live, capsys):
+    """desk: The document card shows its document
+
+    Known-bad: a document card without its pictures"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    assert DOCPICS_FROM in script
+    (folder / "desk.js").write_text(script.replace(DOCPICS_FROM, ""), encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    card = next(c for c in _cards(folder)["cards"] if c["kind"] == "document" and c["pictures"])
+    assert f"{card['id']}: shows 0 of its {len(card['pictures'])} line pictures" in problems, problems[:5]
+
+
+# --- Round lines without a cut card ------------------------------------------------------------------------------------
+
+def test_a_round_only_line_gets_its_reading_card_and_no_cut_card(live, capsys):
+    """desk: Round lines without a cut card"""
+    from ghtr import names
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    files = {p.relative_to(folder).as_posix() for p in (folder / "pictures").iterdir()}
+    by_line = {}
+    for card in data["cards"]:
+        if card.get("line_id"):
+            by_line.setdefault(card["line_id"], []).append(card)
+    only = [i for i, cards in by_line.items() if any(_round_only(c) for c in cards)]
+    other = [i for i in by_line if i not in only]
+    assert only and other
+    for line_id in only:
+        kinds = {c["kind"] for c in by_line[line_id]}
+        assert "cutfix" not in kinds and kinds & {"read", "recheck", "testread"}, kinds
+        assert names.region_path(line_id) not in files
+    assert any("choice" in {c["kind"] for c in by_line[i]} for i in only)        # the variants differ: a choice card
+    for line_id in other:
+        assert "cutfix" in {c["kind"] for c in by_line[line_id]}
+
+
+def _round_file(live, name, line_ids):
+    path = live["tmp"] / f"{name}.json"
+    path.write_text(json.dumps({"cards": [{"line": i, "reason": "made-up: a round to read"} for i in line_ids]}),
+                    encoding="utf-8")
+    return path
+
+
+def _off_scope(catalogue):
+    return sorted(x["id"] for x in catalogue.lines.values()
+                  if not x["saves"] and x["role"] in ("training", "validation"))
+
+
+def test_hints_wider_than_the_scope_and_a_small_round(live, capsys):
+    """desk: Round lines without a cut card"""
+    off = _off_scope(live["catalogue"])
+    pool = _round_file(live, "pool", off)                                        # the pool read for choosing a round
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "hpool", "--round", str(pool))[0] == 0
+    small = _round_file(live, "small", off[:1])
+    code, out = _desk(live, capsys, "build", "--hints", "hpool", "--name", "d1", "--round", str(small))
+    assert code == 0, out
+    hints = json.loads((live["out"] / "desk-hints" / "hpool" / "hints.json").read_text(encoding="utf-8"))
+    data = _cards(live["out"] / "desk" / "d1")
+    on = {c["line_id"] for c in data["cards"] if c.get("line_id")}
+    assert off[0] in on and not set(off[1:]) & on and len(hints) > len(on)
+    card = next(c for c in data["cards"] if c.get("line_id") == off[0] and c["kind"] in ("read", "recheck"))
+    assert card["hint"]["text"] == "planted reading"
+    # a scope line the hints do not hold: shown "being refreshed" and listed for a refresh, as before
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "hnone")[0] == 0
+    code, out = _desk(live, capsys, "build", "--hints", "hnone", "--name", "d2", "--round", str(small))
+    assert code == 0, out
+    build = json.loads((live["out"] / "desk" / "d2" / "build.json").read_text(encoding="utf-8"))
+    label = live["catalogue"].lines[off[0]]["label"]
+    assert label in build["refresh"]
+    card = next(c for c in _cards(live["out"] / "desk" / "d2")["cards"] if c.get("line_id") == off[0]
+                and c["kind"] in ("read", "recheck"))
+    assert card["hint"]["status"] == "being refreshed"
+
+
+def test_the_round_on_real_shaped_ids_with_wider_hints(live, capsys, monkeypatch):
+    """desk: Round lines without a cut card"""
+    from ghtr import desk, desk_production
+
+    from test_real_shaped_ids import _real_shaped
+
+    real = _real_shaped(live["catalogue"])
+    last = desk_production.latest_catalogue(live["cfg"])[0]
+    monkeypatch.setattr(desk_production, "latest_catalogue", lambda cfg: (last, real))
+    off = _off_scope(real)
+    training = [i for i in off if real.lines[i]["role"] == "training"]
+    validation = [i for i in off if real.lines[i]["role"] == "validation"]
+    assert training and validation
+    pool = _round_file(live, "rpool", off)
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "rpool", "--round", str(pool))[0] == 0
+    chosen = _round_file(live, "rchosen", training[:1] + validation[:1])
+    code, out = _desk(live, capsys, "build", "--hints", "rpool", "--name", "d1", "--round", str(chosen))
+    assert code == 0, out
+    folder = live["out"] / "desk" / "d1"
+    data = _cards(folder)
+    for line_id in training[:1] + validation[:1]:
+        kinds = {c["kind"] for c in data["cards"] if c.get("line_id") == line_id}
+        assert kinds and "cutfix" not in kinds, kinds
+    result = desk.render(folder)
+    assert result["problems"] == [], result["problems"][:5]
+
+
+# --- Render checks every picture ---------------------------------------------------------------------------------------
+
+def test_render_checks_every_box_and_every_document_picture(live, capsys, monkeypatch):
+    """desk: Render checks every picture"""
+    from ghtr import desk
+
+    monkeypatch.setattr(desk, "SHEET_SIZE", 4)
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    result = desk.render(folder)
+    assert result["problems"] == [], result["problems"][:5]
+    boxes = {(c["picture"]["sheet"], c["picture"]["y"]) for c in data["cards"] if c.get("picture")}
+    assert result["checked"]["sheet boxes"] == len(boxes)
+    assert result["checked"]["document pictures"] == sum(len(c["pictures"]) for c in data["cards"]
+                                                         if c["kind"] == "document")
+    assert result["checked"]["frames"] == sum(1 for c in data["cards"] if c.get("picture")) + \
+        result["checked"]["document pictures"]
