@@ -133,6 +133,8 @@ def test_the_page_shows_exactly_the_box(live, capsys):
         frame = page.eval_on_selector(sel, "e => { const r = e.getBoundingClientRect(), i = e.querySelector('img')"
                                            ".getBoundingClientRect(); return [r.width, r.height, i.left - r.left, "
                                            "i.top - r.top, i.width]; }")
+        ratio = page.eval_on_selector(sel, "e => [e.style.aspectRatio, e.querySelector('.sheetbox').style.paddingTop]")
+    assert ratio[0] == "" and ratio[1].endswith("%")          # a ratio box, not aspect-ratio (older Safari: 0 high)
     box = card["picture"]
     k = frame[0] / box["w"]
     assert abs(frame[1] - box["h"] * k) <= 0.5 and abs(frame[2] + box["x"] * k) <= 0.5
@@ -170,7 +172,8 @@ def test_known_bad_a_sheet_box_that_is_not_the_line(live, capsys, monkeypatch):
     monkeypatch.setattr(desk, "pack_sheets", shifted)
     folder = _built(live, capsys)
     problems = desk.render(folder)["problems"]
-    assert any("the box's pixels are not the line picture of" in p for p in problems), problems[:5]
+    assert any(p.startswith("line ") and ": its box shows another picture than its own" in p for p in problems), \
+        problems[:5]
 
 
 def test_the_cap_counts_sheets_and_names_the_counts(live, capsys, monkeypatch):
@@ -242,10 +245,12 @@ def test_known_bad_a_document_card_without_its_pictures(live, capsys):
 
 # --- Round lines without a cut card ------------------------------------------------------------------------------------
 
-def test_a_round_only_line_gets_its_reading_card_and_no_cut_card(live, capsys):
+def test_a_round_only_line_gets_its_reading_card_and_no_cut_card(live, capsys, monkeypatch):
     """desk: Round lines without a cut card"""
-    from ghtr import names
+    from ghtr import desk, names
 
+    cut, asked = desk.cut_region, []
+    monkeypatch.setattr(desk, "cut_region", lambda cfg, line, pages: asked.append(line["id"]) or cut(cfg, line, pages))
     folder = _built(live, capsys)
     data = _cards(folder)
     files = {p.relative_to(folder).as_posix() for p in (folder / "pictures").iterdir()}
@@ -260,6 +265,7 @@ def test_a_round_only_line_gets_its_reading_card_and_no_cut_card(live, capsys):
         kinds = {c["kind"] for c in by_line[line_id]}
         assert "cutfix" not in kinds and kinds & {"read", "recheck", "testread"}, kinds
         assert names.region_path(line_id) not in files
+        assert line_id not in asked                       # its region is not even cut (release 38 review, finding 9)
     assert any("choice" in {c["kind"] for c in by_line[i]} for i in only)        # the variants differ: a choice card
     for line_id in other:
         assert "cutfix" in {c["kind"] for c in by_line[line_id]}
@@ -351,7 +357,6 @@ def test_render_checks_every_box_and_every_document_picture(live, capsys, monkey
 
 # --- The second reader's findings (release 38 review) ------------------------------------------------------------------
 
-REVIEW = pytest.mark.xfail(reason="tests-first: release 38, the second reader's findings (2026-12-13)")
 SQUASH_FROM = ".docpics{display:flex;flex-direction:column;gap:6px;margin:8px 0}"
 
 
@@ -396,7 +401,6 @@ def _build_json(folder):
     return json.loads((folder / "build.json").read_text(encoding="utf-8"))
 
 
-@REVIEW
 def test_a_saved_reading_on_a_round_line_keeps_its_choice_card_done(live, capsys):
     """desk: Round lines without a cut card
 
@@ -414,7 +418,6 @@ def test_a_saved_reading_on_a_round_line_keeps_its_choice_card_done(live, capsys
     assert again[choice["id"]]["status"] == "done" and "the reading was saved" in again[choice["id"]]["done_what"]
 
 
-@REVIEW
 def test_a_round_line_keeps_no_cut_card_after_its_save_and_after_its_round(live, capsys):
     """desk: Round lines without a cut card
 
@@ -428,7 +431,11 @@ def test_a_round_line_keeps_no_cut_card_after_its_save_and_after_its_round(live,
     second = _recorded(live, capsys, "d2", "v-2")
     kinds = {c["kind"] for c in _cards(second)["cards"] if c.get("line_id") == reading["line_id"]}
     assert "cutfix" not in kinds and _build_json(second)["pictures"]["regions"] == regions
-    third = _recorded(live, capsys, "d3", "v-3", round_path=False)              # the round file not given again
+    exits = live["tmp"] / "exits.json"                                           # the round file not given again:
+    items = json.loads(live["round"].read_text(encoding="utf-8"))["cards"]       # its other lines leave, recorded
+    exits.write_text(json.dumps([{"line": x["line"], "reason": "made-up: the round ended"} for x in items
+                                 if x["line"] != reading["line_id"]]), encoding="utf-8")
+    third = _recorded(live, capsys, "d3", "v-3", "--scope-exits", str(exits), round_path=False)
     kinds = {c["kind"] for c in _cards(third)["cards"] if c.get("line_id") == reading["line_id"]}
     assert kinds and "cutfix" not in kinds
     code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d4", "--variants", "h2")    # and after it
@@ -437,7 +444,6 @@ def test_a_round_line_keeps_no_cut_card_after_its_save_and_after_its_round(live,
     assert kinds and "cutfix" not in kinds
 
 
-@REVIEW
 def test_known_bad_a_squashed_sheet_inside_the_card(live, capsys):
     """desk: Render checks every picture
 
@@ -455,7 +461,6 @@ def test_known_bad_a_squashed_sheet_inside_the_card(live, capsys):
     assert any(p.endswith("the picture shown is not its line picture") for p in problems), problems[:5]
 
 
-@REVIEW
 def test_known_bad_two_lines_swap_their_boxes(live, capsys, monkeypatch):
     """desk: Line pictures in sheets
 
@@ -483,7 +488,6 @@ def test_known_bad_two_lines_swap_their_boxes(live, capsys, monkeypatch):
     assert "pixels" not in box                                   # no hash beside the box: the record is the line's own
 
 
-@REVIEW
 def test_a_line_leaving_changes_only_its_own_sheet(live, capsys, monkeypatch):
     """desk: Line pictures in sheets
 
@@ -509,7 +513,6 @@ def test_a_line_leaving_changes_only_its_own_sheet(live, capsys, monkeypatch):
     assert before - after == {leaving["picture"]["sheet"]} and len(after - before) == 1
 
 
-@REVIEW
 def test_a_held_document_says_its_lines_are_held(live, capsys, monkeypatch):
     """desk: The document card shows its document
 

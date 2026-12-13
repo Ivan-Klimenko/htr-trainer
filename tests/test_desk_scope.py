@@ -338,7 +338,6 @@ def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypat
     assert code != 0 and "over the 10 bytes of one publish call" in out
 
 
-@pytest.mark.xfail(reason="tests-first: release 38, the second reader's findings (2026-12-13)")
 def test_a_leaving_line_with_a_cut_card_takes_its_region(live, capsys, monkeypatch):
     """desk: The desk has a scope
 

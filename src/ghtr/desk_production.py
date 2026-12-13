@@ -119,7 +119,7 @@ def scope_of(cfg, built_catalogue, round_items=()):
         if line["doc"] in test_docs:
             why.append(f"a line of a test document of {current}" if current else "a line of a test document")
         if line.get("saves"):
-            why.append("the owner saved or flagged it")
+            why.append(desk.SAVED_REASON)
         why += rounds.get(line_id, [])
         if why:
             on[line_id] = why
@@ -444,6 +444,9 @@ def check_files(folder, name):
             where = ", ".join(f"{k} {(v or 'missing')[:12]}" for k, v in found.items())
             raise DeskError(f"{rel} differs between the build, its render and the disk ({where}); "
                             "build and render again")
+    wrong = desk.check_line_pictures(folder)[0]          # each box holds its own line's picture (release 38 review)
+    if wrong:
+        raise DeskError(f"{name}: {wrong[0]}; nothing is published")
     return record, result, now
 
 

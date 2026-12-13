@@ -1,0 +1,25 @@
+# Release 38: the second reader's findings (2026-12-13)
+
+An independent review of 9152d87 (relayed by the coordinator) found ten faults, plus one more request. The tests came
+first (a2f711b, xfail; the two files listed as the step being built), then the fixes in one commit ("Release 38, the
+second reader's findings: ..."). Each rule's fault was planted back in the source, the tests were run, and the source
+was restored. Every plant was caught.
+
+| # | Finding | Fix | Planted fault caught by |
+|---|---|---|---|
+| 1 (high) | A saved reading on a round line dropped its choice card at the next build, which was then refused ("shrinks by 1 cards without a recorded reason") | A choice card the previous recorded desk had stays after the line's reading is saved, done: "✓ the reading was saved" (a pick, if made, still says what was picked); a line read before it gets a choice card still gets none (release 36's rule) | the card dropped once the reading is saved, and the card left open: `test_a_saved_reading_on_a_round_line_keeps_its_choice_card_done`; a choice card for every read line: `test_variants_side_by_side_one_tap_picks` |
+| 2 (medium) | A round line lost "round only" once it had any save, so it gained a cut card and a region at the next build (regions creep back to the cap) | `came_by_round`: a line is round-only when its reasons other than its own save are round reasons. With no such reason now, it is round-only if it came on that way in the previous recorded desk; each card records `came_by: "round"` in desk.json, so this carries on from version to version | round reasons alone (its save counted), and no memory of the previous desk: `test_a_round_line_keeps_no_cut_card_after_its_save_and_after_its_round` (save → rebuild: regions as many; a build without the round, twice) |
+| 3 (medium) | Render's pixel check ran on a clone appended to body, and the phone check did not compare the image's height, so a squashed sheet inside the card passed | The pixel check pictures the real node in place in a wide window. The node is moved by less than a pixel onto whole pixels and put back, and done cards are shown at full opacity in that window only. The phone check compares the image's height (sheet_h · k) | `.card .sheetpic img{height:100%}` reported by both checks; the phone check without the height; the pixel check on a clone: `test_known_bad_a_squashed_sheet_inside_the_card` |
+| 4 (medium) | The box check was circular: the hash was written by `pack_sheets` beside the box, so two lines with swapped box and hash passed | Each line's picture hash is recorded at build from its own picture, keyed by line id (desk.json `line_pictures`); boxes carry no hash. Render and publish-set (`check_files`) compare each box's pixels with that record | the box checked against the packing's own hash: `test_known_bad_two_lines_swap_their_boxes`, `test_known_bad_a_sheet_box_that_is_not_the_line` |
+| 5 (low) | Sheets were cut by position, so one line entering or leaving renamed every later sheet | `assign_sheets`: each staying line keeps its group in the previous recorded desk (desk.json `sheet_groups`), and a new line takes the first group with room. A line entering or leaving changes only its own sheet. The sheets are packed afresh when that would need more than two sheets beyond the fewest | sheets cut by position: `test_a_line_leaving_changes_only_its_own_sheet` |
+| 6 (low) | Weakened test: the removed set after a round line leaves was not asserted exactly, and no case removed a region | The removed set is asserted exactly (the line's sheet); a new case: a line with a cut card (as a desk before this release gave it) leaves, and exactly its sheet and region are removed | `test_publish_calls_index_last_once_and_files_removed`, `test_a_leaving_line_with_a_cut_card_takes_its_region` |
+| 7 (low) | Weakened test: the cut fix's picture was compared without its size | The size is asserted too | `test_cut_fix_used_everywhere` |
+| 8 (low) | Held document cards said "No line of this document is on the desk" | They say: "A held document: its lines are not on the desk; it is looked at as a whole." | held documents told no line is on the desk: `test_a_held_document_says_its_lines_are_held` |
+| 9 (low) | `cut_region` ran for round-only lines | Not cut for them, except a turned round line, whose cut fix is its only card | regions cut for round lines: `test_a_round_only_line_gets_its_reading_card_and_no_cut_card` |
+| 10 (cosmetic) | The DEFAULT_TITLE comment had moved onto NO_DOC_LINES | Put back | — |
+| also | The frames relied on CSS aspect-ratio (older Safari: 0 high) | A ratio box: the frame (the picture's width at most) holds a span with padding-top h/w·100 %, and the sheet is placed inside it | the shape checked at phone width (frame height, image offsets and size): `test_the_page_shows_exactly_the_box` (and no aspect-ratio on the frame), every render |
+
+## Notes
+- The check window shows done cards at full opacity. The page dims done cards to 0.92, which would change every
+  pixel. The phone check runs on the page as it is.
+- desk.json gains `line_pictures`, `sheet_groups` and each card's `came_by`.

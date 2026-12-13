@@ -51,11 +51,14 @@ TASKS = (("read", "Read a line", ("read", "recheck", "testread")), ("cut", "Fix 
          ("messages", "Messages", ("msg",)))
 TASK_OF = {kind: task for task, _, kinds in TASKS for kind in kinds}
 MERGED = ("doctag", "script")       # a previous desk's document cards, merged into the document card (release 37)
-DEFAULT_TITLE = "Georgian HTR Desk"
+DEFAULT_TITLE = "Georgian HTR Desk"  # the page's <title> when records/desk_page.toml names none (release 37)
 # Release 38: the line pictures in sheets (the page holds at most 512 files): at most SHEET_SIZE pictures a sheet,
 # stacked top to bottom, left-aligned, SHEET_GAP white pixels between two; a document card shows up to DOC_PICTURES.
 SHEET_SIZE, SHEET_GAP, DOC_PICTURES = 24, 8, 3
-NO_DOC_LINES = "No line of this document is on the desk."  # the page's <title> when records/desk_page.toml names none (release 37)
+SHEET_SLACK = 2                     # sheets beyond the fewest before the build packs them afresh (release 38 review)
+NO_DOC_LINES = "No line of this document is on the desk."
+HELD_DOC_LINES = "A held document: its lines are not on the desk; it is looked at as a whole."
+SAVED_REASON = "the owner saved or flagged it"            # a scope reason that is the line's own save (desk scope)
 PART_ORDER = ("open", "done", "messages")
 SECTION_ORDER = (*dict.fromkeys(SECTIONS.values()), "Other lines", OLD_STYLE, OTHER_SCRIPTS, HELD, DOCUMENTS, MESSAGES)
 NO_REGION = ("This line's picture is a fixed crop from the old test, with no place on its page: its cut cannot be "
@@ -220,7 +223,8 @@ def held_out_of(card, left):
     return f"{left['state']}: {left['reason']}" if left else None
 
 
-def line_cards(line, hints, version_left, hint_model=None, region=None, variants=None, earlier=None, round_only=False):
+def line_cards(line, hints, version_left, hint_model=None, region=None, variants=None, earlier=None, round_only=False,
+               had_choice=False):
     """The line's cards: its one answer card (none while its cut is stored turned), its cut fix (with the page region
     to drag the box over, release 36), and a choice card when a second hints set reads it apart. A line on the desk only
     through a round (release 38) gets no cut fix, unless its cut is stored turned (then the cut fix is its only card)."""
@@ -255,7 +259,9 @@ def line_cards(line, hints, version_left, hint_model=None, region=None, variants
         cut["mark"], cut["action"] = "!", f"the cut is stored turned {line['turned']} degrees; fix or confirm it"
     if not (round_only and kinds):
         cards.append(cut)
-    if variants and kinds and answer["desk_state"] != "saved":
+    # a choice card for a line not yet read; one the previous desk had stays, done, once the reading is saved (release
+    # 38 review, finding 1: no card vanishes)
+    if variants and kinds and (answer["desk_state"] != "saved" or had_choice):
         choice = choice_card(line, common, hints, hint_model, variants)
         if choice is not None:
             cards.append(choice)
@@ -320,6 +326,8 @@ def status_of(card, line, earlier):
             picked = next((c for c in card["candidates"] if c["name"] == fields.get("choice")), None)
             return "done", "✓ picked: " + (f"reading {picked['name']}: {picked['text']}" if picked else
                                            str(fields.get("choice")))
+        if desk_state(line) == "saved":
+            return "done", "✓ the reading was saved"
         return "open", None
     return "open", None
 
@@ -387,19 +395,46 @@ def pixels_sha(image):
     return hashlib.sha256(f"{rgb.width}x{rgb.height}:".encode("ascii") + rgb.tobytes()).hexdigest()
 
 
-def pack_sheets(pictures):
-    """[(line id, picture bytes)] in the build's order -> ({sheet path: PNG bytes}, {line id: box}): sheets of at most
-    SHEET_SIZE pictures stacked top to bottom (each at its own size, left-aligned, SHEET_GAP white pixels between two),
-    named by their content hash; a box is {sheet, x, y, w, h, sheet_w, sheet_h, pixels} (release 38)."""
+def assign_sheets(line_ids, before=None):
+    """The line ids (in the build's order) in sheet groups of at most SHEET_SIZE: each staying line keeps its group in
+    the previous recorded desk (`before`: {line id: group}), a new line takes the first group with room, so a line
+    entering or leaving changes only its own sheet; packed afresh when that would need more than SHEET_SLACK sheets
+    beyond the fewest (release 38 review, finding 5). -> {group: [line ids]}."""
+    before = before or {}
+    groups, new = {}, []
+    for line_id in line_ids:
+        if line_id in before:
+            groups.setdefault(before[line_id], []).append(line_id)
+        else:
+            new.append(line_id)
+    for g in sorted(groups):
+        if len(groups[g]) > SHEET_SIZE:
+            new += groups[g][SHEET_SIZE:]
+            groups[g] = groups[g][:SHEET_SIZE]
+    for line_id in new:
+        g = 0
+        while len(groups.get(g, [])) >= SHEET_SIZE:
+            g += 1
+        groups.setdefault(g, []).append(line_id)
+    if len(groups) > -(-len(line_ids) // SHEET_SIZE) + SHEET_SLACK:
+        return {i: line_ids[i * SHEET_SIZE:(i + 1) * SHEET_SIZE] for i in range(-(-len(line_ids) // SHEET_SIZE))}
+    return {g: groups[g] for g in sorted(groups)}
+
+
+def pack_sheets(groups):
+    """[[(line id, picture bytes)]] one list a sheet -> ({sheet path: PNG bytes}, {line id: box}): each sheet's
+    pictures stacked top to bottom (each at its own size, left-aligned, SHEET_GAP white pixels between two), named by
+    its content hash; a box is {sheet, x, y, w, h, sheet_w, sheet_h} (release 38). Each line's own picture hash is
+    recorded apart, by the build (desk.json line_pictures)."""
     import hashlib
     import io
 
     from PIL import Image
 
     sheets, boxes = {}, {}
-    for start in range(0, len(pictures), SHEET_SIZE):
+    for pictures in groups:
         part = []
-        for line_id, data in pictures[start:start + SHEET_SIZE]:
+        for line_id, data in pictures:
             with Image.open(io.BytesIO(data)) as opened:
                 part.append((line_id, opened.convert("RGB")))
         width = max(im.width for _, im in part)
@@ -408,7 +443,7 @@ def pack_sheets(pictures):
         placed, y = [], 0
         for line_id, im in part:
             sheet.paste(im, (0, y))
-            placed.append((line_id, {"x": 0, "y": y, "w": im.width, "h": im.height, "pixels": pixels_sha(im)}))
+            placed.append((line_id, {"x": 0, "y": y, "w": im.width, "h": im.height}))
             y += im.height + SHEET_GAP
         out = io.BytesIO()
         sheet.save(out, format="PNG")
@@ -418,6 +453,27 @@ def pack_sheets(pictures):
         for line_id, box in placed:
             boxes[line_id] = {"sheet": rel, **box, "sheet_w": width, "sheet_h": height}
     return sheets, boxes
+
+
+def came_by_round(line, scope, before_by_round=()):
+    """A line on the desk only through a round (release 38): its reasons other than its own save are round reasons
+    only; with no such reason now, as it came on in the previous recorded desk (`before_by_round`: its line ids)."""
+    if scope is None:
+        return False
+    others = [r for r in scope["lines"].get(line["id"], []) if r != SAVED_REASON]
+    if others:
+        return all(r.startswith("round: ") for r in others)
+    return line["id"] in before_by_round
+
+
+def round_lines_of(previous):
+    """The line ids that came on through a round in a previous desk record (its cards' came_by, else their scope)."""
+    out = set()
+    for card in ((previous or {}).get("cards") or {}).values():
+        reasons = [r for r in (card.get("scope") or "").split("; ") if r and r != SAVED_REASON]
+        if card.get("came_by") == "round" or (reasons and all(r.startswith("round: ") for r in reasons)):
+            out.add(card.get("line_id"))
+    return out
 
 
 def place_cards(cards, version):
@@ -578,21 +634,35 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
     built_lines = [x for x in lines if not is_teacher_line(x) and x["role"] != "held"]   # held: by document only
     if scope is not None:
         built_lines = [x for x in built_lines if x["id"] in scope["lines"]]
-    line_pictures = []
+    line_pictures, by_round = [], round_lines_of(previous)
     for line in built_lines:
-        round_only = scope is not None and all(r.startswith("round: ") for r in scope["lines"][line["id"]])
-        region = cut_region(cfg, line, pages)
-        made = line_cards(line, hints, version_left, hint_model, region, variants, earlier, round_only)
+        round_only = came_by_round(line, scope, by_round)
+        # a round line has no cut fix, so no region (but a turned one, whose cut fix is its only card)
+        region = cut_region(cfg, line, pages) if not (round_only and answer_kinds(line)) else None
+        made = line_cards(line, hints, version_left, hint_model, region, variants, earlier, round_only,
+                          f"choice/{line['label']}" in ((previous or {}).get("cards") or {}))
         check_one_card_per_line(line, made)
         for card in made:
             if scope is not None:
                 card["scope"] = "; ".join(scope["lines"][line["id"]])
+            if round_only:
+                card["came_by"] = "round"
             cards[card["id"]] = card
         line_pictures.append((line["id"], screen_png(oldtest.current_picture(line, pages, crops))))
         if region is not None and any(c["kind"] == "cutfix" for c in made):     # a round-only line has no region
             pictures[region_path(line["id"])] = region["bytes"]
     regions = len(pictures)
-    sheets, boxes = pack_sheets(line_pictures)           # release 38: the line pictures in sheets
+    import io
+
+    from PIL import Image
+
+    line_hashes = {}                                     # each line's own picture, hashed from its source (finding 4)
+    for line_id, data in line_pictures:
+        with Image.open(io.BytesIO(data)) as opened:
+            line_hashes[line_id] = pixels_sha(opened)
+    by_id = dict(line_pictures)
+    groups = assign_sheets([i for i, _ in line_pictures], (previous or {}).get("sheet_groups"))
+    sheets, boxes = pack_sheets([[(i, by_id[i]) for i in ids] for ids in groups.values()])   # the pictures in sheets
     pictures.update(sheets)
     for card in cards.values():
         card["picture"] = boxes[card["line_id"]]
@@ -607,7 +677,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
         shown = [x["id"] for x in built_lines if x["doc"] == doc][:DOC_PICTURES]   # the desk's own lines of it
         card["pictures"] = [boxes[i] for i in shown]
         if not shown:
-            card["no_pictures"] = NO_DOC_LINES
+            card["no_pictures"] = HELD_DOC_LINES if doc in held_docs else NO_DOC_LINES
         tag = ((earlier or {}).get(f"doctag/{doc}") or {}).get("fields") or {}
         if tag.get("tag"):                      # the latest saved tag, beside the script state (release 37 review)
             card["tag_saved"] = f"saved tag: {tag['tag']} = {tag.get('value')}"
@@ -639,8 +709,10 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
               "catalogue": {k: catalogue.record[k] for k in ("ledger_head", "ledger_count")},
               "sections": sections_against(previous, cards, removals, left), "removals": list(removals),
               "cards": {i: {k: c.get(k) for k in ("section", "line", "line_id", "place", "state", "desk_state",
-                                                    "scope")}
-                        for i, c in cards.items()}}
+                                                    "scope", "came_by")}
+                        for i, c in cards.items()},
+              "line_pictures": line_hashes,
+              "sheet_groups": {i: g for g, ids in groups.items() for i in ids}}
     built = Desk(cards, counts, record, refresh,
                  {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current,
                   **({"apart": held_apart} if held_apart else {})},
@@ -894,44 +966,42 @@ FRAMES = """() => [...document.querySelectorAll('.card .sheetpic')].map(f => {
           frame: [r.width, r.height], img: [i.left - r.left, i.top - r.top, i.width, i.height]}; })"""
 
 
-SHOT = """([sel, i]) => { const f = document.querySelectorAll(sel)[i]; if (!f) return false;
-  const c = f.cloneNode(true); c.id = '__shot';
-  Object.assign(c.style, {position: 'fixed', left: '0px', top: '0px', zIndex: '99999', maxWidth: 'none', outline: 'none'});
-  document.body.appendChild(c); return true; }"""
+IN_PLACE = """([sel, i]) => { const f = document.querySelectorAll(sel)[i]; if (!f) return false;
+  f.scrollIntoView({block: 'center'}); f.style.left = '0px'; f.style.top = '0px';
+  const r = f.getBoundingClientRect();
+  f.style.left = (Math.ceil(r.left) - r.left) + 'px'; f.style.top = (Math.ceil(r.top) - r.top) + 'px';
+  return true; }"""
+RESTORE = """([sel, i]) => { const f = document.querySelectorAll(sel)[i]; f.style.left = ''; f.style.top = ''; }"""
 
 
-def _shown_pixels(page, sel, i, box):
-    """The frame's pixels as the page draws them at its own size: the frame (same markup and style) placed at the
-    window's corner, so whole pixels, and pictured."""
+def _shown_pixels(page, sel, i):
+    """The frame's pixels as the page draws them, the node in place (release 38 review, finding 3): moved by less than
+    a pixel onto whole pixels (a sub-pixel place would be resampled), pictured, and put back."""
     import io
 
     from PIL import Image
 
-    if not page.evaluate(SHOT, [sel, i]):
+    if not page.evaluate(IN_PLACE, [sel, i]):
         return None
-    page.wait_for_function("document.querySelector('#__shot img').complete")
-    data = page.screenshot(clip={"x": 0, "y": 0, "width": box["w"], "height": box["h"]})
-    page.evaluate("document.getElementById('__shot').remove()")
+    try:
+        data = page.locator(sel).nth(i).screenshot()
+    finally:
+        page.evaluate(RESTORE, [sel, i])
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
-def picture_checks(b, folder, page_cards):
-    """Release 38: every sheet box's pixels equal the line picture's (its hash); each box shown at its own size in a wide
-    window equals the box, pixel for pixel (no neighbour row), on one card that shows it and on every document card;
-    every picture frame at a phone's width has its box's shape and offset; every document card shows all its pictures.
-    -> ({"sheet boxes", "document pictures", "frames"}, problems)."""
+def _sheet_crops(folder, problems):
+    """box -> its pixels in the sheet (None when the sheet is no picture, said once in `problems`)."""
     from PIL import Image
 
-    folder = Path(folder)
-    cards = [c for c in page_cards["cards"] if isinstance(c.get("picture"), dict) or c.get("kind") == "document"]
-    problems, crops, opened = [], {}, {}
+    crops, opened = {}, {}
 
-    def crop(box):                                 # None: the sheet is no picture (said once)
+    def crop(box):
         key = (box["sheet"], box["x"], box["y"], box["w"], box["h"])
         if key not in crops:
             if box["sheet"] not in opened:
                 try:
-                    with Image.open(folder / box["sheet"]) as sheet:
+                    with Image.open(Path(folder) / box["sheet"]) as sheet:
                         opened[box["sheet"]] = sheet.convert("RGB")
                 except (OSError, ValueError):
                     opened[box["sheet"]] = None
@@ -939,34 +1009,69 @@ def picture_checks(b, folder, page_cards):
             got = opened[box["sheet"]]
             crops[key] = got.crop((box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"])) if got else None
         return crops[key]
+    return crop
 
-    first = {}                                     # each box: the first card that shows it, and whose line it is
-    for card in cards:
+
+def check_line_pictures(folder, crop=None):
+    """Each line's box against the line's own picture hash recorded at build (desk.json line_pictures, made from the
+    line's picture, not by the packing; release 38 review, finding 4). -> (problems, {line id: (card, box)})."""
+    folder = Path(folder)
+    record = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    own = record.get("line_pictures")
+    problems = []
+    crop = crop or _sheet_crops(folder, problems)
+    first = {}
+    for card in json.loads(_page_data_text(folder))["cards"]:
         if isinstance(card.get("picture"), dict):
-            box = card["picture"]
-            first.setdefault((box["sheet"], box["y"]), (card, box))
-    for (sheet, y), (card, box) in first.items():
-        if crop(box) is not None and pixels_sha(crop(box)) != box["pixels"]:
-            problems.append(f"{sheet} at y {y}: the box's pixels are not the line picture of {card['line']}")
+            first.setdefault(card["line_id"], (card, card["picture"]))
+    if own is None:
+        return problems, first                        # a desk from before the sheets
+    for line_id in sorted(set(own) | set(first)):
+        if line_id not in first or line_id not in own:
+            why = "no card shows its picture" if line_id not in first else "no recorded picture"
+            problems.append(f"line {line_id}: {why}")
+            continue
+        card, box = first[line_id]
+        got = crop(box)
+        if got is not None and pixels_sha(got) != own[line_id]:
+            problems.append(f"line {line_id}: its box shows another picture than its own ({box['sheet']} at y "
+                            f"{box['y']}, {card['line']})")
+    return problems, first
+
+
+def picture_checks(b, folder, page_cards):
+    """Release 38: every line's box holds the line's own picture (its hash recorded at build); each box as the page
+    draws it, the node in place in a wide window, equals the box pixel for pixel (no neighbour row), on one card that
+    shows it and on every document card; every picture frame at a phone's width has its box's shape, offset and the
+    sheet's height; every document card shows all its pictures. -> ({"sheet boxes", "document pictures", "frames"},
+    problems)."""
+    folder = Path(folder)
+    problems = []
+    crop = _sheet_crops(folder, problems)
+    wrong, first = check_line_pictures(folder, crop)
+    problems += wrong
+    cards = [c for c in page_cards["cards"] if c.get("kind") == "document"]
     widest = max([box["w"] for _, box in first.values()] + [PHONE["width"]])
     context = b.new_context(viewport={"width": widest + 200, "height": 900})
     page = context.new_page()
     page.goto(folder.joinpath("index.html").resolve().as_uri() + ALL_VIEW)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
+    # every frame at its picture's own size, and done cards at full opacity (the page dims them a little)
+    page.add_style_tag(content="main{max-width:none} .card{opacity:1 !important}")
     page.wait_for_function("[...document.images].every(i => i.complete)")
 
     def same(sel, i, box):
         want = crop(box)
         if want is None:                           # a sheet that is no picture: said above, and by "no picture"
             return True
-        shown = _shown_pixels(page, sel, i, box)
+        shown = _shown_pixels(page, sel, i)
         return shown is not None and shown.size == want.size and shown.tobytes() == want.tobytes()
 
     for card, box in first.values():
         if not same(f"{_selector(card['id'])} .sheetpic", 0, box):
             problems.append(f"{card['id']}: the picture shown is not its line picture")
     pictures = 0
-    for card in (c for c in cards if c.get("kind") == "document"):
+    for card in cards:
         sel = f"{_selector(card['id'])} .sheetpic"
         n, want = page.locator(sel).count(), card.get("pictures") or []
         if n != len(want):
@@ -985,11 +1090,11 @@ def picture_checks(b, folder, page_cards):
     frames = page.evaluate(FRAMES)
     context.close()
     for f in frames:
-        x, y, w, h, sheet_w, _ = f["box"]
+        x, y, w, h, sheet_w, sheet_h = f["box"]
         k = f["frame"][0] / w if w else 0
-        want = [w * k, h * k, -x * k, -y * k, sheet_w * k]
-        got = [f["frame"][0], f["frame"][1], f["img"][0], f["img"][1], f["img"][2]]
-        if not k or any(abs(a - b) > 0.5 for a, b in zip(got[1:], want[1:])):
+        want = [w * k, h * k, -x * k, -y * k, sheet_w * k, sheet_h * k]
+        got = [f["frame"][0], f["frame"][1], *f["img"]]
+        if not k or not f["frame"][1] or any(abs(a - b) > 0.5 for a, b in zip(got[1:], want[1:])):
             problems.append(f"{f['card']}: a picture frame is not its box's shape ({[round(v, 1) for v in got]}, "
                             f"its box gives {[round(v, 1) for v in want]})")
     return {"sheet boxes": len(first), "document pictures": pictures, "frames": len(frames)}, problems

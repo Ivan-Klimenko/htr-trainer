@@ -220,18 +220,21 @@
   }
 
   // --- A line picture: its box of a sheet (release 38) ---------------------------------------------------------------
-  // The frame has the picture's shape and at most its size; the sheet inside is scaled with it and moved so that only
-  // the box shows (the white gap between two pictures keeps a neighbour out at any scale).
+  // The frame has at most the picture's size and, by its ratio box, the picture's shape; the sheet inside is scaled
+  // with it and moved so that only the box shows (the white gap between two pictures keeps a neighbour out at any scale).
   function sheetPicture(p, alt) {
     if (typeof p === "string") return el("img", { src: p, alt: alt });
     const frame = el("span", { "class": "sheetpic", "data-box": [p.x, p.y, p.w, p.h, p.sheet_w, p.sheet_h].join(",") });
     frame.style.width = p.w + "px";
-    frame.style.aspectRatio = p.w + " / " + p.h;
+    // the shape by a ratio box (padding-top of the frame's width), not aspect-ratio, which older Safari lacks
+    const shape = el("span", { "class": "sheetbox" });
+    shape.style.paddingTop = (p.h / p.w * 100) + "%";
     const img = el("img", { src: p.sheet, alt: alt, draggable: "false" });
     img.style.width = (p.sheet_w / p.w * 100) + "%";
     img.style.left = (-p.x / p.w * 100) + "%";
     img.style.top = (-p.y / p.h * 100) + "%";
-    frame.appendChild(img);
+    shape.appendChild(img);
+    frame.appendChild(shape);
     return frame;
   }
 
