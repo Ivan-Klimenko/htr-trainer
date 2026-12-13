@@ -5,6 +5,10 @@
 // over the line's page region: its corners and edges are dragged by mouse or touch (pointer events), and "Save cut"
 // writes four corners in whole page pixels with the cut they were made on. A choice card shows the candidates side by
 // side; one tap picks and the save names the choice.
+// Release 37 (the owner, 2026-12-13): the page opens on its tasks, each with its open count, and a row of sections that
+// narrows every task; the choice is kept in the page address (#task=…&section=…, &list=1; #view=all for the whole desk
+// as one list, #view=done for the done cards). A task opens one card at a time ("N of M"); a save that finishes the card
+// opens the next; a note stays; after the last card, "All done in this task".
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
@@ -83,7 +87,9 @@
       }
       fields.text = fields.text.normalize("NFC");                    // NFC only (never NFKC, never a case change)
     }
-    const record = { kind: card.kind, collection: button.writes.collection, key: card.card + "/" + card.about,
+    // a button may name its own card (release 37: the document card saves under script/… and doctag/… as before)
+    const record = { kind: button.card || card.kind, collection: button.writes.collection,
+                     key: (button.card || card.card) + "/" + card.about,
                      at: new Date().toISOString(), fields: JSON.parse(JSON.stringify(fields)) };
     await store.log(record);        // every owner save is logged first ...
     await store.current(record);    // ... and only then becomes current
@@ -107,6 +113,13 @@
     }
   }
 
+  // A save finishes its card when its kind says which card's save does (done_by), else when it is not a note.
+  function finishes(card, button) {
+    const kind = data.kinds[card.kind] || {};
+    if (kind.done_by) return (button.card || kind.card) === kind.done_by;
+    return button.writes.collection !== "notes";
+  }
+
   // -> true when the store kept the save. A failed save never looks kept: the card goes back to open (also one that
   // was done) and says NOT SAVED (release 36 review, finding 3).
   async function save(card, button, ctx, node) {
@@ -115,7 +128,10 @@
       node.dataset.saved = record.at;
       delete node.dataset.failed;
       node.querySelector(".saved-now").textContent = said(record, button);
-      if (record.collection !== "notes" && card.status !== "message") moveToDone(node);
+      if (finishes(card, button) && card.status !== "message") {
+        moveToDone(node);
+        nav.finished(node);
+      }
       return true;
     } catch (e) {
       const code = (e && (e.code || e.message)) || "error";
@@ -159,6 +175,7 @@
       if (n) rows.push(words + " " + n);
     }
     document.getElementById("by-kind").textContent = rows.length ? "to do: " + rows.join(" · ") : "nothing to do";
+    if (nav.ready) nav.home();
   }
 
   function placeText(card) {
@@ -399,11 +416,16 @@
     return kind.buttons.some((b) => b.writes.fields.includes(name) && !(b.writes.value && name in b.writes.value));
   }
 
+  function firstRow(form) {                   // the first field or button row of a form, kept after the rows put first
+    return [...form.children].find((c) => !c.dataset.first) || null;
+  }
+
   function render(card) {
     const kind = data.kinds[card.kind];
     if (!kind) return null;                                   // a card the page cannot render: the render test says so
     const node = el("section", { "class": "card", "data-card": card.id, "data-kind": card.kind,
-                                 "data-status": card.status || "open" });
+                                 "data-status": card.status || "open", "data-task": card.task || "",
+                                 "data-section": card.section || "" });
     const inputs = {};
     const ctx = { value: (name) => (inputs[name] ? inputs[name].value : ""), corners: () => null, choice: null };
     node.appendChild(el("h3", {}, card.title));
@@ -485,7 +507,7 @@
           for (const b of node.querySelectorAll("button[data-choice]")) b.setAttribute("aria-pressed", "false");
         }
       };
-      form.appendChild(actionRow(button.label, button.says, async () => {
+      const row = actionRow(button.label, button.says, async () => {
         ctx.marks = null;
         if (button.writes.collection === "answers" && ASKS.test(ctx.value("text"))) {
           ctx.asked = ctx.value("text");     // the text the question is about, kept at Save
@@ -497,17 +519,176 @@
           return;
         }
         await go();
-      }));
+      });
+      // the question that finishes the card comes first (release 37: the document's script, then its optional tag)
+      if (kind.done_by && (button.card || kind.card) === kind.done_by) {
+        row.dataset.first = "1";
+        form.insertBefore(row, firstRow(form));
+      } else form.appendChild(row);
     }
     node.appendChild(form);
     return node;
   }
+
+  // --- Tasks, sections, one card at a time (release 37) -------------------------------------------------------------
+  const OPEN_ONLY = '[data-status="open"]';
+  const TASKS = data.tasks || [];               // [task, words on its button, its card kinds]
+  const SECTIONS = data.sections || [];         // the sections with cards, in the page's order (Messages apart)
+  const nodes = {};                             // card id -> its node
+  const inSection = (node, section) => section === "All" || node.dataset.section === section;
+  const isDone = (node) => node.dataset.status === "done" || node.dataset.status === "check";
+  const taskOf = (task) => TASKS.find((t) => t[0] === task) || [task, "", []];
+  const address = () => new URLSearchParams(location.hash.replace(/^#/, "")).toString();
+  const nav = {
+    ready: false, view: "home", task: null, section: "All", list: false, queue: [], index: 0,
+    count(task, section) {                      // the task's open cards in the section, as they stand on the page now
+      return [...document.querySelectorAll(".card" + OPEN_ONLY + '[data-task="' + task + '"]')]
+        .filter((n) => inSection(n, section)).length;
+    },
+    doneCount(section) {
+      return Object.values(nodes).filter((n) => isDone(n) && inSection(n, section)).length;
+    },
+    home() {                                    // the home screen's buttons and counts
+      const sections = document.getElementById("sections");
+      sections.textContent = "";
+      for (const name of ["All"].concat(SECTIONS)) {
+        const b = el("button", { type: "button", "class": "small", "data-section": name,
+                                 "aria-pressed": String(name === nav.section) }, name);
+        b.addEventListener("click", () => nav.go({ view: "home", section: name }));
+        sections.appendChild(b);
+      }
+      const tasks = document.getElementById("tasks");
+      tasks.textContent = "";
+      for (const [task, words] of TASKS) {
+        const messages = task === "messages";
+        const n = messages ? null : nav.count(task, nav.section);
+        const live = messages || n > 0;           // a task with nothing open shows 0 and is not a button
+        const item = el(live ? "button" : "span", live ? { type: "button", "class": "task" } : { "class": "task none" });
+        item.dataset.task = task;
+        item.appendChild(el("span", { "class": "words" }, words));
+        if (!messages) item.appendChild(el("span", { "class": "n" }, String(n)));
+        if (live) item.addEventListener("click", () => nav.go({ view: "task", task: task, list: false }));
+        tasks.appendChild(item);
+      }
+      document.getElementById("show-done").textContent = "Show done (" + nav.doneCount(nav.section) + ")";
+    },
+    open() {                                    // the task's open cards in the build's order (section → group → chip)
+      const kinds = taskOf(nav.task)[2];
+      nav.queue = data.cards.filter((c) => kinds.includes(c.kind) && nodes[c.id] &&
+        (nav.task === "messages" || nodes[c.id].dataset.status === "open") && inSection(nodes[c.id], nav.section))
+        .map((c) => c.id);
+      nav.index = 0;
+    },
+    current() { return nav.queue[nav.index]; },
+    finished(node) {                            // a save finished this card: open the task's next open card (after
+      if (nav.view !== "task" || nav.list || node.dataset.card !== nav.current()) return;   // the last, a skipped one)
+      const open = (i) => nodes[nav.queue[i]].dataset.status === "open";
+      let next = nav.index + 1;
+      while (next < nav.queue.length && !open(next)) next += 1;
+      if (next >= nav.queue.length) {
+        next = nav.queue.findIndex((id, i) => open(i));
+        if (next < 0) next = nav.queue.length;   // none left open: "All done in this task"
+      }
+      nav.index = next;
+      nav.show();
+      window.scrollTo(0, 0);
+    },
+    step(by) {                                  // ‹ Back / Skip ›: another card of the task, nothing saved
+      nav.index = Math.min(Math.max(nav.index + by, 0), nav.queue.length - 1);
+      nav.show();
+      window.scrollTo(0, 0);
+    },
+    show() {
+      const view = nav.view, single = view === "task" && !nav.list && nav.task !== "messages";
+      root.dataset.view = view;
+      document.getElementById("home").hidden = view !== "home";
+      document.getElementById("bar").hidden = view !== "task" && view !== "done";
+      document.getElementById("all-head").hidden = view !== "all";
+      for (const h of root.querySelectorAll(".part > h2")) h.hidden = view !== "all";
+      const queued = new Set(nav.queue);
+      for (const [id, node] of Object.entries(nodes)) {
+        node.hidden = !(view === "all" || (view === "done" && isDone(node) && inSection(node, nav.section)) ||
+                        (view === "task" && (single ? id === nav.current() : queued.has(id))));
+      }
+      const words = view === "done" ? "Done" : taskOf(nav.task)[1];
+      document.getElementById("task-title").textContent = words + (nav.section === "All" ? "" : " · " + nav.section);
+      const position = document.getElementById("position");
+      position.hidden = !(single && nav.current());
+      position.textContent = single && nav.current() ? (nav.index + 1) + " of " + nav.queue.length : "";
+      const prev = document.getElementById("prev"), skip = document.getElementById("skip");
+      prev.hidden = skip.hidden = !(single && nav.current());
+      prev.disabled = nav.index <= 0;
+      skip.disabled = nav.index >= nav.queue.length - 1;
+      const sw = document.getElementById("list-switch");
+      sw.hidden = view !== "task" || nav.task === "messages";
+      sw.textContent = nav.list ? "One at a time" : "List";
+      document.getElementById("end").hidden = !(single && !nav.current());
+      if (view === "home") nav.home();
+    },
+    hash() {
+      const view = nav.view;
+      const p = view === "task" ? Object.assign({ task: nav.task, section: nav.section }, nav.list ? { list: "1" } : {})
+        : view === "home" ? (nav.section === "All" ? {} : { section: nav.section })
+        : { view: view, section: nav.section };
+      return new URLSearchParams(p).toString();
+    },
+    go(next, fromAddress) {
+      const before = [nav.view, nav.task, nav.section];
+      Object.assign(nav, next);
+      if (nav.view === "task" && (before[0] !== "task" || before[1] !== nav.task || before[2] !== nav.section)) nav.open();
+      nav.show();
+      if (!fromAddress && address() !== nav.hash()) {
+        try { location.hash = nav.hash(); } catch (e) { /* the host keeps the address: the page still works */ }
+      }
+    },
+    fromAddress() {                             // the view the page address names (a reload keeps the choice)
+      const p = new URLSearchParams(location.hash.replace(/^#/, ""));
+      const section = SECTIONS.includes(p.get("section")) ? p.get("section") : "All";
+      const task = p.get("task");
+      if (task && TASKS.some((t) => t[0] === task)) {
+        return { view: "task", task: task, section: section, list: p.get("list") === "1" };
+      }
+      if (p.get("view") === "all" || p.get("view") === "done") return { view: p.get("view"), section: section };
+      return { view: "home", section: section };
+    },
+  };
 
   // --- The page --------------------------------------------------------------------------------------------------------
   const root = document.getElementById("desk");
   root.appendChild(el("p", { "class": "counts" },
     "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"] +
     ((data.counts.top || []).length ? "; " + data.counts.top.join("; ") : "")));
+  const home = el("section", { id: "home", "class": "home" });
+  home.appendChild(el("h2", {}, "Tasks"));
+  home.appendChild(el("div", { id: "sections", "class": "sections", role: "group", "aria-label": "Section" }));
+  home.appendChild(el("div", { id: "tasks", "class": "tasks" }));
+  const more = el("div", { "class": "act" });
+  const showDone = el("button", { type: "button", id: "show-done", "class": "small" }, "Show done (0)");
+  showDone.addEventListener("click", () => nav.go({ view: "done" }));
+  const showAll = el("button", { type: "button", id: "show-all", "class": "small" }, "All cards in one list");
+  showAll.addEventListener("click", () => nav.go({ view: "all" }));
+  more.appendChild(showDone);
+  more.appendChild(showAll);
+  home.appendChild(more);
+  root.appendChild(home);
+  const bar = el("div", { id: "bar", "class": "bar" });
+  const back = el("button", { type: "button", id: "back", "class": "small" }, "‹ Tasks");
+  back.addEventListener("click", () => nav.go({ view: "home", list: false }));
+  bar.appendChild(back);
+  bar.appendChild(el("span", { id: "task-title", "class": "task-title" }));
+  bar.appendChild(el("span", { id: "position", "class": "position" }));
+  const prev = el("button", { type: "button", id: "prev", "class": "small", "aria-label": "The card before" }, "‹");
+  prev.addEventListener("click", () => nav.step(-1));
+  bar.appendChild(prev);
+  const skip = el("button", { type: "button", id: "skip", "class": "small", "aria-label": "Skip this card" }, "Skip ›");
+  skip.addEventListener("click", () => nav.step(1));
+  bar.appendChild(skip);
+  const listSwitch = el("button", { type: "button", id: "list-switch", "class": "small" }, "List");
+  listSwitch.addEventListener("click", () => nav.go({ list: !nav.list }));
+  bar.appendChild(listSwitch);
+  root.appendChild(bar);
+  root.appendChild(el("p", { id: "end", "class": "end" }, "All done in this task. Tap ‹ Tasks for the others."));
+  const head = el("div", { id: "all-head" });
   const tallies = el("div", { id: "tally", "class": "tally" });
   for (const [status, words] of [["open", "to do"], ["done", "done"], ["check", "cut checks, only if a box looks wrong"]]) {
     const chip = el("span", { "class": "chip " + status, "data-tally": status });
@@ -515,8 +696,9 @@
     chip.appendChild(document.createTextNode(" " + words));
     tallies.appendChild(chip);
   }
-  root.appendChild(tallies);
-  root.appendChild(el("p", { id: "by-kind", "class": "muted" }));
+  head.appendChild(tallies);
+  head.appendChild(el("p", { id: "by-kind", "class": "muted" }));
+  root.appendChild(head);
   for (const part of ["open", "done", "messages"]) {
     const section = el("section", { "class": "part", "data-part": part });
     section.appendChild(el("h2", {}, PART_TITLES[part]));
@@ -526,8 +708,16 @@
   }
   for (const card of data.cards) {
     const node = render(card);
-    if (node) parts[card.part || "open"].querySelector(".cards").appendChild(node);
+    if (node) {
+      nodes[card.id] = node;
+      parts[card.part || "open"].querySelector(".cards").appendChild(node);
+    }
   }
   tally();
+  nav.ready = true;
+  nav.go(nav.fromAddress(), true);
+  window.addEventListener("hashchange", () => {   // the browser's back and forward: the view the address names
+    if (address() !== nav.hash()) nav.go(nav.fromAddress(), true);
+  });
   window.__deskReady = true;
 })();

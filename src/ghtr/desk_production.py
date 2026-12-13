@@ -31,6 +31,10 @@ DeskError = desk.DeskError
 # publish set goes to the page in calls within the artifact limits (256 files and 64 MiB a call; kept under both).
 DESK_BUDGET = {"cards": 1500, "bytes": 150_000_000, "picture_bytes": 8_000_000}
 CALL_LIMIT = {"files": 250, "bytes": 60 * 1024 * 1024}
+# One version of the page holds at most 512 files (the host, 2026-12-13: "manifest exceeds 512 entries"); the publish
+# set removes first and refuses a call that would pass it (release 37).
+PAGE_FILE_CAP = 512
+DEFAULT_TITLE = desk.DEFAULT_TITLE
 
 
 def _sha(data):
@@ -71,7 +75,7 @@ def load_round(built_catalogue, path):
     return items
 
 
-DOCUMENT_CARDS = ("doctag", "script")
+DOCUMENT_CARDS = ("doctag", "script", "document")       # document: one card per document (release 37)
 
 
 def document_saves(cfg):
@@ -336,7 +340,8 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "scope": _sha(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode("utf-8")),
               "round": _sha(Path(round_path).read_bytes()) if round_path else None,
               "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None,
-              "variants": {"name": variants_name, "sha256": _sha(variants_bytes)} if variants_name else None}
+              "variants": {"name": variants_name, "sha256": _sha(variants_bytes)} if variants_name else None,
+              "title": page_title(cfg)}
     if previous is not None and previous["inputs"] == inputs:
         return None, previous
     folder = planned_run(cfg, "desk", name)
@@ -361,6 +366,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
 
 def _write_build(folder, made, inputs, previous, name, hints_name, hints_record, hints_bytes, scope, round_path, exits,
                  document_exits, total):
+    made.title = inputs["title"]
     desk.write(folder, made)
     changed = (sorted(k for k in inputs if inputs[k] != previous["inputs"].get(k)) if previous
                else ["first version"])
@@ -389,14 +395,22 @@ def page_record(cfg):
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
-def set_page(cfg, slug, url, owner_words):
+def page_title(cfg):
+    """The page's <title>: records/desk_page.toml's `title`, else the desk page's title on the owner's link."""
+    path = records_home(cfg, PAGE_RECORD)
+    title = tomllib.loads(path.read_text(encoding="utf-8")).get("title") if path.is_file() else None
+    return title or DEFAULT_TITLE
+
+
+def set_page(cfg, slug, url, owner_words, title=None):
     """records/desk_page.toml, written once: the one page the desk is published to."""
     require_words(cfg, owner_words, "the desk page", DeskError)
     path = records_home(cfg, PAGE_RECORD)
     if path.exists():
         raise DeskError(f"records/{PAGE_RECORD} is written once; it names {page_record(cfg)['slug']}")
     text = (f"# The one desk page (ghtr desk page set, {datetime.now(timezone.utc).isoformat()}).\n"
-            f"slug = {json.dumps(slug)}\nurl = {json.dumps(url)}\nowner_words = {json.dumps(owner_words)}\n")
+            f"slug = {json.dumps(slug)}\nurl = {json.dumps(url)}\nowner_words = {json.dumps(owner_words)}\n"
+            + (f"title = {json.dumps(title, ensure_ascii=False)}\n" if title else ""))
     path.parent.mkdir(parents=True, exist_ok=True)
     create_record(path, text.encode("utf-8"))
     return path
@@ -444,17 +458,31 @@ def calls_of(folder, files_now):
     return calls
 
 
+def check_cap(before, remove, calls):
+    """The page's files after each call (the newest recorded version's, less `remove` with the first call, plus the
+    calls so far) within PAGE_FILE_CAP, else refused with the counts (release 37)."""
+    held = set(before) - set(remove)
+    for k, call in enumerate(calls, 1):
+        held |= set(call)
+        if len(held) > PAGE_FILE_CAP:
+            raise DeskError(f"publish-set refuses: the page would hold {len(held)} files after call {k} of "
+                            f"{len(calls)} ({len(before)} there now, {len(remove)} removed with call 1), over the cap "
+                            f"of {PAGE_FILE_CAP} files of one version")
+
+
 def publish_set(cfg, name):
     """publish.json: the page and every page file (served path, absolute path, sha256), only when render passed for
     exactly the files on disk, which are the build's (desk.json included in the check, not published)."""
     folder = existing_run(cfg, "desk", name)
     page = page_record(cfg)
     record, _, now = check_files(folder, name)
+    before = set((newest_version(cfg) or {}).get("files", {}))
+    remove, calls = sorted(before - set(now)), calls_of(folder, now)
+    check_cap(before, remove, calls)
     out = {"slug": page["slug"], "url": page["url"], "desk": name, "desk_version": record["desk_version"],
            "desk_json": record["desk_json"],
            "files": [{"as": rel, "path": str(folder / rel), "sha256": sha} for rel, sha in sorted(now.items())],
-           "calls": calls_of(folder, now), "call_limit": CALL_LIMIT,
-           "remove": sorted(set((newest_version(cfg) or {}).get("files", {})) - set(now))}
+           "calls": calls, "call_limit": CALL_LIMIT, "remove": remove, "remove_with_call": 0, "cap": PAGE_FILE_CAP}
     _write_json(folder / "publish.json", out)
     return out
 

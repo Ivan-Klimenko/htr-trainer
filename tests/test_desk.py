@@ -65,7 +65,7 @@ def test_desk_build_from_catalogue(made):
         cut = [c for c in built.cards.values() if c.get("line") == label and c["role"] == "cut"]
         assert len(answer) == 1 and len(cut) == 1, label
     assert _card_of(built, "docT/p1/l01", "testread")["kind"] == "testread"
-    assert {c["document"] for c in built.cards.values() if c["kind"] == "doctag"} == {"docA", "docB", "docT", "docV"}
+    assert {c["document"] for c in built.cards.values() if c["kind"] == "document"} == {"docA", "docB", "docT", "docV"}
     assert [c["kind"] for c in built.cards.values()].count("msg") == 1
     assert built.record["version"] == 1 and built.record["catalogue"]["ledger_head"] == \
         made["catalogue"].record["ledger_head"]
@@ -341,7 +341,8 @@ def test_every_save_is_logged_before_it_is_current(made):
     folder = made["tmp"] / "page"
     desk.write(folder, built)
     events = desk.save_trace(folder)                  # every button of one card of every kind, clicked on a local copy
-    kinds = {c["kind"] for c in built.cards.values()}
+    # a save's kind is its button's card, else its card's kind (release 37: the document card saves as script and doctag)
+    kinds = {b.get("card") or c["kind"] for c in built.cards.values() for b in built.kinds[c["kind"]]["buttons"]}
     clicked = {e["kind"] for e in events}
     assert clicked == kinds
     for i, event in enumerate(events):

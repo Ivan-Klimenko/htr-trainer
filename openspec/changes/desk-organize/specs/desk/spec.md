@@ -30,13 +30,16 @@ reload keeps it; it writes nothing to the store.
 Tapping a task SHALL open its first open card (in the build's order, under the section filter) with "‹ Tasks" and
 "N of M" (M: the task's open cards when it was opened). A save that moves the card to done SHALL open the next open card
 of the task; a note save, or a save that does not finish the card, SHALL stay on the card. After the last card the page
-SHALL say "All done in this task" with the way back. A "List" switch SHALL show all of the task's open cards at once,
-and an "All cards" view (`#all`) the whole desk as one list (open, then done, then messages).
+SHALL say "All done in this task" with the way back. "‹" and "Skip ›" SHALL move to the card before or after
+without saving; a card skipped and still open SHALL come back after the last card, before "All done in this task".
+A "List" switch SHALL show all of the task's open cards at once, and an "All cards" view (`#view=all`) the whole desk
+as one list (open, then done, then messages).
 
 - **Source:** the owner, 2026-12-13, item 3 ("one card at a time: Save opens the next card, "3 of 14" and back, a list
   view as a switch").
 - **Test:** `test_one_card_at_a_time_save_opens_the_next`, `test_a_note_stays_and_the_end_says_all_done`,
-  `test_the_list_switch_shows_the_task_at_once`, `test_known_bad_a_save_that_does_not_open_the_next_card`.
+  `test_the_list_switch_shows_the_task_at_once`, `test_a_skipped_card_comes_back_before_the_end`,
+  `test_known_bad_a_save_that_does_not_open_the_next_card`.
 
 #### Scenario: Known-bad: a save that does not open the next card
 - **WHEN** a save moves the card to done but the page stays on it

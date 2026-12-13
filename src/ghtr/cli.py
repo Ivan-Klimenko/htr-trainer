@@ -457,7 +457,7 @@ def cmd_desk_production(args):
             print(f"desk export-check: {sum(kept.values())} saves in {len(kept)} collections written to {args.out}; "
                   f"{sum(dropped.values())} documents of {len(dropped)} other collections dropped")
         else:
-            path = dp.set_page(cfg, args.slug, args.url, args.owner_words)
+            path = dp.set_page(cfg, args.slug, args.url, args.owner_words, args.title)
             print(f"desk page set: {args.slug} recorded in {path.name}")
     except desk.DeskError as e:
         print(f"desk {what}: {e}")
@@ -1493,6 +1493,7 @@ def parser():
     dpgs.add_argument("--slug", required=True)
     dpgs.add_argument("--url", required=True)
     dpgs.add_argument("--owner-words", required=True)
+    dpgs.add_argument("--title", help="the page's <title> (default: the desk page's title on the owner's link)")
     dpgs.add_argument("--config")
     dpgs.set_defaults(run=cmd_desk_production)
     dn = dk.add_parser("named", help="the desk for named lines").add_subparsers(dest="named_command", required=True)

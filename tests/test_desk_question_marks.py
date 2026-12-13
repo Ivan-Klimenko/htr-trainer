@@ -146,7 +146,7 @@ def test_the_doubt_button_by_touch_keeps_the_field_and_types_as_typing(live, cap
             context = b.new_context(viewport=desk.PHONE, has_touch=True)
             page = context.new_page()
             page.add_init_script(CAPTURE)
-            page.goto((folder / "index.html").resolve().as_uri())
+            page.goto((folder / "index.html").resolve().as_uri() + "#view=all")   # the whole desk as one list (release 37)
             deadline = time.monotonic() + 30
             while not _bare(page, "window.__deskReady === true"):            # the page's own state, polled
                 assert time.monotonic() < deadline, "the page never finished"

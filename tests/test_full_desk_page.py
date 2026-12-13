@@ -85,7 +85,7 @@ def _page(folder, scheme="light", touch=False, init=CAPTURE):
         page = context.new_page()
         if init:
             page.add_init_script(init)
-        page.goto((folder / "index.html").resolve().as_uri())
+        page.goto((folder / "index.html").resolve().as_uri() + "#view=all")   # the whole desk as one list (release 37)
         page.wait_for_function("window.__deskReady === true")
         try:
             yield page
@@ -526,7 +526,7 @@ def test_a_saved_document_or_pick_is_built_done(live, capsys):
     """desk: Open and done, with tallies at the top"""
     folder = _built(live, capsys, name="d1")
     data = _cards(folder)
-    script = next(c for c in data["cards"] if c["kind"] == "script")
+    script = next(c for c in data["cards"] if c["kind"] == "document")     # one card per document (release 37)
     pick = next(c for c in data["cards"] if c["kind"] == "choice")
     assert script["status"] == "open" and pick["status"] == "open"
     at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")

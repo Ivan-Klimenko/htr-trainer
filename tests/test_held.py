@@ -67,7 +67,7 @@ def test_desk_shows_held_documents(sample_setup, tmp_path):
     hints = {i: {"cut": x["current_cut"], "text": "made-up", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
     built = desk.build(cfg, cat, tests_home, hints)
     held = [x for x in cat.lines.values() if x["doc"] == "docB"]
-    assert [c["id"] for c in built.cards.values() if c["section"] == desk.HELD] == ["doctag/docB", "script/docB"]
+    assert [c["id"] for c in built.cards.values() if c["section"] == desk.HELD] == ["document/docB"]
     assert not any(c.get("line", "").startswith("docB/") for c in built.cards.values())
     assert (built.counts["held documents"], built.counts["held lines"]) == (1, len(held))
 

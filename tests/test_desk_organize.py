@@ -20,7 +20,6 @@ TASK_KINDS = {"read": ("read", "recheck", "testread"), "cut": ("cutfix",), "docu
               "choice": ("choice",), "messages": ("msg",)}
 COUNT_FROM, COUNT_TO = "const OPEN_ONLY = '[data-status=\"open\"]';", "const OPEN_ONLY = '';"
 NEXT_FROM, NEXT_TO = "nav.finished(node);", ""
-pytestmark = pytest.mark.xfail(reason="tests-first: release 37, desk-organize (2026-12-13)")
 KEY_FROM, KEY_TO = 'key: (button.card || card.card) + "/" + card.about', 'key: card.kind + "/" + card.about'
 
 
@@ -222,6 +221,28 @@ def test_a_note_stays_and_the_end_says_all_done(live, capsys):
         assert _shown_counts(page)["document"] == 0
 
 
+def test_a_skipped_card_comes_back_before_the_end(live, capsys):
+    """desk: One card at a time"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    by_id = {c["id"]: c for c in data["cards"]}
+    order = _order(data, "document")
+    assert len(order) >= 2
+    with _open_page(folder, "task=document&section=All") as page:
+        page.click("#skip")                                                  # nothing saved, the next card
+        assert _visible_cards(page) == [order[1]] and page.evaluate("window.__saves.length") == 0
+        for i, card_id in enumerate(order[1:], 2):
+            assert page.inner_text("#position") == f"{i} of {len(order)}"
+            _finish(page, by_id[card_id])
+            if i < len(order):
+                page.wait_for_function("t => document.getElementById('position').innerText === t",
+                                       arg=f"{i + 1} of {len(order)}")
+        page.wait_for_function("t => document.getElementById('position').innerText === t", arg=f"1 of {len(order)}")
+        assert _visible_cards(page) == [order[0]] and page.is_hidden("#end")     # the skipped card before the end
+        _finish(page, by_id[order[0]])
+        page.wait_for_selector("#end", state="visible")
+
+
 def test_the_list_switch_shows_the_task_at_once(live, capsys):
     """desk: One card at a time"""
     folder = _built(live, capsys)
@@ -285,8 +306,8 @@ def test_one_document_card_saves_both_keys_as_before(live, capsys):
 def test_a_document_is_done_when_its_script_is_known(live, capsys):
     """desk: One card per document"""
     folder = _built(live, capsys, name="d1")
-    docs = [c for c in _cards(folder)["cards"] if c["kind"] == "document"]
-    assert len(docs) >= 2 and all(c["status"] == "open" for c in docs)
+    docs = [c for c in _cards(folder)["cards"] if c["kind"] == "document" and c["status"] == "open"]
+    assert len(docs) >= 2
     tapped, tagged = docs[0], docs[1]
     at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     export = live["tmp"] / "doc_export.json"

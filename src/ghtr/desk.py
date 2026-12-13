@@ -33,15 +33,25 @@ BROWSER_CHANNEL = "chromium"
 NAMED_KINDS = ("cut fix", "choice")
 # The desk holds data cards only (owner 2026-12-11: "the htr desk is not the replacement of the experiment cards");
 # experiment cards keep their own pages (`ghtr card page`).
-DATA_KINDS = ("read", "recheck", "testread", "cutfix", "doctag", "script", "msg", "choice")   # choice: pick the variant
+DATA_KINDS = ("read", "recheck", "testread", "cutfix", "doctag", "script", "document", "msg", "choice")   # choice: pick
+# the variant; document (release 37): the doctag and script questions on one card, saving under their keys
 PAGE_FILES = ("index.html", "store.js", "desk.js")        # with pictures/: what is published, nothing else
 HINT_BATCH = 32
 # The full page (release 36)
 TYPED_FIELDS = ("text", "tag", "value", "note")            # the fields the owner types in: each has its label
 PHONE = {"width": 390, "height": 844}                       # the page is checked and pictured at a phone's width
-KIND_ORDER = ("testread", "recheck", "read", "choice", "cutfix", "doctag", "script", "msg")   # within one chip
+KIND_ORDER = ("testread", "recheck", "read", "choice", "cutfix", "document", "doctag", "script", "msg")   # in a chip
 KIND_NAMES = {"testread": "test reading", "recheck": "re-check", "read": "reading", "choice": "pick the variant",
-              "cutfix": "cut fix", "doctag": "document tag", "script": "script tag", "msg": "message"}
+              "cutfix": "cut fix", "document": "document", "doctag": "document tag", "script": "script tag",
+              "msg": "message"}
+# The page's tasks (release 37, the owner 2026-12-13: "task buttons with counts on the home screen"), in this order:
+# (task, words on its button, the card kinds it holds)
+TASKS = (("read", "Read a line", ("read", "recheck", "testread")), ("cut", "Fix a cut", ("cutfix",)),
+         ("document", "Document", ("document",)), ("choice", "Pick the variant", ("choice",)),
+         ("messages", "Messages", ("msg",)))
+TASK_OF = {kind: task for task, _, kinds in TASKS for kind in kinds}
+MERGED = ("doctag", "script")       # a previous desk's document cards, merged into the document card (release 37)
+DEFAULT_TITLE = "Georgian HTR Desk"  # the page's <title> when records/desk_page.toml names none (release 37)
 PART_ORDER = ("open", "done", "messages")
 SECTION_ORDER = (*dict.fromkeys(SECTIONS.values()), "Other lines", OLD_STYLE, OTHER_SCRIPTS, HELD, DOCUMENTS, MESSAGES)
 NO_REGION = ("This line's picture is a fixed crop from the old test, with no place on its page: its cut cannot be "
@@ -64,6 +74,7 @@ class Desk:
     pictures: dict = field(default_factory=dict)   # picture path -> PNG bytes
     kinds: dict = field(default_factory=dict)
     tallies: dict = field(default_factory=dict)    # open, done, cut checks; open and done by kind (release 36)
+    title: str = DEFAULT_TITLE                     # the page's <title> (release 37)
 
 
 # --- Card kinds -------------------------------------------------------------------------------------------------------
@@ -72,9 +83,15 @@ def load_kinds():
     return tomllib.loads(files("ghtr").joinpath("desk_cards.toml").read_text(encoding="utf-8"))
 
 
+def button_card(kind, button):
+    """The card a button's save names (its key's first part and the record's kind): its own, else its kind's."""
+    return button.get("card") or kind["card"]
+
+
 def check_data_kinds(kinds):
     for name, kind in kinds.items():
-        if name not in DATA_KINDS or kind.get("card") not in DATA_KINDS:
+        cards = {kind.get("card")} | {b.get("card") for b in kind.get("buttons", []) if b.get("card")}
+        if name not in DATA_KINDS or not cards <= set(DATA_KINDS):
             raise DeskError(f"card kind {name} is not a data card; the desk holds data cards only "
                             f"({', '.join(DATA_KINDS)}), experiment cards have their own pages")
 
@@ -114,9 +131,10 @@ def check_routes(kinds):
     rules = routing.load_rules()
     for name, kind in kinds.items():
         for button in kind["buttons"]:
-            if kind["card"] not in rules:
-                raise DeskError(f"button {button['label']!r} of {name} writes {kind['card']}/…, which has no route")
-    made = {kind["card"] for kind in kinds.values()}
+            if button_card(kind, button) not in rules:
+                raise DeskError(f"button {button['label']!r} of {name} writes {button_card(kind, button)}/…, which has "
+                                "no route")
+    made = {kind["card"] for kind in kinds.values()} | {button_card(k, b) for k in kinds.values() for b in k["buttons"]}
     for card, rule in rules.items():
         if card not in made and not rule.get("written_by"):
             raise DeskError(f"route {card}: no button writes it")
@@ -300,7 +318,8 @@ def status_of(card, line, earlier):
 
 
 def document_status(card, earlier):
-    save = earlier.get(f"{card['kind']}/{card['about']}")
+    """A document card is done when its script question has a save (release 37: a tag alone leaves it open)."""
+    save = earlier.get(f"{'script' if card['kind'] == 'document' else card['kind']}/{card['about']}")
     if save is None:
         return "open", None
     fields = save.get("fields") or {}
@@ -393,7 +412,10 @@ def sections_against(previous, cards, removals, left=()):
     """Per section, cards in and out against the previous desk; a shrink needs a valid recorded removal, or a recorded
     exit of its line from the desk's scope (`left`: those cards)."""
     before = (previous or {}).get("cards", {})
-    valid = {r["card"] for r in removals} | set(left)
+    # release 37: a previous doctag/<doc> or script/<doc> is merged when document/<doc> is built, not a shrink
+    merged = {i for i in before if i not in cards and i.partition("/")[0] in MERGED
+              and f"document/{i.partition('/')[2]}" in cards}
+    valid = {r["card"] for r in removals} | set(left) | merged
     sections = {}
     for card in cards.values():
         sections.setdefault(card["section"], {"cards": 0, "in": 0, "out": 0})["cards"] += 1
@@ -401,7 +423,10 @@ def sections_against(previous, cards, removals, left=()):
             sections[card["section"]]["in"] += 1
     for card_id, old in before.items():
         if card_id not in cards:
-            sections.setdefault(old["section"], {"cards": 0, "in": 0, "out": 0})["out"] += 1
+            row = sections.setdefault(old["section"], {"cards": 0, "in": 0, "out": 0})
+            row["out"] += 1
+            if card_id in merged:
+                row["merged"] = row.get("merged", 0) + 1
     for name, row in sections.items():
         unexplained = [i for i, old in before.items() if i not in cards and old["section"] == name and i not in valid]
         if unexplained:
@@ -521,17 +546,16 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
     docs = {p["doc"] for p in catalogue.pages.values()}
     if scope is not None:              # the documents of the desk's lines, the held ones, those with a document save
         docs = ({x["doc"] for x in built_lines} | set(held_docs) | set(scope.get("documents", ()))) & docs
-    for doc in sorted(docs):
-        for kind in ("doctag", "script"):
-            cards[f"{kind}/{doc}"] = {"id": f"{kind}/{doc}", "kind": kind, "role": "document", "document": doc,
-                                      "about": doc, "section": HELD if doc in held_docs else DOCUMENTS, "group": doc,
-                                      "prefill": None, "mark": None}
-            cards[f"{kind}/{doc}"]["status"], cards[f"{kind}/{doc}"]["done_what"] = document_status(
-                cards[f"{kind}/{doc}"], earlier or {})
+    for doc in sorted(docs):          # one card per document (release 37): the script question and the tag together
+        card = {"id": f"document/{doc}", "kind": "document", "role": "document", "document": doc, "about": doc,
+                "section": HELD if doc in held_docs else DOCUMENTS, "group": doc, "prefill": None, "mark": None}
+        card["status"], card["done_what"] = document_status(card, earlier or {})
+        cards[card["id"]] = card
     cards["msg/box"] = {"id": "msg/box", "kind": "msg", "role": "message", "about": "box", "section": MESSAGES,
                         "group": "the owner", "prefill": None, "mark": None, "status": "message", "done_what": None}
     for card in cards.values():
         card["card"] = kinds[card["kind"]]["card"] if card["kind"] in kinds else card["kind"]
+        card["task"] = TASK_OF.get(card["kind"])
     check_built_kinds(cards)
     place_cards(cards, version)
     place_parts(cards)
@@ -623,13 +647,17 @@ def section_rank(section):
 
 
 def page_data(built):
+    sections = sorted({c["section"] for c in built.cards.values() if c["section"] != MESSAGES}, key=section_rank)
     return {"cards": sorted(built.cards.values(), key=page_order), "kinds": built.kinds,
             "counts": built.counts, "held_out": built.held_out, "version": built.record["version"],
-            "tallies": built.tallies, "kind_names": KIND_NAMES}
+            "tallies": built.tallies, "kind_names": KIND_NAMES, "tasks": [list(t) for t in TASKS],
+            "sections": sections}
 
 
 def write(folder, built):
-    """The page's files: index.html with the desk's data inside, desk.js, the line pictures, desk.json."""
+    """The page's files: index.html with the desk's data inside and its <title> (release 37: the page record's, so the
+    host's title rule leaves it as built), desk.js, the line pictures, desk.json."""
+    import html
     folder = Path(folder)
     (folder / "pictures").mkdir(parents=True)
     nested = [rel for rel in built.pictures if rel.count("/") != 1 or not rel.startswith("pictures/")]
@@ -639,7 +667,8 @@ def write(folder, built):
         (folder / rel).write_bytes(data)
     data = json.dumps(page_data(built), ensure_ascii=False).replace("</", "<\\/")
     template = files("ghtr").joinpath("desk_page", "index.html").read_text(encoding="utf-8")
-    (folder / "index.html").write_text(template.replace("__DESK_DATA__", data), encoding="utf-8")
+    page = template.replace("__DESK_TITLE__", html.escape(built.title or DEFAULT_TITLE, quote=False))
+    (folder / "index.html").write_text(page.replace("__DESK_DATA__", data), encoding="utf-8")
     for name in ("desk.js", "store.js"):        # the page's store ships with the package (release 31)
         (folder / name).write_text(files("ghtr").joinpath("desk_page", name).read_text(encoding="utf-8"),
                                    encoding="utf-8")
@@ -747,7 +776,7 @@ def render(folder):
         page.add_init_script(CAPTURE)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto((folder / "index.html").resolve().as_uri())
+        page.goto((folder / "index.html").resolve().as_uri() + ALL_VIEW)   # every card shown (release 37)
         try:
             page.wait_for_function("window.__deskReady === true", timeout=30000)
         except Exception:                        # a page whose script stopped: every card unrendered, the error said
@@ -832,13 +861,15 @@ def _last_save(page, before):
 
 
 def _check_save(card, kinds, rules, save, button_label, skip=()):
-    """A save against its card's kind: its button's collection and fields (but `skip`), a routed key."""
+    """A save against its card's kind: its button's collection and fields (but `skip`), a routed key under the card
+    its button names (release 37), else its card's."""
     button = next(b for b in kinds[card["kind"]]["buttons"] if b["label"] == button_label)
+    key_card = button.get("card") or card["card"]
     out = []
     want = set(button["writes"]["fields"]) | set(button["writes"].get("value") or {})
     if save["collection"] != button["writes"]["collection"]:
         out.append(f"the save went to {save['collection']}, its button writes {button['writes']['collection']}")
-    if save["key"] != f"{card['card']}/{card['about']}" or routing.route(save["key"], rules)["target"] == "unrouted":
+    if save["key"] != f"{key_card}/{card['about']}" or routing.route(save["key"], rules)["target"] == "unrouted":
         out.append(f"the save's key {save['key']} does not route to its card")
     missing = sorted(f for f in want if f not in save["fields"] and f not in skip)
     if missing:
@@ -967,7 +998,151 @@ def interact(page, cards, kinds):
         if len(taps) > 1:
             every = {"card": card["id"], "choices": done}
     asked, more = _ask_marks(page, cards, kinds, rules)
-    return {"dragged": dragged, "tapped": tapped, "every choice on": every, "asked": asked}, problems + more
+    documents, also = _save_documents(page, cards, kinds, rules)
+    checked = {"dragged": dragged, "tapped": tapped, "every choice on": every, "asked": asked, "documents": documents}
+    data = page.evaluate("JSON.parse(document.getElementById('desk-data').textContent)")
+    if data.get("tasks"):                        # the tasks (release 37): counts, every task walked, on a fresh page
+        walked, last = walk_tasks(page.context.browser, page.url.split("#")[0], data, rules)
+        checked.update(walked)
+        also += last
+    return checked, problems + more + also
+
+
+def _save_documents(page, cards, kinds, rules):
+    """On every document card: a tag and the script tap, each saved under its own key (release 37). -> (cards, problems)"""
+    problems, n = [], 0
+    for card in cards.values():
+        if card.get("kind") != "document":
+            continue
+        sel, buttons = _selector(card["id"]), (kinds.get("document") or {}).get("buttons", [])
+        tag = next((b for b in buttons if b["writes"]["collection"] == "tags"), None)
+        tap = next((b for b in buttons if b["writes"]["collection"] == "taps"), None)
+        n += 1
+        for button in (tag, tap):
+            if button is None:
+                problems.append(f"{card['id']}: no button for the {'tag' if button is tag else 'script'}")
+                continue
+            if button is tag:
+                page.fill(f'{sel} input[name="tag"]', "hand")
+                page.fill(f'{sel} input[name="value"]', "render")
+            save, found = _tap(page, sel, f"button[data-label={json.dumps(button['label'])}]",
+                               page.evaluate("window.__saves.length"))
+            if not found or save is None:
+                problems.append(f"{card['id']}: the {button['label']} save never reached the store")
+                continue
+            problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, button["label"])]
+    return n, problems
+
+
+def finishing_button(kind):
+    """The button that finishes a card of this kind: the first of the card its kind is done by, else the first that is
+    not a note (a per-candidate pick taps its first candidate)."""
+    buttons = kind.get("buttons", [])
+    if kind.get("done_by"):
+        return next(b for b in buttons if (b.get("card") or kind["card"]) == kind["done_by"])
+    return next(b for b in buttons if b["writes"]["collection"] != "notes")
+
+
+def _finish(page, card, kind):
+    """Save the shown card with its finishing button -> the button, or None when the card has none on the page (a cut
+    with no place on its page: only its note)."""
+    sel, button = _selector(card["id"]), finishing_button(kind)
+    if button.get("per_candidate"):
+        page.click(f"{sel} button[data-choice]")
+        return button
+    if page.query_selector(f"{sel} button[data-label={json.dumps(button['label'])}]") is None:
+        return None
+    if page.query_selector(f'{sel} input[name="text"]') is not None and "text" in button["writes"]["fields"]:
+        page.fill(f'{sel} input[name="text"]', "a")          # the walk's own text (never "??", which asks)
+    page.click(f"{sel} button[data-label={json.dumps(button['label'])}]")
+    return button
+
+
+def _shown_counts(page):
+    return page.evaluate("Object.fromEntries([...document.querySelectorAll('#home [data-task]')].map(e => "
+                         "[e.dataset.task, [e.tagName, e.querySelector('.n') ? Number(e.querySelector('.n').innerText) "
+                         ": null]]))")
+
+
+def walk_tasks(b, url, page_cards, rules):
+    """The page's tasks (release 37), on a fresh page at its home: every section tapped and every task's count checked
+    against the open cards the build gives that task and section (a task with none is not a button); then each task
+    walked one card at a time to its end, each card saved with its finishing button: "N of M" right at each step, the
+    next card opened after each save, "All done in this task" at the end. -> ({"sections", "walked"}, problems)."""
+    kinds = page_cards.get("kinds") or {}
+    cards = [c for c in page_cards["cards"] if c.get("task")]
+    tasks = [t[0] for t in page_cards["tasks"] if t[0] != "messages"]
+
+    def open_of(task, section):
+        return [c["id"] for c in cards if c["task"] == task and c.get("status") == "open"
+                and (section == "All" or c["section"] == section)]
+
+    problems, walked, skipped_all = [], {}, 0
+    context = b.new_context(viewport=PHONE)
+    page = context.new_page()
+    page.add_init_script(CAPTURE)
+    page.goto(url)
+    page.wait_for_function("window.__deskReady === true", timeout=30000)
+    sections = ["All", *page_cards.get("sections", [])]
+    for section in sections:
+        page.click(f"#home [data-section={json.dumps(section)}]")
+        shown = _shown_counts(page)
+        for task in tasks:
+            want = len(open_of(task, section))
+            tag, n = shown.get(task, [None, None])
+            if n != want:
+                problems.append(f"task {task} in section {section}: the page counts {n}, the build has {want} open "
+                                "cards")
+            elif tag != ("BUTTON" if want else "SPAN"):
+                problems.append(f"task {task} in section {section}: shown as a {tag} with {want} open cards")
+    page.click('#home [data-section="All"]')
+    by_id = {c["id"]: c for c in cards}
+    for task in tasks:
+        order = open_of(task, "All")
+        if not order:
+            continue
+        page.click(f'#home [data-task="{task}"]')
+        steps, skipped = 0, []
+        for i, card_id in enumerate(order):
+            position = page.inner_text("#position") if page.is_visible("#position") else None
+            visible = page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
+                                                         ".map(e => e.dataset.card)")
+            if position != f"{i + 1} of {len(order)}" or visible != [card_id]:
+                problems.append(f"task {task}: step {i + 1} shows {position!r} and {visible[:3]}, the build gives "
+                                f"{i + 1} of {len(order)} on {card_id}")
+                break
+            card = by_id[card_id]
+            before = page.evaluate("window.__saves.length")
+            button = _finish(page, card, kinds[card["kind"]])
+            steps += 1
+            if button is None:                    # nothing finishes it here: skipped, as the owner would
+                skipped.append(card_id)
+                if i + 1 < len(order):
+                    page.click("#skip")
+                continue
+            save = _last_save(page, before)
+            if save is None:
+                problems.append(f"task {task}: the save on {card_id} never reached the store")
+                break
+            problems += [f"{card_id}: {why}" for why in _check_save(card, kinds, rules, save, button["label"],
+                                                                     skip=("choice",))]
+            # the next card; after the last, the first one skipped, else the end
+            nxt = i + 2 if i + 1 < len(order) else (order.index(skipped[0]) + 1 if skipped else None)
+            gone = ("t => document.getElementById('position').innerText === t" if nxt else
+                    "() => !document.getElementById('end').hidden")
+            try:
+                page.wait_for_function(gone, arg=f"{nxt} of {len(order)}" if nxt else None, timeout=5000)
+            except Exception:
+                problems.append(f"task {task}: the save on {card_id} did not open the next card")
+                break
+        else:
+            if not skipped and not page.inner_text("#end").startswith("All done in this task"):
+                problems.append(f"task {task}: the end does not say \"All done in this task\"")
+        walked[task] = steps
+        skipped_all += len(skipped)
+        page.click("#back")
+    context.close()
+    return {"sections": len(sections), "walked": walked, "skipped": skipped_all}, problems
 
 
 def _reading_button(kinds, card):
@@ -1029,6 +1204,9 @@ def too_few(cards, checked):
     return out
 
 
+ALL_VIEW = "#view=all"                # the page's whole desk as one list (release 37), for checks over every card
+
+
 def _page_data_text(folder):
     html = (Path(folder) / "index.html").read_text(encoding="utf-8")
     start = html.index('<script id="desk-data" type="application/json">') + len(
@@ -1069,7 +1247,7 @@ def save_trace(folder):
         b = browser(p)
         page = b.new_page()
         page.add_init_script(RECORDER)
-        page.goto((Path(folder) / "index.html").resolve().as_uri())
+        page.goto((Path(folder) / "index.html").resolve().as_uri() + ALL_VIEW)
         page.wait_for_function("window.__deskReady === true")
         kinds_seen = set()
         for card in page.query_selector_all(".card"):
@@ -1136,6 +1314,13 @@ def screenshots(folder, out):
                 page.add_init_script(CONNECTED)
                 page.goto((folder / "index.html").as_uri())
                 page.wait_for_function("window.__deskReady === true")
+                page.wait_for_timeout(100)
+                if json.loads(_page_data_text(folder)).get("tasks"):          # the home screen (release 37)
+                    name = f"home-{scheme}.png"
+                    _shoot(page, work / name)
+                    listed.append({"file": name, "theme": scheme, "what": "the home screen: tasks and sections"})
+                    page.evaluate(f"location.hash = {json.dumps(ALL_VIEW)}")
+                    page.wait_for_function("document.getElementById('desk').dataset.view === 'all'")
                 page.wait_for_function("[...document.images].every(i => i.complete)")
                 page.wait_for_timeout(100)
                 name = f"top-{scheme}.png"

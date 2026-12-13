@@ -285,7 +285,8 @@ def test_desk_refuses_experiment_cards(live, monkeypatch):
     monkeypatch.setattr(desk, "load_kinds", lambda: kinds)
     with pytest.raises(desk.DeskError, match="card kind cardpage is not a data card"):
         desk.build(live["cfg"], live["catalogue"], live["records"] / "tests", {})
-    assert set(desk.DATA_KINDS) == {"read", "recheck", "testread", "cutfix", "doctag", "script", "msg", "choice"}
+    assert set(desk.DATA_KINDS) == {"read", "recheck", "testread", "cutfix", "doctag", "script", "document", "msg",
+                                 "choice"}
 
 
 # --- The page carries its own store ----------------------------------------------------------------------------------
@@ -324,7 +325,7 @@ def _page(live, capsys, init=None, name="d1", saves=1, hide_store=False):
         page = b.new_page()
         if init:
             page.add_init_script(init)
-        page.goto((folder / "index.html").resolve().as_uri())
+        page.goto((folder / "index.html").resolve().as_uri() + "#view=all")   # the whole desk as one list (release 37)
         page.wait_for_function("window.__deskReady === true")
         page.wait_for_function("document.getElementById('store-state').dataset.state !== 'connecting'")
         for card in cards:
@@ -484,7 +485,7 @@ def test_each_input_counts_as_a_change(live, capsys, monkeypatch):
     with open(config, "w", encoding="utf-8") as f:
         f.write(original)
     record = json.loads((live["out"] / "desk" / "d1" / "desk.json").read_text(encoding="utf-8"))
-    card, old = next((i, c) for i, c in record["cards"].items() if i.startswith("doctag/"))
+    card, old = next((i, c) for i, c in record["cards"].items() if i.startswith("document/"))
     removals = live["tmp"] / "removals.json"
     removals.write_text(json.dumps([{"card": card, "title": card, "place": old["place"], "words": "planted"}]),
                         encoding="utf-8")

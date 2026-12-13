@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Desk</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__DESK_TITLE__</title>
 <meta name="color-scheme" content="light dark">
 <style>
 :root{--bg:#f6f5f1;--card:#fff;--fg:#1c1b19;--muted:#5f5b53;--line:#d6d2c8;--accent:#1f5fa8;--ok:#1d6b3a;--ok-bg:#e6f3ea;
@@ -68,6 +68,21 @@ button{font:inherit;padding:8px 12px;min-height:44px;border-radius:8px;border:1p
 color:var(--fg);cursor:pointer;max-width:100%}
 button.small{min-height:40px;padding:6px 10px;font-size:.92rem}
 .card[data-failed] .saved-now{color:var(--bad)}
+[hidden]{display:none!important}
+.home>h2{font-size:1.1rem;margin:12px 0 6px}
+.sections{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.tasks{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
+.task{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:52px;padding:10px 14px;
+border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:1.05rem;text-align:left}
+button.task{border-color:var(--accent)}
+.task .n{font-weight:700;min-width:2em;text-align:right}
+.task.none{color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 0;
+background:var(--bg)}
+.task-title{font-weight:600;flex:1 1 100%;order:-1;min-width:0}
+#list-switch{margin-left:auto}
+.position{color:var(--muted);font-variant-numeric:tabular-nums}
+.end{font-weight:600;color:var(--ok);margin:20px 0}
 </style></head>
 <body><p id="store-state" class="store-state" data-state="connecting">Connecting to the store…</p>
 <main id="desk"></main>

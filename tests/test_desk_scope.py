@@ -212,16 +212,15 @@ def test_known_bad_a_scope_exit_that_empties_a_document(live, capsys):
     rnd = _round(live, [{"line": line["id"], "reason": "made-up: a round line to read"}])
     _publish(live, capsys, "d1", "--round", str(rnd))
     _, record, _ = _record(live, "d1")
-    assert {"doctag/docV", "script/docV"} <= set(record["cards"])
+    assert "document/docV" in set(record["cards"])          # one card per document (release 37)
     exits = live["tmp"] / "exits.json"
     exits.write_text(json.dumps([{"line": line["id"], "reason": "made-up: the round ended"}]), encoding="utf-8")
     code, out = _build(live, capsys, "d2", "--scope-exits", str(exits))
     assert code == 0, out
     build, record, _ = _record(live, "d2")
-    assert "doctag/docV" not in record["cards"] and "script/docV" not in record["cards"]
+    assert "document/docV" not in record["cards"]
     assert build["scope"]["document_exits"] == [
-        {"card": "doctag/docV", "document": "docV", "reason": "made-up: the round ended"},
-        {"card": "script/docV", "document": "docV", "reason": "made-up: the round ended"}]
+        {"card": "document/docV", "document": "docV", "reason": "made-up: the round ended"}]
 
 
 def test_a_document_with_a_document_save_keeps_its_cards(live, capsys):
@@ -238,7 +237,7 @@ def test_a_document_with_a_document_save_keeps_its_cards(live, capsys):
     code, out = _build(live, capsys, "d2", "--scope-exits", str(exits))
     assert code == 0, out
     build, record, _ = _record(live, "d2")
-    assert {"doctag/docV", "script/docV"} <= set(record["cards"]) and build["scope"]["document_exits"] == []
+    assert "document/docV" in set(record["cards"]) and build["scope"]["document_exits"] == []
 
 
 def _with_left_out(monkeypatch, change):

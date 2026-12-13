@@ -2,6 +2,9 @@
 # label of every field the owner types in. The key of every save is "<card>/<about>": <about> is the line
 # (doc/page/line), the document, or the message box. Checked both ways against routes.toml; the build refuses a kind
 # without its question, a button without its words and a typed field without its label (release 36).
+# Release 37: a button may name its own `card` (the key's first part and the record's kind; else the kind's), and a kind
+# may say which card's save finishes it (`done_by`; else any save but a note). The document card holds the doctag and
+# script questions on one card and saves under their keys as before; doctag and script stay as kinds of the ledger.
 
 [read]
 card = "read"
@@ -94,6 +97,32 @@ writes = { collection = "taps", fields = ["choice"], value = { choice = "no" } }
 says = "records: this document is not Georgian (kept, apart from the Georgian sets)"
 [[script.buttons]]
 label = "Save note"
+writes = { collection = "notes", fields = ["note"] }
+says = "keeps the note for Claude; it changes nothing on the document"
+
+[document]
+card = "doctag"
+done_by = "script"
+ask = "Is this document written in Georgian? A tag about the whole document (optional) and a note can be saved too."
+labels = { tag = "Tag (one word, for example: hand, year, printed)", value = "Its value", note = "A note (anything else about this document)" }
+[[document.buttons]]
+label = "Georgian"
+card = "script"
+writes = { collection = "taps", fields = ["choice"], value = { choice = "yes" } }
+says = "records: this document is Georgian"
+[[document.buttons]]
+label = "Not Georgian"
+card = "script"
+writes = { collection = "taps", fields = ["choice"], value = { choice = "no" } }
+says = "records: this document is not Georgian (kept, apart from the Georgian sets)"
+[[document.buttons]]
+label = "Save tag"
+card = "doctag"
+writes = { collection = "tags", fields = ["tag", "value"] }
+says = "keeps the tag and its value on this document; the script question stays open until answered"
+[[document.buttons]]
+label = "Save note"
+card = "doctag"
 writes = { collection = "notes", fields = ["note"] }
 says = "keeps the note for Claude; it changes nothing on the document"
 
