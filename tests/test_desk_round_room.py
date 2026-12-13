@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import math
+import random
 
 import pytest
 
@@ -607,3 +608,46 @@ def test_sheet_assignment_by_bytes_keeps_staying_lines(monkeypatch):
     for g, members in first.items():
         if "l00" not in members:
             assert members in third.values()
+
+
+# --- Release 38 fix: sheets placed by pixels (2026-12-13) --------------------------------------------------------------
+# The real dry build: at a phone's width the sheet's top offset drifted 0.5-0.8 px on tall sheets. A percentage top
+# resolves against the frame's laid-out height (rounded to 1/64 px) and is multiplied by y/h: a short line under a tall
+# one (y/h ~ 70) drifts by most of a pixel.
+
+def _tall_then_short():
+    from PIL import Image
+
+    calls = []
+
+    def picture(data):
+        calls.append(1)
+        w, h = (1200, 1900) if len(calls) == 1 else (700, 31)
+        out = io.BytesIO()
+        Image.frombytes("RGB", (50, 15), random.Random(data[:64]).randbytes(50 * 15 * 3)).resize(
+            (w, h), Image.NEAREST).save(out, format="PNG")
+        return out.getvalue()
+    return picture
+
+
+@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets placed by pixels (2026-12-13)")
+def test_a_short_line_low_on_a_tall_sheet_is_placed_to_the_pixel(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets"""
+    from ghtr import desk
+
+    monkeypatch.setattr(desk, "screen_png", _tall_then_short())
+    folder = _built(live, capsys)
+    boxes = [c["picture"] for c in _cards(folder)["cards"] if isinstance(c.get("picture"), dict)]
+    assert max(b["y"] for b in boxes if b["h"] == 31) >= 1800             # a short line low on a tall sheet
+    with _page_at(folder, PHONE) as page:
+        page.wait_for_function(desk.PLACED)
+        frames = page.evaluate(desk.FRAMES)
+        ratio = page.eval_on_selector(".card .sheetpic", "e => e.querySelector('img').style.top")
+    assert ratio.endswith("px")                                            # placed by pixels, not percentages
+    worst = 0
+    for f in frames:
+        x, y, w, h, sheet_w, sheet_h = f["box"]
+        k = f["frame"][0] / w
+        worst = max([worst] + [abs(a - b) for a, b in zip(f["img"], [-x * k, -y * k, sheet_w * k, sheet_h * k])])
+    assert worst <= 0.1, worst
+    assert desk.render(folder)["problems"] == []
