@@ -28,7 +28,7 @@ LEXICON = {"planted": 50, "reading": 100, "another": 3, "plauted": 40, "xmyrn": 
 TABLE = {"built": "made-up", "letters": [{"written": "n", "read": "m", "count": 6, "examples": []},
                                          {"written": "e", "read": "a", "count": 2, "examples": []}],
          "blocks": [{"written": "m", "read": "rn", "count": 4, "examples": []}]}
-TEXT = ["plamted reading", "planted reading", "Zviadauri reading", "xrnyrn known", "another reading"]
+TEXT = ["plamted reading", "planted reading", "Zviadauri reading", "\u2047 12 ,", "xrnyrn known", "another reading"]
 # made-up Georgian strings, made from code points (the guard allows no unlisted Georgian text in the repository)
 AN = chr(0x10D0)                                                     # the first Mkhedruli letter
 LETTERS = "".join(chr(0x10D0 + i) for i in range(6))
@@ -149,7 +149,7 @@ def _checked(live, capsys, monkeypatch, name="L1", hints="h1"):
     _hints(live, capsys, "h2", "another reading", "e" * 64)
     rnd = [x["line"] for x in json.loads(live["round"].read_text(encoding="utf-8"))["cards"]]
     texts = _hints_texts(live, "h1", TEXT, rnd)
-    assert {texts[i] for i in rnd[:3]} == set(TEXT[:3])          # the block's three cases are open reading cards
+    assert [texts[i] for i in rnd[:4]] == TEXT[:4]               # the block's four cases are open reading cards
     code, out = _desk(live, capsys, "langcheck", "--hints", hints, "--variants", "h2", "--lexicon", "lex1", "--lm",
                       "lm1", "--confusions", "conf1", "--name", name)
     assert code == 0, out
@@ -222,6 +222,7 @@ def test_known_bad_a_pickle_with_another_global_is_refused(live, capsys, monkeyp
 
 # --- The language check -----------------------------------------------------------------------------------------------
 
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_the_language_check_flags_words_and_finds_hidden_words(live, capsys, monkeypatch):
     """desk: The language check of a hints set"""
     check, texts = _checked(live, capsys, monkeypatch)
@@ -236,7 +237,8 @@ def test_the_language_check_flags_words_and_finds_hidden_words(live, capsys, mon
     plamted = words("plamted reading")["plamted"]
     assert plamted["flag"] == "unknown" and plamted["count"] == 0
     assert [(c["word"], c["count"], c["swaps"]) for c in plamted["candidates"]] == [("planted", 50, ["m→n"])]
-    assert words("another reading")["another"]["flag"] == "rare"
+    assert words("another reading")["another"]["flag"] == "known"                # review 12: only unknown words
+    assert words("another reading")["another"]["count"] == 3                      # the count kept in the file
     assert words("Zviadauri reading")["Zviadauri"]["flag"] == "unknown"                  # a name: never "wrong"
     assert words("Zviadauri reading")["Zviadauri"]["candidates"] == []
     assert all(isinstance(r["hint"]["lm_bits_per_char"], float) for r in check["lines"].values())
@@ -356,6 +358,7 @@ def _reading_card(data, line_id):
     return next(c for c in data["cards"] if c.get("line_id") == line_id and c["role"] == "answer")
 
 
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_the_block_shows_flags_proposal_and_use_proposed_fills_the_box(live, capsys, monkeypatch):
     """desk: The language check block on the card"""
     from ghtr import desk
@@ -374,6 +377,9 @@ def test_the_block_shows_flags_proposal_and_use_proposed_fills_the_box(live, cap
         assert page.inner_text(f'[data-card="{clean["id"]}"] .langcheck').strip().endswith("✓ every word is known")
         assert "Proposed" not in page.inner_text(f'[data-card="{name["id"]}"] .langcheck')
         assert "wrong" not in page.inner_text(f'[data-card="{name["id"]}"] .langcheck')
+        assert "rare" not in page.inner_text("body")                              # review 12: never shown
+        unread = _reading_card(data, next(i for i, t in texts.items() if t == TEXT[3]))
+        assert page.inner_text(f'[data-card="{unread["id"]}"] .langcheck').strip().endswith("no word to check")
         page.click(f'{sel} button[data-label="Use proposed"]')
         assert page.input_value(f'{sel} input[name="text"]') == PROPOSED
         assert page.evaluate("window.__saves.length") == 0                       # nothing saved until Save text
@@ -562,3 +568,155 @@ def test_known_bad_done_in_build_order(live, capsys):
     (folder / "desk.js").write_text(script.replace(ORDER_FROM, ""), encoding="utf-8")
     problems = desk.render(folder)["problems"]
     assert any(p.startswith("Done") and "newer save" in p for p in problems), problems[:5]
+
+
+# --- The second reader's findings (release 39 review, 2026-12-13) -------------------------------------------------------
+
+class _NoModel:
+    def bits_per_char(self, text):
+        return 0.0
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_empty_marks_and_digits_in_the_table_restore_letters():
+    """desk: The language check of a hints set
+
+    Review 1: the real table writes an empty side as "∅"; a dropped or added letter is restored, and a digit the
+    models read for a letter too."""
+    from ghtr import langcheck
+
+    table = {"letters": [{"written": "a", "read": "\u2205", "count": 3}, {"written": "n", "read": "3", "count": 2}],
+             "blocks": [{"written": "\u2205", "read": "x", "count": 2}]}
+    swaps = langcheck.swaps_of(table)
+    assert "" in swaps and dict(swaps[""])["a"] and dict(swaps["x"])[""]
+    assert "\u2205" not in swaps and all(w != "\u2205" for v in swaps.values() for w, _ in v)
+    words = {"planted": 50}
+    for word, swap in (("plnted", "∅→a"), ("pla3ted", "3→n"), ("planxted", "x→∅")):
+        [token] = langcheck.check_text(word, words, swaps, _NoModel())["words"]
+        assert token["kind"] == "word" and token["flag"] == "unknown", word
+        assert [(c["word"], c["swaps"]) for c in token["candidates"]] == [("planted", [swap])], word
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_the_channel_is_fitted_from_owner_readings_of_training_lines(live, capsys, monkeypatch):
+    """desk: Language assets are registered inputs, never pickles
+
+    Review 1: `desk asset channel-build` fits the recognizer's swaps from the owner's saved readings of training and
+    validation lines (never test lines) against the hints' readings, and registers the table with its pairs."""
+    import tomllib
+
+    from ghtr import langcheck
+
+    _inputs(live)
+    _hints(live, capsys, "h1", "planted reading", "f" * 64)
+    hints = json.loads((live["out"] / "desk-hints" / "h1" / "hints.json").read_text(encoding="utf-8"))
+    lines = live["catalogue"].lines
+    pairs = sorted(i for i, x in lines.items() if x["role"] in ("training", "validation") and x["text"]
+                   and "\u2047" not in x["text"] and hints.get(i, {}).get("cut") == x["current_cut"])
+    tests = [i for i, x in lines.items() if x["role"] not in ("training", "validation") and x["text"]]
+    assert pairs and tests
+    code, out = _desk(live, capsys, "asset", "channel-build", "--hints", "h1", "--name", "ch1", "--owner-words", WORDS)
+    assert code == 0, out
+    listed = tomllib.loads((live["records"] / "language.toml").read_text(encoding="utf-8"))["confusions"]["ch1"]
+    assert listed["pairs"] == len(pairs) and sorted(listed["lines"]) == pairs and not set(tests) & set(listed["lines"])
+    assert listed["made_from"]["name"] == "h1"
+    swaps, record = langcheck.load_confusions(live["cfg"], "ch1")
+    assert record["sha256"] == listed["sha256"] and swaps
+    table = json.loads((live["data"] / "lexicons" / listed["file"]).read_text(encoding="utf-8"))
+    rows = table["letters"] + table["blocks"]
+    assert all(r["count"] > 0 and r["written"] != r["read"] for r in rows)
+    assert any(r["written"] == "" or r["read"] == "" for r in rows)                # empty sides kept, as ""
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_a_note_with_markup_keeps_the_page(live, capsys, monkeypatch):
+    """desk: Claude's notes on a line, an input file
+
+    Review 2: every "<" in the page's embedded data is escaped; a note holding "<!--<script" leaves the page whole."""
+    check, texts = _checked(live, capsys, monkeypatch)
+    line = next(i for i, t in texts.items() if t == "plamted reading")
+    meaning = "made-up: <!--<script> and </script> in a meaning"
+    notes = _notes(live, [{"line": line, "proposed": PROPOSED, "meaning": meaning, "by": "Claude"}])
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d1", "--round", str(live["round"]),
+                      "--langcheck", "L1", "--notes", str(notes))
+    assert code == 0, out
+    folder = live["out"] / "desk" / "d1"
+    html = (folder / "index.html").read_text(encoding="utf-8")
+    data = html.split('<script id="desk-data" type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in data and "<!--<script" not in html
+    with _open_page(folder, "view=all") as page:
+        assert f"Meaning: {meaning}" in page.inner_text("body")
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_notes_of_another_type_and_unread_pickles_are_refused_by_name(live, capsys, monkeypatch):
+    """desk: Claude's notes on a line, an input file
+
+    Review 3 and 4: a note field that is not a string, and a pickle that cannot be read, are refused by name."""
+    check, texts = _checked(live, capsys, monkeypatch)
+    line = next(iter(texts))
+    good = {"line": line, "proposed": PROPOSED, "meaning": MEANING, "by": "Claude"}
+    for i, field in enumerate(("line", "by", "meaning", "proposed")):
+        note = {**good, field: ["not", "a", "string"]}
+        code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", f"t{i}", "--round", str(live["round"]),
+                          "--langcheck", "L1", "--notes", str(_notes(live, [note], f"t{i}.json")))
+        assert code == 1 and f"{field} is not a string" in out, (field, out)
+    good_pickle = (live["tmp"] / "char.pkl").read_bytes()
+    for i, data in enumerate((good_pickle[: len(good_pickle) // 2], b"not a pickle at all", b"")):
+        path = live["tmp"] / f"bad{i}.pkl"
+        path.write_bytes(data)
+        out_path = live["tmp"] / f"bad{i}.sqlite"
+        code, out = _desk(live, capsys, "asset", "lm-convert", "--pickle", str(path), "--out", str(out_path))
+        assert code == 1 and "not a readable pickle" in out and not out_path.exists(), out
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_notes_on_no_card_are_listed(live, capsys, monkeypatch):
+    """desk: Claude's notes on a line, an input file
+
+    Review 6: a note whose line has no card with that hint is listed by line in the build's report and build.json."""
+    check, texts = _checked(live, capsys, monkeypatch)
+    rnd = [x["line"] for x in json.loads(live["round"].read_text(encoding="utf-8"))["cards"]]
+    notes = _notes(live, [{"line": rnd[0], "proposed": PROPOSED, "meaning": MEANING, "by": "Claude"}])
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d1", "--langcheck", "L1", "--notes",
+                      str(notes))                                      # no round: its lines are off the desk
+    assert code == 0, out
+    build = json.loads((live["out"] / "desk" / "d1" / "build.json").read_text(encoding="utf-8"))
+    assert build["notes"] == {"given": 1, "shown": 0, "not shown": 1, "first not shown": [rnd[0]]}
+    assert "1 note on no card" in out and rnd[0] in out
+
+
+@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
+def test_done_side_words_for_checks_documents_and_choices(live, capsys):
+    """desk: Waiting and Done
+
+    Review 7, 8, 9: a cut check says it is a check to make only if the box looks wrong; a document card's time is its
+    script save's alone; a done choice card's picks wait for Edit; visiting Done moves no cut check from its line."""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    check = next(c for c in data["cards"] if c["status"] == "check")
+    script = {"utc": "2026-01-05T09:00:00.000000Z", "fields": {}}
+    tag = {"utc": "2026-02-01T09:00:00.000000Z", "fields": {}}
+    doc = {"kind": "document", "card": "doctag", "about": "docX"}
+    assert desk.saved_at(doc, {"script/docX": script, "doctag/docX": tag}) == script["utc"]
+    assert desk.saved_at(doc, {"doctag/docX": tag}) is None
+    choice = next(c for c in data["cards"] if c["kind"] == "choice" and c["status"] == "open")
+    with _open_page(folder, "view=all") as page:
+        part = page.eval_on_selector(f'[data-card="{check["id"]}"]', "e => e.closest('.part').dataset.part")
+        sel = f'[data-card="{choice["id"]}"]'
+        page.click(f"{sel} button[data-choice]")
+        page.wait_for_function("window.__saves.length === 1")
+        page.evaluate("location.hash = 'side=done&task=cut&list=1'")
+        page.wait_for_function("document.getElementById('desk').dataset.side === 'done'")
+        text = page.inner_text(f'[data-card="{check["id"]}"] .done-view')
+        assert "a check to make only if the box looks wrong" in text and "saved before this desk" not in text
+        page.evaluate("location.hash = 'side=done&task=choice&list=1'")
+        page.wait_for_function("location.hash.includes('task=choice')")
+        assert not page.is_visible(f"{sel} button[data-choice]")              # inert until Edit
+        page.click(f'{sel} button[data-label="Edit"]')
+        assert page.is_visible(f"{sel} button[data-choice]")
+        page.evaluate("location.hash = 'view=all'")
+        page.wait_for_function("document.getElementById('desk').dataset.view === 'all'")
+        assert page.eval_on_selector(f'[data-card="{check["id"]}"]', "e => e.closest('.part').dataset.part") == part

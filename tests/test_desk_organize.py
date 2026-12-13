@@ -124,10 +124,16 @@ def test_counts_follow_a_save_and_done_shows_on_request(live, capsys):
         assert page.inner_text('#sides [data-side="done"] .n') == str(done)
         page.click('#sides [data-side="done"]')                                   # release 39: the Done side
         assert page.evaluate("document.getElementById('desk').dataset.side") == "done"
-        page.click('#home [data-task="read"]')
-        page.click("#list-switch")
-        assert sorted(_visible_cards(page)) == sorted(
-            [c["id"] for c in data["cards"] if c["status"] in ("done", "check") and c["task"] == "read"] + [first])
+        for task in TASK_KINDS:                                                   # every task (release 39 review)
+            want_done = [c["id"] for c in data["cards"] if c["status"] in ("done", "check") and c["task"] == task]
+            want_done += [first] if task == "read" else []
+            if not want_done:
+                continue
+            page.click(f'#home [data-task="{task}"]')
+            if page.inner_text("#list-switch") == "List":
+                page.click("#list-switch")
+            assert sorted(_visible_cards(page)) == sorted(want_done), task
+            page.click("#back")
 
 
 def test_known_bad_a_task_count_that_counts_done_cards(live, capsys):
