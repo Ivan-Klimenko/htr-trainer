@@ -16,3 +16,13 @@
 ## Review of 1f1a7de (the second reader, 2026-12-13)
 - [x] Tests first with planted faults (fb8da74); the fixes for findings 1–12; review.md
 - [x] `ghtr desk asset channel-build`: the channel fitted from the owner's readings of training / validation lines
+
+## Review of 0a77c6e (the second reader, 2026-12-14): render gate keeps every card clickable
+- [ ] Tests first (tests/test_desk_render_gate.py, xfail): unclickable buttons outside the sample (hidden,
+      pointer-events:none, covered; a walked read card), walk pointer steps per shape and button, shape keys (thin,
+      near-edge, picture; language check, section; 0–3+ pictures, held), a batch stopping after 3 missed saves,
+      per-save latency and saves over 5 s, the outward drag at the edge, document pictures on every card, a variant
+      card with no pick button in the walk.
+- [ ] Code: the clickability check before every press in the page and by the pointer; walk plan by shape; shape keys;
+      the miss cap and latency; the drag re-measured; document pictures by line and sheet; the requirement renamed.
+- [ ] Plants, suite, guard, push; the Mac render of the real desk copy (problems, seconds).

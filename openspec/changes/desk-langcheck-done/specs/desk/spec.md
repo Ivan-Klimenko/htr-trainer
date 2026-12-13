@@ -132,28 +132,44 @@ the same section filter. Counts SHALL follow saves made on this visit.
 - **Test:** `test_home_lists_the_tasks_with_their_open_counts`, `test_counts_follow_a_save_and_done_shows_on_request`,
   `test_known_bad_a_task_count_that_counts_done_cards`.
 
-### Requirement: Render drags every box and taps every variant
+### Requirement: Render saves every card by its own button, the pointer on every card shape
 `desk render` SHALL render at phone width and check every card of every kind (labels, words, question, place, hint
-state, drag box), then save every cut fix, every variant and every document card with a recording store: each save
-SHALL route, name its button's collection and fields, carry exactly the corners shown and name the choice tapped.
-The pointer (a real drag, tap or walk step) SHALL act on the first 3 cards of each card shape: a cut fix's status, where
-its first corner lies on the box and whether the box is turned; a variant card's status, candidate count and pictures;
-a document card's status and picture count; the first variant card with every candidate and "Neither is right"; the
-first 3 steps of each task's walk. Every other card SHALL be saved by its own button on the page and checked the same
-way. The drag SHALL move the first corner towards the box's middle and expect the corner the page holds on its picture
-(a drag the edge held is counted in render.json).
-A save SHALL be waited for 30 seconds. Every line's sheet box SHALL be pixel-checked once (the frames whole in the
-window pictured in one shot, below the page's sticky bars), the document cards'
-pictures on the first 3 cards of each picture count, and every frame's shape on every card. render.json SHALL record
-the seconds of the cards, the walk and the pictures.
+state, drag box), then save every cut fix, every variant and every document card, and walk every task, with a
+recording store: each save SHALL route, name its button's collection and fields, carry exactly the corners shown and
+name the choice tapped. The pointer (a real drag, tap or walk step) SHALL act on the first 3 cards of each card shape:
+a cut fix's status, where its first corner lies on the box, a turned box, a thin box (under two handles tall as shown),
+a first corner near its picture's edge and a line picture or none; a variant card's status, candidate count, pictures,
+language check and section; a document card's status, picture count (0, 1, 2, 3 or more) and a held document; within
+each task, a walk step's kind, section, prefill or none, language check or none, region, candidates and pictures; the
+first variant card with every candidate and "Neither is right". Every other card SHALL be saved by its own button
+inside the page and checked the same way; before each such press, the button (and each field filled) SHALL be shown,
+in the window, under no other element at its centre, not pointer-events:none and not disabled (or read-only); a card
+whose button is not so is named. A batch SHALL stop after 3 missed saves and say so. The drag SHALL move the first
+corner towards the box's middle, expect the corner the page holds on its picture, and measure the handle again after
+the save; the first drag of a render is followed by one drag outwards past the picture's edge, whose saved corner
+must be held on the picture. A save SHALL be waited for 30 seconds; every save's latency is recorded and a save over
+5 s listed in render.json. Every line's sheet box SHALL be pixel-checked once (the frames whole in the window pictured
+in one shot, below the page's sticky bars), the document cards' pictures on the first 3 cards of each picture count;
+on every card each picture's box SHALL be its line's box and its picture its box's sheet, and every frame's shape is
+checked. A variant card with no pick button in the walk is a problem, never skipped. render.json SHALL record the
+seconds of the cards, the walk and the pictures.
 
 - **Source:** the directive of 2026-12-11 (release 36); the real desk of 2026-12-13 (release 39 fix: turned round
   lines, four saves missed on the shared server, 1,333 cards in ~75 minutes; the coordinator: "trace saves on a sample
-  per kind + every distinct card shape").
-- **Test:** `test_render_drags_every_box_and_taps_every_variant`, `test_known_bad_a_drag_that_saves_stale_corners`,
-  `test_known_bad_a_variant_tap_that_saves_no_choice`, `test_known_bad_a_cut_fix_with_no_drag_box`,
-  `test_the_full_page_on_real_shaped_ids`, `test_known_bad_render_catches_a_dropped_scale_offset_or_a_border`,
-  `test_render_reports_its_counts_and_taps_every_choice_once`,
-  `test_the_drag_goes_inwards_and_expects_the_pages_own_hold`, `test_the_page_keeps_a_corner_on_its_picture`,
+  per kind + every distinct card shape"); the second reader of 0a77c6e (2026-12-14: every card clickable).
+- **Test:** `test_the_drag_goes_inwards_and_expects_the_pages_own_hold`, `test_the_page_keeps_a_corner_on_its_picture`,
   `test_a_slow_save_still_reaches_the_store`, `test_render_acts_by_pointer_on_a_sample_and_checks_every_save`,
-  `test_every_card_shape_gets_the_pointer`, `test_known_bad_a_wrong_step_late_in_a_task_is_named`.
+  `test_every_card_shape_gets_the_pointer`, `test_known_bad_a_wrong_step_late_in_a_task_is_named`,
+  `test_known_bad_unclickable_buttons_outside_the_sample_are_named`, `test_every_walk_shape_gets_pointer_steps`,
+  `test_card_shapes_tell_thin_edge_held_and_language_check_apart`,
+  `test_known_bad_a_batch_of_missed_saves_stops_and_slow_saves_are_listed`, `test_a_save_over_five_seconds_is_listed`,
+  `test_known_bad_a_page_that_lets_a_corner_off_its_picture`, `test_known_bad_a_document_picture_of_another_line_or_sheet`,
+  `test_known_bad_a_variant_card_with_no_candidate_button_in_the_walk`.
+
+#### Scenario: Known-bad: a button outside the pointer sample that cannot be pressed
+- **WHEN** a Save button on a card past the pointer sample of its shape is hidden, pointer-events:none or covered
+- **THEN** render names the card and why its button is not clickable
+
+## RENAMED Requirements
+- FROM: `### Requirement: Render drags every box and taps every variant`
+- TO: `### Requirement: Render saves every card by its own button, the pointer on every card shape`

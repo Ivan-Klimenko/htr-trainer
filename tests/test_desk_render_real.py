@@ -48,7 +48,7 @@ def _edge_card(folder, nth=0, beyond=-1):
 
 
 def test_the_drag_goes_inwards_and_expects_the_pages_own_hold(live, capsys):
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The real desk (2026-12-13f): six cut fixes whose first corner lay near the right edge of its picture; render
     dragged every first corner right, the page held it on the picture (as it must: a corner stays on the page), and
@@ -67,7 +67,7 @@ def test_the_drag_goes_inwards_and_expects_the_pages_own_hold(live, capsys):
 
 
 def test_the_page_keeps_a_corner_on_its_picture(live, capsys):
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The page's side of the same cards: a corner dragged past the picture's edge is saved at the edge, never off the
     page (what the owner sees is what is saved)."""
@@ -100,7 +100,7 @@ SLOW_STORE = """<script>(() => { const s = window.deskStore; if (!s) return; con
 
 
 def test_a_slow_save_still_reaches_the_store(live, capsys):
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The real desk on the shared server: four saves "never reached the store" in render, while the same page on a
     quiet machine kept all 1,921 saves (and those four cards save at once alone). A save that reaches the store
@@ -128,7 +128,7 @@ def _many_cut_cards(folder, n):
 
 
 def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The real desk took ~75 minutes for 1,333 cards. The pointer drags, taps and walk steps go to the first cards of
     each shape (RENDER_PER_SHAPE of each, every shape); every other card's save is still made and checked, by the
@@ -157,7 +157,7 @@ def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
 
 
 def test_every_card_shape_gets_the_pointer():
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The pointer sample holds the first cards of every shape: a turned box beside level ones, a box whose first corner
     is its bottom right one, a done card beside open ones (the six real cards were turned round lines)."""
@@ -177,7 +177,7 @@ def test_every_card_shape_gets_the_pointer():
 
 
 def test_known_bad_a_wrong_step_late_in_a_task_is_named(live, capsys):
-    """desk: Render drags every box and taps every variant
+    """desk: Render saves every card by its own button, the pointer on every card shape
 
     The steps after the first RENDER_PER_SHAPE of a task are walked inside the page with the same reads: a page that
     says the wrong "N of M" late in the task is named at that step."""
