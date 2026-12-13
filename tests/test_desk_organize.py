@@ -408,3 +408,218 @@ def test_the_publish_set_removes_first_and_keeps_within_the_cap(live, capsys, mo
     monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", files - 1)          # planted: a cap the page passes
     code, out = _desk(live, capsys, "publish-set", "d1")
     assert code != 0 and f"{files} files after call {len(publish['calls'])}" in out and f"cap of {files - 1}" in out
+
+
+# --- The second reader's findings (release 37 review) ------------------------------------------------------------------
+
+REVIEW = pytest.mark.xfail(reason="tests-first: release 37, the second reader's findings (2026-12-13)")
+
+
+def _plant_open_cuts(monkeypatch):
+    """Two open cut fixes on one document and role (the second after the first in the page's order): the first with
+    its page region, the second with no place on its page (only its note can be saved)."""
+    from ghtr import desk
+
+    made, planted = desk.line_cards, []
+
+    def planting(line, *args, **kwargs):
+        cards = made(line, *args, **kwargs)
+        for card in cards:
+            if card["kind"] != "cutfix" or card["status"] != "check" or not card.get("region"):
+                continue
+            if not planted:
+                planted.append((line["doc"], line["role"]))
+            elif len(planted) == 1 and planted[0] == (line["doc"], line["role"]):
+                planted.append((line["doc"], line["role"]))
+                card.update(region=None, frame=None, corners=None, no_region=desk.NO_REGION)
+            else:
+                continue
+            card.update(mark="!", action="made-up: look at this cut", status="open", done_what=None)
+        return cards
+
+    monkeypatch.setattr(desk, "line_cards", planting)
+    return planted
+
+
+@REVIEW
+def test_skip_wraps_past_the_last_card_and_a_cut_with_no_place_is_no_dead_end(live, capsys, monkeypatch):
+    """desk: One card at a time
+
+    Review finding 1 and 5: Skip on the last card wraps to the first still-open card other than this one and stays
+    enabled while one exists; Skip and ‹ pass over cards done on this visit; the Fix a cut walk saves the box (Save cut
+    → next) and render's walk reports the cut with no place as skipped."""
+    from ghtr import desk
+
+    planted = _plant_open_cuts(monkeypatch)
+    folder = _built(live, capsys)
+    assert len(planted) == 2
+    data = _cards(folder)
+    order = _order(data, "cut")
+    by_id = {c["id"]: c for c in data["cards"]}
+    assert len(order) == 2 and by_id[order[0]]["region"] and not by_id[order[1]]["region"]
+    with _open_page(folder, "task=cut&section=All") as page:
+        page.click("#skip")                                       # to the last card: the cut with no place
+        assert _visible_cards(page) == [order[1]]
+        assert page.is_enabled("#skip")                          # another card is still open
+        page.click("#skip")                                       # past the last card: back to the first open one
+        assert _visible_cards(page) == [order[0]] and page.inner_text("#position") == f"1 of {len(order)}"
+        page.click(f'[data-card="{order[0]}"] button[data-label="Save cut"]')        # the box saved → the next card
+        page.wait_for_function("t => document.getElementById('position').innerText === t", arg=f"2 of {len(order)}")
+        save = page.evaluate("window.__saves")[-1]
+        assert (save["collection"], save["key"]) == ("cuts", f"cutfix/{by_id[order[0]]['about']}")
+        assert page.is_disabled("#skip") and page.is_disabled("#prev")      # ‹ passes over the card saved here
+        assert page.is_hidden("#end")
+    result = desk.render(folder)
+    assert result["problems"] == []
+    assert result["checked"]["skipped"] == 1 and result["checked"]["walked"]["cut"] == 2
+
+
+@REVIEW
+def test_the_list_shows_only_the_still_open_cards(live, capsys):
+    """desk: One card at a time
+
+    Review finding 6: the List switch shows the task's cards still open, not one saved on this visit."""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    order = _order(data, "read")
+    with _open_page(folder, "task=read&section=All") as page:
+        _finish(page, next(c for c in data["cards"] if c["id"] == order[0]))
+        page.wait_for_function("t => document.getElementById('position').innerText === t", arg=f"2 of {len(order)}")
+        page.click("#list-switch")
+        assert _visible_cards(page) == order[1:]
+
+
+@REVIEW
+def test_a_document_card_shows_its_saved_tag(live, capsys):
+    """desk: One card per document
+
+    Review finding 7: the latest saved doctag/<doc> tag is a line on the document card, beside the script state."""
+    from ghtr import desk
+
+    folder = _built(live, capsys, name="d1")
+    doc = next(c for c in _cards(folder)["cards"] if c["kind"] == "document" and c["status"] == "open")
+    at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    export = live["tmp"] / "tag_export.json"
+    export.write_text(json.dumps({"exported_at": at, "collections": {
+        "tags": [{"key": f"doctag/{doc['about']}", "at": at, "fields": {"tag": "hand", "value": "one"}}]}}),
+        encoding="utf-8")
+    _synced(live, export)
+    again = _built(live, capsys, name="d2")
+    card = next(c for c in _cards(again)["cards"] if c["id"] == doc["id"])
+    assert card["tag_saved"] == "saved tag: hand = one" and card["status"] == "open"
+    with _open_page(again, "view=all") as page:
+        assert "saved tag: hand = one" in page.inner_text(f'[data-card="{doc["id"]}"]')
+    assert desk.render(again)["problems"] == []
+    script = (again / "desk.js").read_text(encoding="utf-8")                      # planted: the line not shown
+    assert TAG_FROM in script
+    (again / "desk.js").write_text(script.replace(TAG_FROM, ""), encoding="utf-8")
+    assert f"{doc['id']}: does not show its saved tag" in desk.render(again)["problems"]
+
+
+TAG_FROM = 'if (card.tag_saved) node.appendChild(el("p", { "class": "tag-saved" }, card.tag_saved));'
+
+
+@REVIEW
+def test_steps_move_the_focus_and_the_position_is_announced(live, capsys):
+    """desk: One card at a time
+
+    Review finding 8: ‹ is a fingertip wide (44 px), a step moves the focus to the new card's heading, and the position
+    is announced (aria-live)."""
+    folder = _built(live, capsys)
+    order = _order(_cards(folder), "read")
+    with _open_page(folder, "task=read&section=All") as page:
+        assert page.eval_on_selector("#prev", "e => e.getBoundingClientRect().width") >= 44
+        assert page.get_attribute("#position", "aria-live") == "polite"
+        page.click("#skip")
+        assert page.evaluate("document.activeElement.closest('.card') && "
+                             "document.activeElement.closest('.card').dataset.card") == order[1]
+        assert page.evaluate("document.activeElement.tagName") == "H3"
+
+
+def _published_before(live, files):
+    """A recorded page version holding `files` (desk_versions/0001.json, only what publish-set reads)."""
+    home = live["records"] / "desk_versions"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "0001.json").write_text(json.dumps({"version": 1, "files": {f: "0" * 64 for f in files}}),
+                                    encoding="utf-8")
+
+
+def _held_after_each_call(publish, before):
+    held, out = set(before), []
+    for call, gone in zip(publish["calls"], publish["remove_per_call"]):
+        held = (held - set(gone)) | set(call)
+        out.append(len(held))
+    return held, out
+
+
+@REVIEW
+def test_the_publish_set_removes_with_the_last_call_when_the_cap_allows(live, capsys, monkeypatch):
+    """desk: The publish set keeps within the page's file cap
+
+    Review finding 3: the page changes only after what it shows is there: the files removed go with the last call
+    (index.html's) when the old and new files together fit the cap."""
+    from ghtr import desk_production
+
+    monkeypatch.setattr(desk_production, "CALL_LIMIT", {**desk_production.CALL_LIMIT, "files": 5})
+    folder = _built(live, capsys, name="d1")
+    assert _desk(live, capsys, "render", "d1")[0] == 0
+    assert _page_set(live, capsys)[0] == 0
+    gone = [f"pictures/old-{i:03d}.png" for i in range(10)]
+    _published_before(live, gone + ["index.html", "store.js", "desk.js"])
+    assert _desk(live, capsys, "publish-set", "d1")[0] == 0
+    publish = json.loads((folder / "publish.json").read_text(encoding="utf-8"))
+    assert len(publish["calls"]) >= 2 and publish["calls"][-1][-1] == "index.html"
+    assert publish["remove"] == sorted(gone)
+    assert publish["remove_per_call"] == [[] for _ in publish["calls"][:-1]] + [sorted(gone)]
+    held, _ = _held_after_each_call(publish, gone + ["index.html", "store.js", "desk.js"])
+    assert held == {f["as"] for f in publish["files"]}
+
+
+@REVIEW
+def test_the_publish_set_removes_first_only_what_the_cap_needs(live, capsys, monkeypatch):
+    """desk: The publish set keeps within the page's file cap
+
+    Review findings 2 and 3: a recorded version of 510 files the new build mostly drops: every dropped file is
+    removed, as many with the first call as the cap needs and the rest with the last; the page never holds more than
+    512 files after a call. Without the removal (planted) it would pass the cap and is refused."""
+    from ghtr import desk_production
+
+    monkeypatch.setattr(desk_production, "CALL_LIMIT", {**desk_production.CALL_LIMIT, "files": 8})
+    folder = _built(live, capsys, name="d1")
+    assert _desk(live, capsys, "render", "d1")[0] == 0
+    assert _page_set(live, capsys)[0] == 0
+    now = sorted(f.relative_to(folder).as_posix() for f in folder.rglob("*") if f.is_file()
+                 and f.relative_to(folder).as_posix() in desk_production.desk.page_files(folder))
+    kept = now[:5]
+    gone = [f"pictures/old-{i:03d}.png" for i in range(510 - len(kept))]
+    before = gone + kept
+    _published_before(live, before)
+    code, out = _desk(live, capsys, "publish-set", "d1")
+    assert code == 0, out
+    publish = json.loads((folder / "publish.json").read_text(encoding="utf-8"))
+    assert publish["remove"] == sorted(gone)
+    first = len(set(before) | set(now)) - desk_production.PAGE_FILE_CAP
+    assert first > 0 and len(publish["remove_per_call"][0]) == first
+    assert sorted(sum(publish["remove_per_call"], [])) == sorted(gone)
+    assert all(not r for r in publish["remove_per_call"][1:-1])
+    held, sizes = _held_after_each_call(publish, before)
+    assert max(sizes) <= desk_production.PAGE_FILE_CAP and held == set(now)
+    monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", len(set(before) | set(now)) - len(gone) - 1)
+    code, out = _desk(live, capsys, "publish-set", "d1")             # no removal can make it fit: refused, counted
+    assert code != 0 and "files after call" in out and "cap of" in out
+
+
+@REVIEW
+def test_a_desk_with_more_files_than_the_page_holds_is_refused_at_build(live, capsys, monkeypatch):
+    """desk: The publish set keeps within the page's file cap
+
+    Review finding 4: the build refuses a desk whose page files (its pictures and the three page files) pass the cap,
+    before any render, naming the counts."""
+    from ghtr import desk_production
+
+    monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", 5)
+    from test_full_desk_page import _hints
+    _hints(live, capsys, "h1", "planted reading", "f" * 64)
+    code, out = _desk(live, capsys, "build", "--hints", "h1", "--name", "d1", "--round", str(live["round"]))
+    assert code != 0 and "page files" in out and "cap of 5 files" in out
+    assert not (live["out"] / "desk" / "d1").exists()
