@@ -43,8 +43,17 @@ def load(cfg, name):
     found = hashlib.sha256(data).hexdigest()
     if found != row.get("sha256"):
         raise LexiconError(f"lexicons/{file}: sha256 {found} is not the one listed under {name}")
+    return parse(data, file), {"name": name, "file": file, "sha256": found, "licence": row["licence"], "source": source}
+
+
+def parse(data, file):
+    """A lexicon file's bytes -> {word: count}; a line not word<TAB>count or a word not NFC is refused by name."""
     words = {}
-    for number, text in enumerate(data.decode("utf-8").splitlines(), 1):
+    try:
+        text_all = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise LexiconError(f"lexicons/{file}: not UTF-8") from None
+    for number, text in enumerate(text_all.splitlines(), 1):
         if not text.strip():
             continue
         word, tab, count = text.partition("\t")
@@ -53,4 +62,4 @@ def load(cfg, name):
         if unicodedata.normalize("NFC", word) != word:
             raise LexiconError(f"lexicons/{file} line {number}: a word not NFC")
         words[word] = words.get(word, 0) + int(count)
-    return words, {"name": name, "file": file, "sha256": found, "licence": row["licence"], "source": source}
+    return words

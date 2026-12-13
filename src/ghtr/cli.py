@@ -409,7 +409,7 @@ def cmd_desk_production(args):
         elif what == "build":
             release.require("building the desk", cfg=cfg)
             record, folder = dp.build(cfg, args.name, args.hints, args.removals, args.round, args.scope_exits,
-                                      args.variants)
+                                      args.variants, args.langcheck, args.notes)
             if record is None:
                 print(f"desk build {args.name}: nothing changed since desk v{folder['version']}; no build made")
                 return 0
@@ -460,6 +460,42 @@ def cmd_desk_production(args):
             path = dp.set_page(cfg, args.slug, args.url, args.owner_words, args.title)
             print(f"desk page set: {args.slug} recorded in {path.name}")
     except desk.DeskError as e:
+        print(f"desk {what}: {e}")
+        return 1
+    return 0
+
+
+def cmd_desk_language(args):
+    """`ghtr desk asset register|lm-convert` and `ghtr desk langcheck` (release 39: the language check on hints)."""
+    from . import desk_production as dp, langcheck
+    from .roots import RunNameUsed, run_folder
+
+    cfg = from_args(args.config)
+    what = getattr(args, "asset_command", None) or "langcheck"
+    try:
+        if what == "register":
+            row = langcheck.register(cfg, args.kind, args.name, args.file, args.licence, args.owner_words)
+            print(f"desk asset register: {args.kind} {args.name} = {row['file']} (sha256 {row['sha256'][:12]}), "
+                  f"licence: {row['licence']}")
+        elif what == "lm-convert":
+            meta = langcheck.convert_pickle(args.pickle, args.out)
+            print(f"desk asset lm-convert: order {meta['order']}, {meta['contexts']} contexts, vocabulary "
+                  f"{meta['vocabulary']}, from {meta['source_sha256'][:12]} -> {args.out}")
+        else:
+            release.require("the language check", cfg=cfg)
+            hints = existing_run(cfg, "desk-hints", args.hints)
+            variants = (args.variants, existing_run(cfg, "desk-hints", args.variants)) if args.variants else None
+            record = langcheck.run(cfg, hints, args.hints, variants, args.lexicon, args.lm, args.confusions)
+            try:
+                folder = run_folder(cfg, "desk-langcheck", args.name)
+            except RunNameUsed as e:
+                raise langcheck.LangcheckError(str(e)) from None
+            (folder / "langcheck.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",
+                                                   encoding="utf-8")
+            counts = record["counts"]
+            print(f"desk langcheck {args.name}: {counts['lines']} lines, words {counts['words']}, "
+                  f"{counts['variants']} second readings apart -> {folder / 'langcheck.json'}")
+    except (langcheck.LangcheckError, dp.desk.DeskError) as e:
         print(f"desk {what}: {e}")
         return 1
     return 0
@@ -1453,8 +1489,38 @@ def parser():
     db_.add_argument("--scope-exits", help='lines leaving the scope: [{"line": <line id>, "reason": <words>}]')
     db_.add_argument("--variants", help="a second desk-hints name: a line not yet read that it reads apart from "
                                         "--hints gets a card to pick the variant")
+    db_.add_argument("--langcheck", help="a desk-langcheck name made from these hints: the language check on the "
+                                         "reading cards (release 39)")
+    db_.add_argument("--notes", help='Claude\'s notes: {"notes": [{"line", "proposed", "meaning", "by"}]}')
     db_.add_argument("--config")
     db_.set_defaults(run=cmd_desk_production)
+    das = dk.add_parser("asset", help="the language check's assets (release 39)").add_subparsers(
+        dest="asset_command", required=True)
+    dar = das.add_parser("register", help="copy an asset into the lexicons input and record it once (sha256, licence, "
+                                          "the owner's words)")
+    dar.add_argument("--kind", required=True, choices=["lexicon", "lm", "confusions"])
+    dar.add_argument("--name", required=True)
+    dar.add_argument("--file", required=True)
+    dar.add_argument("--licence", required=True)
+    dar.add_argument("--owner-words", required=True, help="the owner's words the asset rests on (records/owner_words)")
+    dar.add_argument("--config")
+    dar.set_defaults(run=cmd_desk_language)
+    dac = das.add_parser("lm-convert", help="the old character model's pickle -> a plain SQLite table, once (a "
+                                            "restricted reader: the old class's name and plain containers only)")
+    dac.add_argument("--pickle", required=True)
+    dac.add_argument("--out", required=True, help="the table to write (never over another file)")
+    dac.add_argument("--config")
+    dac.set_defaults(run=cmd_desk_language)
+    dlc = dk.add_parser("langcheck", help="the language check of a hints set: words, flags, hidden words, the model's "
+                                          "score -> output/desk-langcheck/NAME/langcheck.json")
+    dlc.add_argument("--hints", required=True)
+    dlc.add_argument("--variants", help="a second desk-hints name: its differing readings checked too")
+    dlc.add_argument("--lexicon", required=True)
+    dlc.add_argument("--lm", required=True)
+    dlc.add_argument("--confusions", required=True)
+    dlc.add_argument("--name", required=True)
+    dlc.add_argument("--config")
+    dlc.set_defaults(run=cmd_desk_language)
     drn = dk.add_parser("render", help="every card of a desk build in the headless browser")
     drn.add_argument("name")
     drn.add_argument("--config")

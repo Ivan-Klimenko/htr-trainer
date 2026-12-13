@@ -275,6 +275,33 @@ def line_cards(line, hints, version_left, hint_model=None, region=None, variants
     return cards
 
 
+READING_KINDS = ("read", "recheck", "testread")
+
+
+def add_langcheck(made, line, langcheck):
+    """The language check on the line's reading cards (release 39), when it checked the hint the card shows."""
+    from .langcheck import card_block
+
+    row = langcheck["lines"].get(line["id"])
+    for card in made:
+        hint = card.get("hint") or {}
+        if card["kind"] in READING_KINDS and row and hint.get("text") and row["hint"]["text"] == hint["text"]:
+            card["langcheck"] = card_block(row["hint"], langcheck["notes"].get(line["id"]))
+
+
+def saved_at(card, earlier):
+    """The time of the save that made a card done (release 39: the Done side's order and time), from the catalogue's
+    ledger: the card's own key, a reading card's other reading keys, a document card's script key; None when unknown."""
+    names = [card["card"]]
+    if card["kind"] in READING_KINDS:
+        names += list(READING_KINDS)
+    if card["kind"] == "document":
+        names.append("script")
+    times = [earlier[f"{n}/{card['about']}"].get("utc") for n in names if f"{n}/{card['about']}" in earlier]
+    times = [t for t in times if t]
+    return max(times) if times else None
+
+
 def choice_card(line, common, hints, hint_model, variants):
     """Pick the variant (release 36): the two hints sets' readings of the line's current cut, when both are current and
     read it apart (NFC, as read)."""
@@ -649,12 +676,14 @@ def check_held_out(cards, version_name, version_left):
 
 
 def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=None, left=(), hint_model=None,
-          variants=None, earlier=None):
+          variants=None, earlier=None, langcheck=None):
     """The desk's data. `scope` (release 32): {"lines": {line id: [reasons]}, "out": {reason: count}}; only its lines
     get cards (each card says why it is on the desk), only their documents get document cards; None: every line.
     `left`: card ids that may leave with a recorded reason (a line leaving the scope). Release 36: `hint_model` names the
     hints' model; `variants` ({"hints", "model", "by", "main_by"}) is a second hints set whose different readings make
-    choice cards; `earlier` ({key: the latest save of that key in the catalogue's ledger}) marks cards done."""
+    choice cards; `earlier` ({key: the latest save of that key in the catalogue's ledger}) marks cards done. Release 39:
+    `langcheck` ({"lines": {line id: its check}, "notes": {line id: Claude's note}}) puts the language check on the
+    reading cards whose hint it checked."""
     kinds = load_kinds()
     check_data_kinds(kinds)
     check_kinds(kinds)
@@ -678,6 +707,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
         region = cut_region(cfg, line, pages) if not (round_only and answer_kinds(line)) else None
         made = line_cards(line, hints, version_left, hint_model, region, variants, earlier, round_only,
                           f"choice/{line['label']}" in ((previous or {}).get("cards") or {}))
+        if langcheck is not None:
+            add_langcheck(made, line, langcheck)
         check_one_card_per_line(line, made)
         for card in made:
             if scope is not None:
@@ -725,6 +756,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
     for card in cards.values():
         card["card"] = kinds[card["kind"]]["card"] if card["kind"] in kinds else card["kind"]
         card["task"] = TASK_OF.get(card["kind"])
+        card["saved_at"] = saved_at(card, earlier or {}) if card.get("status") in ("done", "check") else None
     check_built_kinds(cards)
     place_cards(cards, version)
     place_parts(cards)
@@ -1408,6 +1440,7 @@ def walk_tasks(b, url, page_cards, rules):
     page.add_init_script(CAPTURE)
     page.goto(url)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
+    problems += done_order(page, cards, tasks)
     sections = ["All", *page_cards.get("sections", [])]
     for section in sections:
         page.click(f"#home [data-section={json.dumps(section)}]")
@@ -1468,6 +1501,30 @@ def walk_tasks(b, url, page_cards, rules):
         page.click("#back")
     context.close()
     return {"sections": len(sections), "walked": walked, "skipped": skipped_all}, problems
+
+
+def done_order(page, cards, tasks):
+    """Release 39: each task on the Done side, as a list, holds its done cards newest save first (the build's order
+    among equal times); the page is put back on the Waiting side."""
+    problems = []
+    page.click('#sides [data-side="done"]')
+    for task in tasks:
+        done = [c for c in cards if c["task"] == task and c.get("status") in ("done", "check")]
+        if not done:
+            continue
+        page.click(f'#home [data-task="{task}"]')
+        if page.inner_text("#list-switch") == "List":
+            page.click("#list-switch")
+        shown = page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
+                                                   ".map(e => e.dataset.card)")
+        times = {c["id"]: c.get("saved_at") or "" for c in done}
+        for i, card_id in enumerate(shown[:-1]):      # (a card the page cannot render is named by the card checks)
+            if times.get(card_id, "") < times.get(shown[i + 1], ""):
+                problems.append(f"Done, task {task}: {card_id} is listed before a newer save ({shown[i + 1]})")
+                break
+        page.click("#back")
+    page.click('#sides [data-side="waiting"]')
+    return problems
 
 
 def _reading_button(kinds, card):
@@ -1552,6 +1609,14 @@ def unseen(card, text):
         out.append("does not show its held-out reason")
     if card.get("mark") and f"{card['mark']} {card['action']}" not in text:
         out.append("does not show its mark and action")
+    lc = card.get("langcheck")
+    if lc:                                      # release 39: the language check block, its words and the proposal
+        want = ["Language check (text only, not the picture)"] + [w["word"] for w in lc["flagged"]]
+        want += [f"Proposed: {lc['proposed']}"] if lc.get("proposed") else []
+        want += ["✓ every word is known"] if not lc["flagged"] else []
+        missing = [w for w in want if w not in text]
+        if missing:
+            out.append(f"does not show its language check ({missing[0]})")
     hint = card.get("hint") or {}
     if hint.get("status") and hint["status"] not in text:
         out.append("does not show that its hint is being refreshed")
@@ -1586,6 +1651,8 @@ def save_trace(folder):
             kinds_seen.add(kind)
             waiting = []
             for button in card.query_selector_all("button"):
+                if not button.is_visible():             # release 39: Edit shows on the Done side only
+                    continue
                 if button.is_disabled():                # Save cut waits for a move (the desk for named lines)
                     waiting.append(button)
                     continue

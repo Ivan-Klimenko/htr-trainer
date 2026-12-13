@@ -90,6 +90,23 @@ background:var(--bg)}
 .end{font-weight:600;color:var(--ok);margin:20px 0}
 #prev{min-width:44px}
 .tag-saved{color:var(--muted);font-size:.92rem;margin:2px 0}
+/* release 39: Waiting / Done, the search, the language check, the Done view */
+.sides{display:flex;gap:8px;margin:4px 0 10px}
+.side{flex:1 1 0;min-height:44px;font-weight:600}
+.side[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent)}
+.find{margin:6px 0}
+#search{width:100%;min-height:40px;font-size:1rem}
+.langcheck{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:8px 0}
+.lc-title{font-weight:600;margin:2px 0}
+.lc-words{margin:4px 0;padding-left:18px}
+.lc-ok{color:var(--ok);margin:4px 0}
+.lc-proposed,.lc-meaning{margin:4px 0}
+.done-view{display:none;margin:8px 0}
+#desk[data-side="done"] .card[data-status="done"] .done-view,
+#desk[data-side="done"] .card[data-status="check"] .done-view{display:block}
+#desk[data-side="done"] .card[data-status="done"]:not([data-editing]) form,
+#desk[data-side="done"] .card[data-status="check"]:not([data-editing]) form{display:none}
+.saved-text mark{background:#ffe08a;color:inherit;border-radius:2px}
 </style></head>
 <body><p id="store-state" class="store-state" data-state="connecting">Connecting to the store…</p>
 <main id="desk"></main>

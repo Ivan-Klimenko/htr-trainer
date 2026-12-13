@@ -12,7 +12,7 @@ ask = "Type the text you see on this picture, letter by letter. Write ⁇ where 
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[read.buttons]]
 label = "Save text"
-writes = { collection = "answers", fields = ["text", "cut"] }
+writes = { collection = "answers", fields = ["text", "cut", "started_from"] }
 says = "keeps the text above as this line's reading on this picture"
 [[read.buttons]]
 label = "No text on this picture"
@@ -29,7 +29,7 @@ ask = "You typed this text on an earlier picture of the line. Is it right for th
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[recheck.buttons]]
 label = "Confirm text on this picture"
-writes = { collection = "answers", fields = ["text", "cut"] }
+writes = { collection = "answers", fields = ["text", "cut", "started_from"] }
 says = "keeps the text above as this line's reading on this picture"
 [[recheck.buttons]]
 label = "Save note"
@@ -42,7 +42,7 @@ ask = "A line of the test: type the text you see on this picture, letter by lett
 labels = { text = "The text on this picture", note = "A note (anything else about this line)" }
 [[testread.buttons]]
 label = "Save text"
-writes = { collection = "answers", fields = ["text", "cut"] }
+writes = { collection = "answers", fields = ["text", "cut", "started_from"] }
 says = "keeps the text above as this test line's reading on this picture"
 [[testread.buttons]]
 label = "Take out of the test"

@@ -305,7 +305,8 @@ def earlier_saves(cfg, built_catalogue):
     return out
 
 
-def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path=None, variants_name=None):
+def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path=None, variants_name=None,
+          langcheck_name=None, notes_path=None):
     """-> (build record, folder), or (None, newest version) when the inputs equal the newest recorded version's.
     Inputs: the catalogue build, the current test version, the hints, the page template, the removals, the package,
     the configuration file, the pictures' bytes and the desk record (review 2026-12-11, finding 3); the second hints
@@ -324,6 +325,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
         variants = {"hints": json.loads(variants_bytes), "model": variants_record.get("model"),
                     "by": model_words(cfg, variants_record, variants_name),
                     "main_by": model_words(cfg, hints_record, hints_name)}
+    langcheck, langcheck_bytes = language_check_of(cfg, langcheck_name, notes_path, hints_name, hints_bytes)
     removals = _json(removals_path) if removals_path else []
     tests_home = records_home(cfg, "tests")
     previous = newest_version(cfg)
@@ -332,7 +334,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
     made = desk.build(cfg, built_catalogue, tests_home, json.loads(hints_bytes),
                       previous=previous["desk"] if previous else None, removals=removals, scope=scope, left=left,
                       hint_model=model_words(cfg, hints_record, hints_name, with_hints=False), variants=variants,
-                      earlier=earlier_saves(cfg, built_catalogue))
+                      earlier=earlier_saves(cfg, built_catalogue), langcheck=langcheck)
     total = check_budget(made)
     inputs = {"catalogue": {"run": last.name, **{k: built_catalogue.record[k] for k in ("ledger_head", "ledger_count")}},
               "test_version": testset.current(tests_home),
@@ -347,7 +349,9 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
               "round": _sha(Path(round_path).read_bytes()) if round_path else None,
               "exits": _sha(Path(exits_path).read_bytes()) if exits_path else None,
               "variants": {"name": variants_name, "sha256": _sha(variants_bytes)} if variants_name else None,
-              "title": page_title(cfg)}
+              "title": page_title(cfg),
+              "langcheck": {"name": langcheck_name, "sha256": _sha(langcheck_bytes)} if langcheck_name else None,
+              "notes": _sha(Path(notes_path).read_bytes()) if notes_path else None}
     if previous is not None and previous["inputs"] == inputs:
         return None, previous
     folder = planned_run(cfg, "desk", name)
@@ -368,6 +372,28 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
         shutil.rmtree(work, ignore_errors=True)
         raise
     return record, folder
+
+
+def language_check_of(cfg, name, notes_path, hints_name, hints_bytes):
+    """Release 39: the language check `name` (made from these very hints, by name and sha256) and Claude's notes ->
+    ({"lines", "notes"}, the check's bytes), or (None, None) without one."""
+    from . import langcheck
+
+    if not name:
+        if notes_path:
+            raise DeskError("--notes goes with --langcheck (the notes are on a language check's lines)")
+        return None, None
+    data = (existing_run(cfg, "desk-langcheck", name) / "langcheck.json").read_bytes()
+    check = json.loads(data)
+    made_from = check["inputs"]["hints"]
+    if made_from != {"name": hints_name, "sha256": _sha(hints_bytes)}:
+        raise DeskError(f"the language check {name} was made from hints {made_from['name']} "
+                        f"({made_from['sha256'][:12]}), not from {hints_name} ({_sha(hints_bytes)[:12]}); make it again")
+    try:
+        notes = langcheck.load_notes(notes_path, check, name) if notes_path else {}
+    except langcheck.LangcheckError as e:
+        raise DeskError(str(e)) from None
+    return {"lines": check["lines"], "notes": notes}, data
 
 
 def _write_build(folder, made, inputs, previous, name, hints_name, hints_record, hints_bytes, scope, round_path, exits,

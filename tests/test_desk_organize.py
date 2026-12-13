@@ -85,7 +85,6 @@ def _finish(page, card):
 
 # --- Home: tasks with their counts -----------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="tests-first: release 39, desk-langcheck-done (2026-12-13)")
 def test_home_lists_the_tasks_with_their_open_counts(live, capsys):
     """desk: The desk opens on its tasks, each with its open count"""
     folder = _built(live, capsys)
@@ -108,7 +107,6 @@ def test_home_lists_the_tasks_with_their_open_counts(live, capsys):
         assert page.inner_text('#sides [data-side="done"] .n') == str(done)          # release 39: the switch
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, desk-langcheck-done (2026-12-13)")
 def test_counts_follow_a_save_and_done_shows_on_request(live, capsys):
     """desk: The desk opens on its tasks, each with its open count"""
     folder = _built(live, capsys)

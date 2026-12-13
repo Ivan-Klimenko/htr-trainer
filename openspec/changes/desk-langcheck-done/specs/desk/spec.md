@@ -2,7 +2,7 @@
 
 ### Requirement: Language assets are registered inputs, never pickles
 The lexicon, the character language model and the confusion table SHALL be registered by `ghtr desk asset register
---kind lexicon|lm|confusions --name N --file F --licence L --source owner_words:W`: the file is copied into the data
+--kind lexicon|lm|confusions --name N --file F --licence L --owner-words W`: the file is copied into the data
 root's `lexicons` input (written once; the same bytes again are accepted, other bytes under its name refused) and its
 record is written once, with the file's sha256, its licence and the owner's words (a lexicon in `lexicons.toml` as
 before, the model and the table in `language.toml`). The file is checked before anything is written: a lexicon as

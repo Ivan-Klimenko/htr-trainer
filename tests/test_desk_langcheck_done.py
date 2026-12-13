@@ -22,8 +22,6 @@ from test_desk_organize import _open_page, _visible_cards
 from test_desk_production import _desk, made_live  # noqa: F401
 from test_full_desk_page import _built, _cards, _hints, _synced, live  # noqa: F401
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 39, desk-langcheck-done (2026-12-13)", strict=False)
-
 WORDS = "2026-12-13-desk-langcheck-done"
 LICENCE = "made-up: a licence line for a made-up word list"
 LEXICON = {"planted": 50, "reading": 100, "another": 3, "plauted": 40, "xmyrn": 10, "xmym": 10, "known": 7}
@@ -107,12 +105,14 @@ def _inputs(live):
         config.write_text(text.replace("[inputs]\n", '[inputs]\n"lexicons" = ["read"]\n', 1), encoding="utf-8")
     words = live["records"] / "owner_words" / f"{WORDS}.txt"
     words.write_text("made-up: the owner's yes to the language check\n", encoding="utf-8")
+    from ghtr.config import load
+    live["cfg"] = load(config)                     # the configuration as read after the input was added
 
 
 def _register(live, capsys, kind, name, path):
     _inputs(live)
     return _desk(live, capsys, "asset", "register", "--kind", kind, "--name", name, "--file", str(path),
-                 "--licence", LICENCE, "--source", f"owner_words:{WORDS}")
+                 "--licence", LICENCE, "--owner-words", WORDS)
 
 
 def _assets(live, capsys, monkeypatch):
@@ -257,22 +257,50 @@ def test_known_bad_a_candidate_out_of_the_channel_or_too_far(live, capsys, monke
 
 
 def test_the_language_check_on_real_shaped_lines(live, capsys, monkeypatch):
-    """desk: The language check of a hints set"""
-    from ghtr import desk_production
+    """desk: The language check of a hints set
 
+    Real-shaped ids (<page sha>:<label>, one long): a round line with a hint, a second reading and a note; a line with a
+    name-like unknown word; a line with no flag; the Done side with saves across tasks and sections."""
+    from ghtr import desk, desk_production
+
+    from test_desk_round_room import _off_scope, _round_file
     from test_real_shaped_ids import _real_shaped
 
     real = _real_shaped(live["catalogue"])
     last = desk_production.latest_catalogue(live["cfg"])[0]
     monkeypatch.setattr(desk_production, "latest_catalogue", lambda cfg: (last, real))
     _assets(live, capsys, monkeypatch)
-    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "rh")[0] == 0
-    texts = _hints_texts(live, "rh", ["plamted reading", "Zviadauri reading", "planted reading"])
-    code, out = _desk(live, capsys, "langcheck", "--hints", "rh", "--lexicon", "lex1", "--lm", "lm1", "--confusions",
-                      "conf1", "--name", "R1")
+    off = _off_scope(real)
+    rnd = _round_file(live, "rreal", off)
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "rh", "--round", str(rnd))[0] == 0
+    live["model"].text = "another reading"
+    assert _desk(live, capsys, "hints", "--train", "planted", "--name", "rv", "--round", str(rnd))[0] == 0
+    texts = _hints_texts(live, "rh", ["plamted reading", "Zviadauri reading", "planted reading"], off)
+    code, out = _desk(live, capsys, "langcheck", "--hints", "rh", "--variants", "rv", "--lexicon", "lex1", "--lm",
+                      "lm1", "--confusions", "conf1", "--name", "R1")
     assert code == 0, out
     check = json.loads((live["out"] / "desk-langcheck" / "R1" / "langcheck.json").read_text(encoding="utf-8"))
     assert set(check["lines"]) == set(texts) and any("/" in i.split(":", 1)[1] for i in check["lines"])
+    noted, named, clean = off[:3]
+    notes = _notes(live, [{"line": noted, "proposed": PROPOSED, "meaning": MEANING, "by": "Claude (made-up)"}])
+    code, out = _desk(live, capsys, "build", "--hints", "rh", "--name", "d1", "--round", str(rnd), "--variants", "rv",
+                      "--langcheck", "R1", "--notes", str(notes))
+    assert code == 0, out
+    folder = live["out"] / "desk" / "d1"
+    data = _cards(folder)
+    by_line = defaultdict(dict)
+    for card in data["cards"]:
+        if card.get("line_id"):
+            by_line[card["line_id"]][card["role"]] = card
+    assert by_line[noted]["answer"]["langcheck"]["proposed"] == PROPOSED and "choice" in by_line[noted]
+    [word] = by_line[named]["answer"]["langcheck"]["flagged"]
+    assert word["word"] == "Zviadauri" and word["flag"] == "unknown" and word["candidates"] == []
+    assert by_line[clean]["answer"]["langcheck"]["flagged"] == []
+    done = [c for c in data["cards"] if c["status"] in ("done", "check")]
+    assert len({c["task"] for c in done}) >= 2 and len({c["section"] for c in done}) >= 2
+    assert all(c["saved_at"] for c in done if c["task"] == "read")
+    result = desk.render(folder)
+    assert result["problems"] == [], result["problems"][:5]
 
 
 # --- Notes, and the build ---------------------------------------------------------------------------------------------

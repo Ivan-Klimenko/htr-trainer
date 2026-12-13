@@ -9,6 +9,10 @@
 // narrows every task; the choice is kept in the page address (#task=…&section=…, &list=1; #view=all for the whole desk
 // as one list, #view=done for the done cards). A task opens one card at a time ("N of M"); a save that finishes the card
 // opens the next; a note stays; after the last card, "All done in this task".
+// Release 39 (the owner, 2026-12-13): the language check under the hint (text only, never the picture) with Claude's
+// proposal and "Use proposed"; a reading save says which text it started from (started_from); one switch, Waiting /
+// Done, over the same tasks and views (#side=done), Done newest save first with the saved text, its time, the letters
+// changed from the hint and Edit; a search box on both sides.
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
@@ -72,6 +76,7 @@
     corners: (card, ctx) => ctx.corners(),
     choice: (card, ctx) => ctx.choice,
     candidates: (card, ctx) => card.candidates,
+    started_from: (card, ctx) => ctx.origin || "typed",
   };
 
   async function saveRecord(card, button, ctx) {
@@ -129,6 +134,11 @@
       delete node.dataset.failed;
       node.querySelector(".saved-now").textContent = said(record, button);
       if (finishes(card, button) && card.status !== "message") {
+        node._saved = { text: record.collection === "answers" ? record.fields.text : said(record, button),
+                        at: record.at, answer: record.collection === "answers" };
+        delete node.dataset.editing;
+        doneView(node, card);
+        node.dataset.search = searchText(card, node);
         moveToDone(node);
         nav.finished(node);
       }
@@ -257,6 +267,109 @@
     if (sheetSizes) sheetSizes.observe(frame);
     else frame.dataset.placed = "by percentages";
     return frame;
+  }
+
+  // --- The language check (release 39): text only, never the picture --------------------------------------------------
+  function langcheckBlock(card, inputs, ctx) {
+    const lc = card.langcheck;
+    if (!lc) return null;
+    const box = el("div", { "class": "langcheck" });
+    box.appendChild(el("p", { "class": "lc-title" }, "Language check (text only, not the picture)"));
+    if (lc.flagged.length) {
+      const list = el("ul", { "class": "lc-words" });
+      for (const w of lc.flagged) {
+        const item = el("li", {});
+        item.appendChild(el("span", { "class": "lc-word", lang: "ka" }, w.word));
+        const what = w.flag === "rare" ? " — rare word (" + w.count + ")" : " — not a known word";
+        const near = w.candidates.length
+          ? "; closest real words: " + w.candidates.map((c) => c.word + " (" + c.count + ")").join(", ")
+          : "; no close real word";
+        item.appendChild(document.createTextNode(what + near));
+        list.appendChild(item);
+      }
+      box.appendChild(list);
+      if (lc.others_known) box.appendChild(el("p", { "class": "lc-ok" }, "✓ other words are known"));
+    } else {
+      box.appendChild(el("p", { "class": "lc-ok" }, "✓ every word is known"));
+    }
+    if (lc.proposed) {
+      const p = el("p", { "class": "lc-proposed" }, "Proposed: ");
+      p.appendChild(el("span", { lang: "ka" }, lc.proposed));
+      box.appendChild(p);
+      box.appendChild(el("p", { "class": "lc-meaning" }, "Meaning: " + lc.meaning));
+      box.appendChild(el("p", { "class": "muted" }, "by " + lc.by));
+      box.appendChild(actionRow("Use proposed", "puts the proposed reading into the text box; nothing is saved until " +
+                                "Save text", () => {
+        const input = inputs.text;
+        if (!input) return;
+        input.value = lc.proposed;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        ctx.origin = "proposed";
+        input.focus();
+      }));
+    }
+    return box;
+  }
+
+  // --- The Done side (release 39): the saved text, its time, the letters changed from the hint, Edit ------------------
+  function changes(from, to) {                  // the saved text, its letters not in the hint (by the longest common
+                                                // subsequence) marked
+    const a = Array.from(from), b = Array.from(to);
+    const n = a.length, m = b.length;
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    }
+    const out = el("span", { "class": "saved-text", lang: "ka" });
+    let i = 0, j = 0, plain = "";
+    const flush = () => { if (plain) { out.appendChild(document.createTextNode(plain)); plain = ""; } };
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { plain += b[j]; i++; j++; continue; }
+      flush();
+      if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { out.appendChild(el("mark", {}, b[j])); j++; }
+      else i++;                                 // a hint letter left out: the saved text shows only its own letters
+    }
+    flush();
+    return out;
+  }
+
+  function doneView(node, card) {               // built once, then its words follow each save (its Edit stays)
+    const view = node.querySelector(".done-view");
+    if (!view) return;
+    if (!view.firstChild) {
+      view.appendChild(el("p", { "class": "saved" }));
+      view.appendChild(el("p", { "class": "changed muted" }, "marked: the letters changed from the hint"));
+      view.appendChild(el("p", { "class": "saved-time muted" }));
+      view.appendChild(actionRow("Edit", "opens this card again; a new save is a new record, the earlier one is kept",
+                                 () => {
+        node.dataset.editing = "1";
+        const input = node._inputs && node._inputs.text;
+        const saved = node._saved || {};
+        if (input && saved.answer) {
+          input.value = saved.text;
+          node._ctx.origin = "typed";
+        }
+        if (input) input.focus();
+      }));
+    }
+    const saved = node._saved || {};
+    const hint = card.hint && card.hint.text;
+    const line = view.querySelector(".saved");
+    line.textContent = "";
+    if (saved.answer && hint && saved.text !== undefined) line.appendChild(changes(hint, saved.text));
+    else line.appendChild(el("span", { "class": "saved-text", lang: "ka" }, saved.text || ""));
+    view.querySelector(".changed").hidden = !(saved.answer && hint && saved.text !== hint);
+    view.querySelector(".saved-time").textContent =
+      saved.at ? "saved " + new Date(saved.at).toLocaleString() : "saved before this desk";
+  }
+
+  function searchText(card, node) {             // what the search box matches: names and every text on the card
+    const saved = (node && node._saved) || {};
+    return [card.title, card.line, card.place, placeText(card), card.hint && card.hint.text,
+            card.answer && card.answer.text, card.prefill && card.prefill.text, card.done_what, saved.text,
+            card.langcheck && card.langcheck.proposed]
+      .concat((card.candidates || []).map((c) => c.text))
+      .filter((t) => typeof t === "string" && t).join("\n").normalize("NFC");
   }
 
   // --- The hint and the prefill --------------------------------------------------------------------------------------
@@ -467,7 +580,11 @@
                                  "data-status": card.status || "open", "data-task": card.task || "",
                                  "data-section": card.section || "" });
     const inputs = {};
-    const ctx = { value: (name) => (inputs[name] ? inputs[name].value : ""), corners: () => null, choice: null };
+    const ctx = { value: (name) => (inputs[name] ? inputs[name].value : ""), corners: () => null, choice: null,
+                  // the text a reading save starts from: the hint's prefill, else typed (the owner's earlier text too)
+                  origin: card.prefill && card.prefill.source !== "owner" ? "hint" : "typed" };
+    node._inputs = inputs;
+    node._ctx = ctx;
     node.appendChild(el("h3", { tabindex: "-1" }, card.title));
     node.appendChild(el("p", { "class": "place" }, placeText(card)));
     node.appendChild(el("p", { "class": "ask" }, kind.ask));
@@ -496,6 +613,8 @@
       if (hint) fig.appendChild(hint);
       node.appendChild(fig);
     }
+    const lc = langcheckBlock(card, inputs, ctx);
+    if (lc) node.appendChild(lc);
     if (card.kind === "choice") node.appendChild(candidates(card, kind, ctx, node));
     if (card.kind === "document") {                 // the document's own lines on the desk (release 38)
       const pics = el("div", { "class": "docpics" });
@@ -518,6 +637,7 @@
         input.addEventListener("input", () => {        // the text changed: a pending "??" question no longer applies
           for (const box of node.querySelectorAll(".marks-ask")) box.remove();
           ctx.asked = null;
+          if (input.value === "") ctx.origin = "typed";    // emptied: what follows is typed
         });
       }
       form.appendChild(fieldRow(kind, name, input));
@@ -574,28 +694,57 @@
       } else form.appendChild(row);
     }
     node.appendChild(form);
+    if (card.status !== "message") {
+      node.appendChild(el("div", { "class": "done-view" }));
+      node._saved = card.answer ? { text: card.answer.text, at: card.saved_at, answer: true }
+        : { text: card.done_what || "", at: card.saved_at, answer: false };
+      doneView(node, card);
+    }
+    node.dataset.search = searchText(card, node);
     return node;
   }
 
-  // --- Tasks, sections, one card at a time (release 37) -------------------------------------------------------------
+  // --- Tasks, sections, one card at a time (release 37); Waiting / Done and the search (release 39) -------------------
   const OPEN_ONLY = '[data-status="open"]';
   const TASKS = data.tasks || [];               // [task, words on its button, its card kinds]
   const SECTIONS = data.sections || [];         // the sections with cards, in the page's order (Messages apart)
+  const SIDES = [["waiting", "Waiting"], ["done", "Done"]];
   const nodes = {};                             // card id -> its node
   const inSection = (node, section) => section === "All" || node.dataset.section === section;
   const isDone = (node) => node.dataset.status === "done" || node.dataset.status === "check";
   const taskOf = (task) => TASKS.find((t) => t[0] === task) || [task, "", []];
   const address = () => new URLSearchParams(location.hash.replace(/^#/, "")).toString();
+  const savedAt = (id) => (nodes[id] && nodes[id]._saved && nodes[id]._saved.at) || "";
+  const newestFirst = (a, b) => (savedAt(b.id) > savedAt(a.id)) - (savedAt(b.id) < savedAt(a.id));
   const nav = {
-    ready: false, view: "home", task: null, section: "All", list: false, queue: [], index: 0,
-    count(task, section) {                      // the task's open cards in the section, as they stand on the page now
-      return [...document.querySelectorAll(".card" + OPEN_ONLY + '[data-task="' + task + '"]')]
-        .filter((n) => inSection(n, section)).length;
+    ready: false, view: "home", side: "waiting", task: null, section: "All", list: false, query: "", queue: [],
+    index: 0,
+    found(node) {                               // the section and the search (as typed, never case-mapped)
+      return inSection(node, nav.section) && (!nav.query || (node.dataset.search || "").includes(nav.query));
     },
-    doneCount(section) {
-      return Object.values(nodes).filter((n) => isDone(n) && inSection(n, section)).length;
+    onSide(node, side) {
+      return (side || nav.side) === "done" ? isDone(node) : node.dataset.status === "open";
     },
-    home() {                                    // the home screen's buttons and counts
+    count(task, side) {                         // the task's cards on a side, as they stand on the page now
+      const done = (side || nav.side) === "done";
+      return [...document.querySelectorAll(".card" + (done ? "" : OPEN_ONLY) + '[data-task="' + task + '"]')]
+        .filter((n) => (!done || isDone(n)) && nav.found(n)).length;
+    },
+    sideCount(side) {
+      return Object.values(nodes).filter((n) => n.dataset.status !== "message" && nav.onSide(n, side) && nav.found(n))
+        .length;
+    },
+    home() {                                    // the home screen's switch, buttons and counts
+      const sides = document.getElementById("sides");
+      sides.textContent = "";
+      for (const [side, words] of SIDES) {
+        const b = el("button", { type: "button", "class": "side", "data-side": side,
+                                 "aria-pressed": String(side === nav.side) });
+        b.appendChild(el("span", { "class": "words" }, words + " "));
+        b.appendChild(el("span", { "class": "n" }, String(nav.sideCount(side))));
+        b.addEventListener("click", () => nav.go({ view: "home", side: side }));
+        sides.appendChild(b);
+      }
       const sections = document.getElementById("sections");
       sections.textContent = "";
       for (const name of ["All"].concat(SECTIONS)) {
@@ -608,8 +757,8 @@
       tasks.textContent = "";
       for (const [task, words] of TASKS) {
         const messages = task === "messages";
-        const n = messages ? null : nav.count(task, nav.section);
-        const live = messages || n > 0;           // a task with nothing open shows 0 and is not a button
+        const n = messages ? null : nav.count(task);
+        const live = messages || n > 0;           // a task with none on this side shows 0 and is not a button
         const item = el(live ? "button" : "span", live ? { type: "button", "class": "task" } : { "class": "task none" });
         item.dataset.task = task;
         item.appendChild(el("span", { "class": "words" }, words));
@@ -617,19 +766,23 @@
         if (live) item.addEventListener("click", () => nav.go({ view: "task", task: task, list: false }));
         tasks.appendChild(item);
       }
-      document.getElementById("show-done").textContent = "Show done (" + nav.doneCount(nav.section) + ")";
     },
-    open() {                                    // the task's open cards in the build's order (section → group → chip)
-      const kinds = taskOf(nav.task)[2];
-      nav.queue = data.cards.filter((c) => kinds.includes(c.kind) && nodes[c.id] &&
-        (nav.task === "messages" || nodes[c.id].dataset.status === "open") && inSection(nodes[c.id], nav.section))
-        .map((c) => c.id);
+    open() {                                    // the task's cards on this side: Waiting in the build's order (section
+      const kinds = taskOf(nav.task)[2];        // → group → chip), Done newest save first
+      const queue = data.cards.filter((c) => kinds.includes(c.kind) && nodes[c.id] &&
+        (nav.task === "messages" || nav.onSide(nodes[c.id])) && nav.found(nodes[c.id]));
+      if (nav.side === "done") {
+        queue.sort(newestFirst);
+        const list = parts.done.querySelector(".cards");    // the list view shows the page's order: newest first too
+        for (const c of queue) if (isDone(nodes[c.id])) list.appendChild(nodes[c.id]);
+      }
+      nav.queue = queue.map((c) => c.id);
       nav.index = 0;
     },
     current() { return nav.queue[nav.index]; },
     finished(node) {                            // a save finished this card: open the task's next open card (after
-      if (nav.view !== "task" || nav.list || node.dataset.card !== nav.current()) return;   // the last, a skipped one)
-      const open = (i) => nodes[nav.queue[i]].dataset.status === "open";
+      if (nav.view !== "task" || nav.side !== "waiting" || nav.list || node.dataset.card !== nav.current()) return;
+      const open = (i) => nodes[nav.queue[i]].dataset.status === "open";            // the last, a skipped one)
       let next = nav.index + 1;
       while (next < nav.queue.length && !open(next)) next += 1;
       if (next >= nav.queue.length) {
@@ -640,9 +793,9 @@
       nav.show();
       nav.focus();
     },
-    isOpen(i) { return i >= 0 && i < nav.queue.length && nodes[nav.queue[i]].dataset.status === "open"; },
-    target(by) {                                // the card ‹ (-1) or Skip › (+1) opens: the nearest still-open one;
-      let i = nav.index + by;                   // Skip past the last wraps to the first still-open other than this
+    isOpen(i) { return i >= 0 && i < nav.queue.length && nav.onSide(nodes[nav.queue[i]]); },
+    target(by) {                                // the card ‹ (-1) or Skip › (+1) opens: the nearest one still on this
+      let i = nav.index + by;                   // side; Skip past the last wraps to the first other than this
       while (i >= 0 && i < nav.queue.length && !nav.isOpen(i)) i += by;
       if (by > 0 && i >= nav.queue.length) i = nav.queue.findIndex((id, k) => k !== nav.index && nav.isOpen(k));
       return i >= 0 && i < nav.queue.length ? i : null;
@@ -663,16 +816,17 @@
     show() {
       const view = nav.view, single = view === "task" && !nav.list && nav.task !== "messages";
       root.dataset.view = view;
+      root.dataset.side = view === "all" ? "" : nav.side;
       document.getElementById("home").hidden = view !== "home";
-      document.getElementById("bar").hidden = view !== "task" && view !== "done";
+      document.getElementById("bar").hidden = view !== "task";
+      document.getElementById("find").hidden = view === "all";
       document.getElementById("all-head").hidden = view !== "all";
       for (const h of root.querySelectorAll(".part > h2")) h.hidden = view !== "all";
       const queued = new Set(nav.queue);
       for (const [id, node] of Object.entries(nodes)) {
-        node.hidden = !(view === "all" || (view === "done" && isDone(node) && inSection(node, nav.section)) ||
-                        (view === "task" && (single ? id === nav.current() : queued.has(id))));
+        node.hidden = !(view === "all" || (view === "task" && (single ? id === nav.current() : queued.has(id))));
       }
-      const words = view === "done" ? "Done" : taskOf(nav.task)[1];
+      const words = taskOf(nav.task)[1] + (nav.side === "done" ? " · Done" : "");
       document.getElementById("task-title").textContent = words + (nav.section === "All" ? "" : " · " + nav.section);
       const position = document.getElementById("position");
       position.hidden = !(single && nav.current());
@@ -684,21 +838,25 @@
       const sw = document.getElementById("list-switch");
       sw.hidden = view !== "task" || nav.task === "messages";
       sw.textContent = nav.list ? "One at a time" : "List";
-      document.getElementById("end").hidden = !(single && !nav.current());
+      const end = document.getElementById("end");
+      end.hidden = !(single && !nav.current());
+      end.textContent = nav.side === "done" ? "No more done cards in this task. Tap ‹ Tasks for the others."
+        : "All done in this task. Tap ‹ Tasks for the others.";
       if (view === "home") nav.home();
     },
     hash() {
-      const view = nav.view;
-      const p = view === "task" ? Object.assign({ task: nav.task, section: nav.section }, nav.list ? { list: "1" } : {})
-        : view === "home" ? (nav.section === "All" ? {} : { section: nav.section })
+      const view = nav.view, side = nav.side === "done" ? { side: "done" } : {};
+      const p = view === "task"
+        ? Object.assign({ task: nav.task, section: nav.section }, side, nav.list ? { list: "1" } : {})
+        : view === "home" ? Object.assign(nav.section === "All" ? {} : { section: nav.section }, side)
         : { view: view, section: nav.section };
       return new URLSearchParams(p).toString();
     },
     go(next, fromAddress) {
-      const before = [nav.view, nav.task, nav.section, nav.list];
+      const before = [nav.view, nav.task, nav.section, nav.list, nav.side, nav.query];
       Object.assign(nav, next);
-      if (nav.view === "task" && (before[0] !== "task" || before[1] !== nav.task || before[2] !== nav.section ||
-                                  before[3] !== nav.list)) nav.open();     // a List switch: the cards still open
+      const now = [nav.view, nav.task, nav.section, nav.list, nav.side, nav.query];
+      if (nav.view === "task" && (before[0] !== "task" || now.some((v, i) => i > 0 && v !== before[i]))) nav.open();
       nav.show();
       if (!fromAddress && address() !== nav.hash()) {
         try { location.hash = nav.hash(); } catch (e) { /* the host keeps the address: the page still works */ }
@@ -707,12 +865,13 @@
     fromAddress() {                             // the view the page address names (a reload keeps the choice)
       const p = new URLSearchParams(location.hash.replace(/^#/, ""));
       const section = SECTIONS.includes(p.get("section")) ? p.get("section") : "All";
+      const side = p.get("side") === "done" || p.get("view") === "done" ? "done" : "waiting";   // #view=done: before 39
       const task = p.get("task");
       if (task && TASKS.some((t) => t[0] === task)) {
-        return { view: "task", task: task, section: section, list: p.get("list") === "1" };
+        return { view: "task", task: task, section: section, side: side, list: p.get("list") === "1" };
       }
-      if (p.get("view") === "all" || p.get("view") === "done") return { view: p.get("view"), section: section };
-      return { view: "home", section: section };
+      if (p.get("view") === "all") return { view: "all", section: section, side: side };
+      return { view: "home", section: section, side: side };
     },
   };
 
@@ -721,16 +880,21 @@
   root.appendChild(el("p", { "class": "counts" },
     "needs your action: " + data.counts["needs your action"] + "; not yet read: " + data.counts["not yet read"] +
     ((data.counts.top || []).length ? "; " + data.counts.top.join("; ") : "")));
+  const find = el("div", { id: "find", "class": "find" });
+  const search = el("input", { id: "search", type: "search", autocomplete: "off", autocapitalize: "off",
+                               spellcheck: "false", "aria-label": "Search: a line's name or a text on its card",
+                               placeholder: "Search: a line's name or text" });
+  search.addEventListener("input", () => nav.go({ query: search.value.normalize("NFC").trim() }, true));
+  find.appendChild(search);
+  root.appendChild(find);
   const home = el("section", { id: "home", "class": "home" });
+  home.appendChild(el("div", { id: "sides", "class": "sides", role: "group", "aria-label": "Waiting or done" }));
   home.appendChild(el("h2", {}, "Tasks"));
   home.appendChild(el("div", { id: "sections", "class": "sections", role: "group", "aria-label": "Section" }));
   home.appendChild(el("div", { id: "tasks", "class": "tasks" }));
   const more = el("div", { "class": "act" });
-  const showDone = el("button", { type: "button", id: "show-done", "class": "small" }, "Show done (0)");
-  showDone.addEventListener("click", () => nav.go({ view: "done" }));
   const showAll = el("button", { type: "button", id: "show-all", "class": "small" }, "All cards in one list");
   showAll.addEventListener("click", () => nav.go({ view: "all" }));
-  more.appendChild(showDone);
   more.appendChild(showAll);
   home.appendChild(more);
   root.appendChild(home);
