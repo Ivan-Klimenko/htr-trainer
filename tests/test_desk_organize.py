@@ -85,6 +85,7 @@ def _finish(page, card):
 
 # --- Home: tasks with their counts -----------------------------------------------------------------------------------
 
+@pytest.mark.xfail(reason="tests-first: release 39, desk-langcheck-done (2026-12-13)")
 def test_home_lists_the_tasks_with_their_open_counts(live, capsys):
     """desk: The desk opens on its tasks, each with its open count"""
     folder = _built(live, capsys)
@@ -104,9 +105,10 @@ def test_home_lists_the_tasks_with_their_open_counts(live, capsys):
         for task, tag in tasks:
             assert tag == ("BUTTON" if task == "messages" or want[task] else "SPAN"), (task, tag)
         done = sum(1 for c in data["cards"] if c["status"] in ("done", "check"))
-        assert page.inner_text("#show-done") == f"Show done ({done})"
+        assert page.inner_text('#sides [data-side="done"] .n') == str(done)          # release 39: the switch
 
 
+@pytest.mark.xfail(reason="tests-first: release 39, desk-langcheck-done (2026-12-13)")
 def test_counts_follow_a_save_and_done_shows_on_request(live, capsys):
     """desk: The desk opens on its tasks, each with its open count"""
     folder = _built(live, capsys)
@@ -121,11 +123,13 @@ def test_counts_follow_a_save_and_done_shows_on_request(live, capsys):
         page.click("#back")
         assert _shown_counts(page)["read"] == want["read"] - 1
         done = sum(1 for c in data["cards"] if c["status"] in ("done", "check")) + 1
-        assert page.inner_text("#show-done") == f"Show done ({done})"
-        page.click("#show-done")
-        assert page.evaluate("document.getElementById('desk').dataset.view") == "done"
+        assert page.inner_text('#sides [data-side="done"] .n') == str(done)
+        page.click('#sides [data-side="done"]')                                   # release 39: the Done side
+        assert page.evaluate("document.getElementById('desk').dataset.side") == "done"
+        page.click('#home [data-task="read"]')
+        page.click("#list-switch")
         assert sorted(_visible_cards(page)) == sorted(
-            [c["id"] for c in data["cards"] if c["status"] in ("done", "check")] + [first])
+            [c["id"] for c in data["cards"] if c["status"] in ("done", "check") and c["task"] == "read"] + [first])
 
 
 def test_known_bad_a_task_count_that_counts_done_cards(live, capsys):
