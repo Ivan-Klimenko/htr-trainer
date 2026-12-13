@@ -30,16 +30,19 @@ reload keeps it; it writes nothing to the store.
 Tapping a task SHALL open its first open card (in the build's order, under the section filter) with "‹ Tasks" and
 "N of M" (M: the task's open cards when it was opened). A save that moves the card to done SHALL open the next open card
 of the task; a note save, or a save that does not finish the card, SHALL stay on the card. After the last card the page
-SHALL say "All done in this task" with the way back. "‹" and "Skip ›" SHALL move to the card before or after
-without saving; a card skipped and still open SHALL come back after the last card, before "All done in this task".
-A "List" switch SHALL show all of the task's open cards at once, and an "All cards" view (`#view=all`) the whole desk
+SHALL say "All done in this task" with the way back. "‹" and "Skip ›" SHALL move to the nearest still-open card
+before or after without saving (Skip past the last card: the first still-open card other than this one; each enabled
+while there is one), the new card's heading taking the focus and "N of M" announced; a card skipped and still open SHALL come back after the last card, before "All done in this task".
+A "List" switch SHALL show the task's cards still open at once, and an "All cards" view (`#view=all`) the whole desk
 as one list (open, then done, then messages).
 
 - **Source:** the owner, 2026-12-13, item 3 ("one card at a time: Save opens the next card, "3 of 14" and back, a list
   view as a switch").
 - **Test:** `test_one_card_at_a_time_save_opens_the_next`, `test_a_note_stays_and_the_end_says_all_done`,
   `test_the_list_switch_shows_the_task_at_once`, `test_a_skipped_card_comes_back_before_the_end`,
-  `test_known_bad_a_save_that_does_not_open_the_next_card`.
+  `test_known_bad_a_save_that_does_not_open_the_next_card`,
+  `test_skip_wraps_past_the_last_card_and_a_cut_with_no_place_is_no_dead_end`,
+  `test_the_list_shows_only_the_still_open_cards`, `test_steps_move_the_focus_and_the_position_is_announced`.
 
 #### Scenario: Known-bad: a save that does not open the next card
 - **WHEN** a save moves the card to done but the page stays on it
@@ -50,14 +53,16 @@ The build SHALL make one `document` card per document in place of its doctag and
 (Georgian / Not Georgian) and the tag fields on one card. Each button SHALL save exactly as before: Georgian / Not
 Georgian → `taps`, key `script/<doc>`, record kind `script`; Save tag → `tags`, key `doctag/<doc>`, record kind
 `doctag`; Save note → `notes`, key `doctag/<doc>`. The card SHALL be done when a save of `script/<doc>` is known (the
-ledger, or this visit); a tag stays optional and does not finish the card. desk_cards.toml's `document` kind names, on
+ledger, or this visit); a tag stays optional and does not finish the card, and the latest saved tag is a line on the
+card ("saved tag: <tag> = <value>"). desk_cards.toml's `document` kind names, on
 each button, the card its key uses; every button card SHALL have a route. A desk built over a previous version whose
 documents had doctag and script cards SHALL count them as merged into the document card, not as a shrink.
 
 - **Source:** the owner, 2026-12-13, item 4 ("one card per document (kind + script together, 166 cards instead of
   332)").
 - **Test:** `test_one_document_card_saves_both_keys_as_before`, `test_a_document_is_done_when_its_script_is_known`,
-  `test_a_desk_over_the_old_document_cards_counts_them_merged`, `test_known_bad_a_document_save_under_a_new_key`.
+  `test_a_desk_over_the_old_document_cards_counts_them_merged`, `test_known_bad_a_document_save_under_a_new_key`,
+  `test_a_document_card_shows_its_saved_tag`.
 
 #### Scenario: Known-bad: a document save under a new key
 - **WHEN** the page saves the script tap as `document/<doc>`
@@ -83,13 +88,18 @@ built. `ghtr desk page set` takes `--title`.
 - **Test:** `test_the_page_title_is_the_page_record_s`.
 
 ### Requirement: The publish set keeps within the page's file cap
-publish.json SHALL carry `remove` with the first call (`remove_with_call` 0) and `cap` 512; publish-set SHALL refuse,
-naming the counts, when the page's files after any call (the newest recorded version's files, less `remove`, plus the
-calls so far) would pass the cap.
+publish.json SHALL carry `cap` (512) and `remove_per_call` (beside `calls`): the files the newest recorded version has
+and the build does not go with the last call (index.html's), so the page changes only after what it shows is there;
+when the old and new files together would pass the cap, as many as the cap needs go with the first call. publish-set
+SHALL refuse, naming the counts, when the page's files after any call would still pass the cap. The build SHALL refuse
+a desk whose page files (its pictures and the three page files) pass the cap, before any render.
 
 - **Source:** publishing desk v1 (2026-12-13): the host refused a call with "manifest exceeds 512 entries, the most one
-  version of this artifact may hold" (technical change).
-- **Test:** `test_the_publish_set_removes_first_and_keeps_within_the_cap`.
+  version of this artifact may hold" (technical change); the second reader, 2026-12-13 (findings 2–4).
+- **Test:** `test_the_publish_set_names_the_cap_and_refuses_past_it`,
+  `test_the_publish_set_removes_with_the_last_call_when_the_cap_allows`,
+  `test_the_publish_set_removes_first_only_what_the_cap_needs`,
+  `test_a_desk_with_more_files_than_the_page_holds_is_refused_at_build`.
 
 ## MODIFIED Requirements
 

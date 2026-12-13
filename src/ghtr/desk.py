@@ -550,6 +550,9 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
         card = {"id": f"document/{doc}", "kind": "document", "role": "document", "document": doc, "about": doc,
                 "section": HELD if doc in held_docs else DOCUMENTS, "group": doc, "prefill": None, "mark": None}
         card["status"], card["done_what"] = document_status(card, earlier or {})
+        tag = ((earlier or {}).get(f"doctag/{doc}") or {}).get("fields") or {}
+        if tag.get("tag"):                      # the latest saved tag, beside the script state (release 37 review)
+            card["tag_saved"] = f"saved tag: {tag['tag']} = {tag.get('value')}"
         cards[card["id"]] = card
     cards["msg/box"] = {"id": "msg/box", "kind": "msg", "role": "message", "about": "box", "section": MESSAGES,
                         "group": "the owner", "prefill": None, "mark": None, "status": "message", "done_what": None}
@@ -1219,6 +1222,8 @@ def unseen(card, text):
     out = []
     if card.get("saved") and card.get("answer") and f"✓ {card['answer']['text']}" not in text:
         out.append("does not show ✓ and the saved text")
+    if card.get("tag_saved") and card["tag_saved"] not in text:
+        out.append("does not show its saved tag")
     if card.get("held_out") and card["held_out"] not in text:
         out.append("does not show its held-out reason")
     if card.get("mark") and f"{card['mark']} {card['action']}" not in text:

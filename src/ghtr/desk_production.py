@@ -244,6 +244,10 @@ def check_budget(made):
     budget = DESK_BUDGET
     if len(made.cards) > budget["cards"]:
         raise DeskError(f"the scope gives {len(made.cards)} cards, over the budget of {budget['cards']} cards")
+    files = len(made.pictures) + len(desk.PAGE_FILES)       # what the page holds (release 37 review, finding 4)
+    if files > PAGE_FILE_CAP:
+        raise DeskError(f"the desk gives {files} page files ({len(made.pictures)} pictures and "
+                        f"{len(desk.PAGE_FILES)} page files), over the page's cap of {PAGE_FILE_CAP} files")
     big = sorted((len(v), k) for k, v in made.pictures.items() if len(v) > budget["picture_bytes"])
     if big:
         raise DeskError(f"{big[-1][1]} is {big[-1][0]} bytes, over the budget of {budget['picture_bytes']} bytes a "
@@ -458,15 +462,26 @@ def calls_of(folder, files_now):
     return calls
 
 
-def check_cap(before, remove, calls):
-    """The page's files after each call (the newest recorded version's, less `remove` with the first call, plus the
-    calls so far) within PAGE_FILE_CAP, else refused with the counts (release 37)."""
-    held = set(before) - set(remove)
-    for k, call in enumerate(calls, 1):
-        held |= set(call)
+def removals_by_call(before, now, remove, calls):
+    """The files removed, call by call (a list beside `calls`): with the last call, index.html's, so the page changes
+    only after what it shows is there; when the old and new files together would pass PAGE_FILE_CAP, as many as the cap
+    needs go with the first call (release 37 review, finding 3)."""
+    per_call = [[] for _ in calls]
+    early = max(0, len(set(before) | set(now)) - PAGE_FILE_CAP)
+    per_call[0] += list(remove[:early])
+    per_call[-1] += list(remove[early:])
+    return per_call
+
+
+def check_cap(before, per_call, calls):
+    """The page's files after each call (the newest recorded version's, less that call's removals, plus the calls so
+    far) within PAGE_FILE_CAP, else refused with the counts (release 37)."""
+    held = set(before)
+    for k, (call, gone) in enumerate(zip(calls, per_call), 1):
+        held = (held - set(gone)) | set(call)
         if len(held) > PAGE_FILE_CAP:
             raise DeskError(f"publish-set refuses: the page would hold {len(held)} files after call {k} of "
-                            f"{len(calls)} ({len(before)} there now, {len(remove)} removed with call 1), over the cap "
+                            f"{len(calls)} ({len(before)} there now, {sum(map(len, per_call))} removed), over the cap "
                             f"of {PAGE_FILE_CAP} files of one version")
 
 
@@ -478,11 +493,13 @@ def publish_set(cfg, name):
     record, _, now = check_files(folder, name)
     before = set((newest_version(cfg) or {}).get("files", {}))
     remove, calls = sorted(before - set(now)), calls_of(folder, now)
-    check_cap(before, remove, calls)
+    per_call = removals_by_call(before, now, remove, calls)
+    check_cap(before, per_call, calls)
     out = {"slug": page["slug"], "url": page["url"], "desk": name, "desk_version": record["desk_version"],
            "desk_json": record["desk_json"],
            "files": [{"as": rel, "path": str(folder / rel), "sha256": sha} for rel, sha in sorted(now.items())],
-           "calls": calls, "call_limit": CALL_LIMIT, "remove": remove, "remove_with_call": 0, "cap": PAGE_FILE_CAP}
+           "calls": calls, "call_limit": CALL_LIMIT, "remove": remove, "remove_per_call": per_call,
+           "cap": PAGE_FILE_CAP}
     _write_json(folder / "publish.json", out)
     return out
 

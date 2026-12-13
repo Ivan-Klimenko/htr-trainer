@@ -394,7 +394,7 @@ def test_the_page_title_is_the_page_record_s(live, capsys):
     assert json.loads((again / "build.json").read_text(encoding="utf-8"))["inputs"]["title"] == "A made-up title"
 
 
-def test_the_publish_set_removes_first_and_keeps_within_the_cap(live, capsys, monkeypatch):
+def test_the_publish_set_names_the_cap_and_refuses_past_it(live, capsys, monkeypatch):
     """desk: The publish set keeps within the page's file cap"""
     from ghtr import desk_production
 
@@ -403,7 +403,8 @@ def test_the_publish_set_removes_first_and_keeps_within_the_cap(live, capsys, mo
     assert _page_set(live, capsys)[0] == 0
     assert _desk(live, capsys, "publish-set", "d1")[0] == 0
     publish = json.loads((folder / "publish.json").read_text(encoding="utf-8"))
-    assert publish["cap"] == desk_production.PAGE_FILE_CAP == 512 and publish["remove_with_call"] == 0
+    assert publish["cap"] == desk_production.PAGE_FILE_CAP == 512
+    assert publish["remove_per_call"] == [[] for _ in publish["calls"]]          # nothing recorded before: none
     files = len(publish["files"])
     monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", files - 1)          # planted: a cap the page passes
     code, out = _desk(live, capsys, "publish-set", "d1")
@@ -411,9 +412,6 @@ def test_the_publish_set_removes_first_and_keeps_within_the_cap(live, capsys, mo
 
 
 # --- The second reader's findings (release 37 review) ------------------------------------------------------------------
-
-REVIEW = pytest.mark.xfail(reason="tests-first: release 37, the second reader's findings (2026-12-13)")
-
 
 def _plant_open_cuts(monkeypatch):
     """Two open cut fixes on one document and role (the second after the first in the page's order): the first with
@@ -441,7 +439,6 @@ def _plant_open_cuts(monkeypatch):
     return planted
 
 
-@REVIEW
 def test_skip_wraps_past_the_last_card_and_a_cut_with_no_place_is_no_dead_end(live, capsys, monkeypatch):
     """desk: One card at a time
 
@@ -474,7 +471,6 @@ def test_skip_wraps_past_the_last_card_and_a_cut_with_no_place_is_no_dead_end(li
     assert result["checked"]["skipped"] == 1 and result["checked"]["walked"]["cut"] == 2
 
 
-@REVIEW
 def test_the_list_shows_only_the_still_open_cards(live, capsys):
     """desk: One card at a time
 
@@ -489,7 +485,6 @@ def test_the_list_shows_only_the_still_open_cards(live, capsys):
         assert _visible_cards(page) == order[1:]
 
 
-@REVIEW
 def test_a_document_card_shows_its_saved_tag(live, capsys):
     """desk: One card per document
 
@@ -519,7 +514,6 @@ def test_a_document_card_shows_its_saved_tag(live, capsys):
 TAG_FROM = 'if (card.tag_saved) node.appendChild(el("p", { "class": "tag-saved" }, card.tag_saved));'
 
 
-@REVIEW
 def test_steps_move_the_focus_and_the_position_is_announced(live, capsys):
     """desk: One card at a time
 
@@ -552,7 +546,6 @@ def _held_after_each_call(publish, before):
     return held, out
 
 
-@REVIEW
 def test_the_publish_set_removes_with_the_last_call_when_the_cap_allows(live, capsys, monkeypatch):
     """desk: The publish set keeps within the page's file cap
 
@@ -575,7 +568,6 @@ def test_the_publish_set_removes_with_the_last_call_when_the_cap_allows(live, ca
     assert held == {f["as"] for f in publish["files"]}
 
 
-@REVIEW
 def test_the_publish_set_removes_first_only_what_the_cap_needs(live, capsys, monkeypatch):
     """desk: The publish set keeps within the page's file cap
 
@@ -609,7 +601,6 @@ def test_the_publish_set_removes_first_only_what_the_cap_needs(live, capsys, mon
     assert code != 0 and "files after call" in out and "cap of" in out
 
 
-@REVIEW
 def test_a_desk_with_more_files_than_the_page_holds_is_refused_at_build(live, capsys, monkeypatch):
     """desk: The publish set keeps within the page's file cap
 

@@ -428,7 +428,7 @@
                                  "data-section": card.section || "" });
     const inputs = {};
     const ctx = { value: (name) => (inputs[name] ? inputs[name].value : ""), corners: () => null, choice: null };
-    node.appendChild(el("h3", {}, card.title));
+    node.appendChild(el("h3", { tabindex: "-1" }, card.title));
     node.appendChild(el("p", { "class": "place" }, placeText(card)));
     node.appendChild(el("p", { "class": "ask" }, kind.ask));
     if (card.mark) node.appendChild(el("p", { "class": "mark" }, card.mark + " " + card.action));
@@ -438,6 +438,7 @@
     if (card.desk_state === "not yet read") node.appendChild(el("p", { "class": "unread" }, "not yet read"));
     if (card.saved && card.answer) node.appendChild(el("p", { "class": "answer" }, "✓ " + card.answer.text));
     else if (card.done_what) node.appendChild(el("p", { "class": "answer" }, card.done_what));
+    if (card.tag_saved) node.appendChild(el("p", { "class": "tag-saved" }, card.tag_saved));
     node.appendChild(el("p", { "class": "saved-now answer", "aria-live": "polite" }));
     if (card.kind === "cutfix") {
       if (card.region) node.appendChild(cutBox(card, ctx));
@@ -591,12 +592,27 @@
       }
       nav.index = next;
       nav.show();
-      window.scrollTo(0, 0);
+      nav.focus();
     },
-    step(by) {                                  // ‹ Back / Skip ›: another card of the task, nothing saved
-      nav.index = Math.min(Math.max(nav.index + by, 0), nav.queue.length - 1);
+    isOpen(i) { return i >= 0 && i < nav.queue.length && nodes[nav.queue[i]].dataset.status === "open"; },
+    target(by) {                                // the card ‹ (-1) or Skip › (+1) opens: the nearest still-open one;
+      let i = nav.index + by;                   // Skip past the last wraps to the first still-open other than this
+      while (i >= 0 && i < nav.queue.length && !nav.isOpen(i)) i += by;
+      if (by > 0 && i >= nav.queue.length) i = nav.queue.findIndex((id, k) => k !== nav.index && nav.isOpen(k));
+      return i >= 0 && i < nav.queue.length ? i : null;
+    },
+    step(by) {                                  // ‹ / Skip ›: another card of the task, nothing saved
+      const i = nav.target(by);
+      if (i === null) return;
+      nav.index = i;
       nav.show();
+      nav.focus();
+    },
+    focus() {                                   // the new card's heading takes the focus (and the page its top)
       window.scrollTo(0, 0);
+      const node = nodes[nav.current()];
+      const heading = node && node.querySelector("h3");
+      if (heading) heading.focus({ preventScroll: true });
     },
     show() {
       const view = nav.view, single = view === "task" && !nav.list && nav.task !== "messages";
@@ -617,8 +633,8 @@
       position.textContent = single && nav.current() ? (nav.index + 1) + " of " + nav.queue.length : "";
       const prev = document.getElementById("prev"), skip = document.getElementById("skip");
       prev.hidden = skip.hidden = !(single && nav.current());
-      prev.disabled = nav.index <= 0;
-      skip.disabled = nav.index >= nav.queue.length - 1;
+      prev.disabled = nav.target(-1) === null;
+      skip.disabled = nav.target(1) === null;
       const sw = document.getElementById("list-switch");
       sw.hidden = view !== "task" || nav.task === "messages";
       sw.textContent = nav.list ? "One at a time" : "List";
@@ -633,9 +649,10 @@
       return new URLSearchParams(p).toString();
     },
     go(next, fromAddress) {
-      const before = [nav.view, nav.task, nav.section];
+      const before = [nav.view, nav.task, nav.section, nav.list];
       Object.assign(nav, next);
-      if (nav.view === "task" && (before[0] !== "task" || before[1] !== nav.task || before[2] !== nav.section)) nav.open();
+      if (nav.view === "task" && (before[0] !== "task" || before[1] !== nav.task || before[2] !== nav.section ||
+                                  before[3] !== nav.list)) nav.open();     // a List switch: the cards still open
       nav.show();
       if (!fromAddress && address() !== nav.hash()) {
         try { location.hash = nav.hash(); } catch (e) { /* the host keeps the address: the page still works */ }
@@ -676,7 +693,7 @@
   back.addEventListener("click", () => nav.go({ view: "home", list: false }));
   bar.appendChild(back);
   bar.appendChild(el("span", { id: "task-title", "class": "task-title" }));
-  bar.appendChild(el("span", { id: "position", "class": "position" }));
+  bar.appendChild(el("span", { id: "position", "class": "position", "aria-live": "polite" }));
   const prev = el("button", { type: "button", id: "prev", "class": "small", "aria-label": "The card before" }, "‹");
   prev.addEventListener("click", () => nav.step(-1));
   bar.appendChild(prev);
