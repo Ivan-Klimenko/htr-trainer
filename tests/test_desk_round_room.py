@@ -6,6 +6,7 @@ page shows exactly the box; regions stay single files; the cap counts sheets. A 
 desk lines. A line on the desk only through a round gets its reading card (and a choice card) but no cut fix card.
 Render compares every box's pixels with the line picture, on the sheet and as shown, and every document card's pictures.
 """
+import hashlib
 import io
 import json
 import math
@@ -535,3 +536,77 @@ def test_a_held_document_says_its_lines_are_held(live, capsys, monkeypatch):
     folder = _built(live, capsys)
     cards = [c for c in _cards(folder)["cards"] if c["kind"] == "document" and c["section"] == desk.HELD]
     assert cards and all(c["no_pictures"] == desk.HELD_DOC_LINES and c["pictures"] == [] for c in cards)
+
+
+# --- Release 38 fix: sheets within the picture budget (2026-12-13) -----------------------------------------------------
+# Real line pictures are bigger than the fixtures': a dry real-desk build had a 24-picture sheet of 8.8 MB, over the
+# budget of 8 MB a picture. Noisy pictures (PNG barely compresses noise) stand in for them.
+
+def _noise_png(seed, w=1400, h=240):
+    import io
+    import random
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.frombytes("RGB", (w, h), random.Random(seed).randbytes(w * h * 3)).save(out, format="PNG")
+    return out.getvalue()
+
+
+@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
+def test_sheets_close_at_the_byte_target_and_stay_within_the_budget(live, capsys, monkeypatch):
+    """desk: Line pictures in sheets"""
+    from ghtr import desk, desk_production
+
+    assert desk.SHEET_BYTES_MAX == desk_production.DESK_BUDGET["picture_bytes"]
+    assert desk.SHEET_BYTES <= desk.SHEET_BYTES_MAX * 3 // 4
+    one = len(_noise_png("x"))
+    assert one * desk.SHEET_SIZE > desk.SHEET_BYTES_MAX            # 24 of these would pass the budget
+    monkeypatch.setattr(desk, "screen_png", lambda data: _noise_png(hashlib.sha256(data).hexdigest()))
+    folder = _built(live, capsys)                                     # refused before: a sheet over the budget
+    sheets = sorted((folder / "pictures").glob("sheet-*.png"))
+    lines = {c["line_id"] for c in _cards(folder)["cards"] if c.get("line_id")}
+    assert one * len(lines) > desk.SHEET_BYTES_MAX                     # one sheet of them all would pass it
+    assert len(sheets) >= 2 and all(p.stat().st_size <= desk.SHEET_BYTES_MAX for p in sheets)
+    record = json.loads((folder / "desk.json").read_text(encoding="utf-8"))
+    assert set(record["sheet_groups"]) == lines
+    assert desk.render(folder)["problems"] == []
+
+
+@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
+def test_a_sheet_over_the_budget_after_encoding_is_split(monkeypatch):
+    """desk: Line pictures in sheets"""
+    from ghtr import desk
+
+    pictures = [(f"line{i}", _noise_png(i)) for i in range(5)]
+    monkeypatch.setattr(desk, "SHEET_BYTES_MAX", int(len(pictures[0][1]) * 2.5))   # the estimate said one sheet
+    sheets, boxes = desk.pack_sheets([pictures])
+    assert len(sheets) >= 3 and all(len(v) <= desk.SHEET_BYTES_MAX for v in sheets.values())
+    assert set(boxes) == {i for i, _ in pictures} and {b["sheet"] for b in boxes.values()} == set(sheets)
+    order = [i for i, _ in sorted(boxes.items(), key=lambda kv: (list(sheets).index(kv[1]["sheet"]), kv[1]["y"]))]
+    assert order == [i for i, _ in pictures]                          # the build's order kept across the split
+
+
+@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
+def test_sheet_assignment_by_bytes_keeps_staying_lines(monkeypatch):
+    """desk: Line pictures in sheets"""
+    from ghtr import desk
+
+    monkeypatch.setattr(desk, "SHEET_BYTES", 1000)
+    sizes = {f"l{i:02d}": 300 for i in range(9)}
+    first = desk.assign_sheets(list(sizes), None, sizes)
+    assert [len(v) for v in first.values()] == [3, 3, 3]              # closed at the byte target, not at 24
+    before = {i: g for g, ids in first.items() for i in ids}
+    leaving = "l04"
+    ids = [i for i in sizes if i != leaving] + ["new"]
+    again = desk.assign_sheets(ids, before, {**sizes, "new": 300})
+    groups = {g: v for g, v in again.items()}
+    kept = [v for v in groups.values() if leaving not in v and "new" not in v]
+    assert sorted(map(tuple, kept)) == sorted(tuple(v) for v in first.values() if leaving not in v)
+    assert any("new" in v and set(v) - {"new"} == set(first[before[leaving]]) - {leaving} for v in groups.values())
+    grown = {**sizes, "l00": 900}                                     # its sheet must split: only it changes
+    third = desk.assign_sheets(list(sizes), before, grown)
+    assert all(sum(grown[i] for i in v) <= 1000 or len(v) == 1 for v in third.values())
+    for g, members in first.items():
+        if "l00" not in members:
+            assert members in third.values()
