@@ -1,0 +1,389 @@
+"""The desk, organised by task (change desk-organize, release 37; the owner, 2026-12-13: "can we organize HTR desk? The
+previous version had sections with tasks and the buttons for showing exact tasks." and, to the proposal, "yes to all").
+
+The page opens on its tasks (Read a line, Fix a cut, Document, Pick the variant, Messages), each with its open count; a
+row of section buttons narrows every task; the choice is kept in the page address. A task opens one card at a time
+("N of M", "‹ Tasks"); a save that finishes the card opens the next; a note stays; the end says "All done in this
+task"; a "List" switch shows the task at once and "#all" the whole desk. One card per document holds the script
+question and the tag, each button saving under its old key. Render walks every task and checks every count. The
+page's title is the page record's; the publish set keeps within the page's 512-file cap.
+"""
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from test_desk_production import _desk, _page_set, made_live  # noqa: F401
+from test_full_desk_page import CAPTURE, PHONE, _built, _cards, _synced, live  # noqa: F401
+
+TASK_KINDS = {"read": ("read", "recheck", "testread"), "cut": ("cutfix",), "document": ("document",),
+              "choice": ("choice",), "messages": ("msg",)}
+COUNT_FROM, COUNT_TO = "const OPEN_ONLY = '[data-status=\"open\"]';", "const OPEN_ONLY = '';"
+NEXT_FROM, NEXT_TO = "nav.finished(node);", ""
+pytestmark = pytest.mark.xfail(reason="tests-first: release 37, desk-organize (2026-12-13)")
+KEY_FROM, KEY_TO = 'key: (button.card || card.card) + "/" + card.about', 'key: card.kind + "/" + card.about'
+
+
+def _open_page(folder, address=""):
+    """The page in a phone-width browser with a recording store, at `address` (the part after #)."""
+    from contextlib import contextmanager
+
+    from ghtr import desk
+
+    @contextmanager
+    def opened():
+        with desk.playwright_session() as p:
+            b = desk.browser(p)
+            page = b.new_context(viewport=PHONE).new_page()
+            page.add_init_script(CAPTURE)
+            page.goto((folder / "index.html").resolve().as_uri() + (f"#{address}" if address else ""))
+            page.wait_for_function("window.__deskReady === true")
+            try:
+                yield page
+            finally:
+                b.close()
+    return opened()
+
+
+def _open_counts(data, section="All"):
+    out = {t: 0 for t in TASK_KINDS}
+    for card in data["cards"]:
+        if card.get("status") == "open" and (section == "All" or card["section"] == section):
+            out[card["task"]] += 1
+    return out
+
+
+def _shown_counts(page):
+    return page.eval_on_selector_all("#home [data-task]", "els => Object.fromEntries(els.map(e => [e.dataset.task, "
+                                                          "e.querySelector('.n') ? Number(e.querySelector('.n')"
+                                                          ".innerText) : null]))")
+
+
+def _visible_cards(page):
+    return page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
+                                              ".map(e => e.dataset.card)")
+
+
+def _order(data, task, section="All"):
+    return [c["id"] for c in data["cards"] if c.get("status") == "open" and c["task"] == task
+            and (section == "All" or c["section"] == section)]
+
+
+def _finish(page, card):
+    """Save the visible card with the button that finishes it."""
+    sel = f'[data-card="{card["id"]}"]'
+    if card["kind"] == "choice":
+        page.click(f"{sel} button[data-choice]")
+    elif card["kind"] == "document":
+        page.click(f'{sel} button[data-label="Georgian"]')
+    elif card["kind"] == "cutfix":
+        page.click(f'{sel} button[data-label="Save cut"]')
+    else:
+        if not page.input_value(f'{sel} input[name="text"]'):
+            page.fill(f'{sel} input[name="text"]', "a")
+        page.click(f'{sel} .act button[data-label]:not([data-label="Save note"])')
+
+
+# --- Home: tasks with their counts -----------------------------------------------------------------------------------
+
+def test_home_lists_the_tasks_with_their_open_counts(live, capsys):
+    """desk: The desk opens on its tasks, each with its open count"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    assert {c["task"] for c in data["cards"]} <= set(TASK_KINDS)
+    for card in data["cards"]:
+        assert card["kind"] in TASK_KINDS[card["task"]], card["id"]
+    want = _open_counts(data)
+    assert want["read"] and want["document"]
+    with _open_page(folder) as page:
+        assert page.evaluate("document.getElementById('desk').dataset.view") == "home"
+        assert _visible_cards(page) == []                                   # done and open cards wait for a task
+        tasks = page.eval_on_selector_all("#home [data-task]", "els => els.map(e => [e.dataset.task, e.tagName])")
+        assert [t for t, _ in tasks] == list(TASK_KINDS)
+        shown = _shown_counts(page)
+        assert {t: n for t, n in shown.items() if t != "messages"} == {t: n for t, n in want.items() if t != "messages"}
+        for task, tag in tasks:
+            assert tag == ("BUTTON" if task == "messages" or want[task] else "SPAN"), (task, tag)
+        done = sum(1 for c in data["cards"] if c["status"] in ("done", "check"))
+        assert page.inner_text("#show-done") == f"Show done ({done})"
+
+
+def test_counts_follow_a_save_and_done_shows_on_request(live, capsys):
+    """desk: The desk opens on its tasks, each with its open count"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    want = _open_counts(data)
+    with _open_page(folder) as page:
+        page.click('#home [data-task="read"]')
+        first = _order(data, "read")[0]
+        _finish(page, next(c for c in data["cards"] if c["id"] == first))
+        page.wait_for_function("id => document.querySelector(`[data-card=\"${id}\"]`).dataset.status === 'done'",
+                               arg=first)
+        page.click("#back")
+        assert _shown_counts(page)["read"] == want["read"] - 1
+        done = sum(1 for c in data["cards"] if c["status"] in ("done", "check")) + 1
+        assert page.inner_text("#show-done") == f"Show done ({done})"
+        page.click("#show-done")
+        assert page.evaluate("document.getElementById('desk').dataset.view") == "done"
+        assert sorted(_visible_cards(page)) == sorted(
+            [c["id"] for c in data["cards"] if c["status"] in ("done", "check")] + [first])
+
+
+def test_known_bad_a_task_count_that_counts_done_cards(live, capsys):
+    """desk: The desk opens on its tasks, each with its open count
+
+    Known-bad: a task count that counts done cards"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    assert COUNT_FROM in script
+    (folder / "desk.js").write_text(script.replace(COUNT_FROM, COUNT_TO), encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    assert any(p.startswith("task cut in section All: the page counts") for p in problems), problems[:5]
+
+
+# --- The section filter ------------------------------------------------------------------------------------------------
+
+def test_a_section_narrows_every_task_and_a_reload_keeps_it(live, capsys):
+    """desk: A section filter narrows every task"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    sections = sorted({c["section"] for c in data["cards"] if c["section"] != desk.MESSAGES}, key=desk.section_rank)
+    with _open_page(folder) as page:
+        shown = page.eval_on_selector_all("#home [data-section]", "els => els.map(e => e.dataset.section)")
+        assert shown == ["All", *sections]
+        section = next(s for s in sections if _open_counts(data, s)["read"] >= 1)
+        page.click(f'#home [data-section="{section}"]')
+        assert {t: n for t, n in _shown_counts(page).items() if t != "messages"} == {
+            t: n for t, n in _open_counts(data, section).items() if t != "messages"}
+        page.click('#home [data-task="read"]')
+        order = _order(data, "read", section)
+        assert _visible_cards(page) == order[:1]
+        address = page.evaluate("location.hash")
+        assert "task=read" in address and "section=" in address
+        page.reload()
+        page.wait_for_function("window.__deskReady === true")
+        assert page.evaluate("location.hash") == address
+        assert _visible_cards(page) == order[:1]
+        assert page.inner_text("#position") == f"1 of {len(order)}"
+        assert page.evaluate("window.__saves.length") == 0                   # the filter writes nothing
+
+
+# --- One card at a time -----------------------------------------------------------------------------------------------
+
+def test_one_card_at_a_time_save_opens_the_next(live, capsys):
+    """desk: One card at a time"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    by_id = {c["id"]: c for c in data["cards"]}
+    order = _order(data, "read")
+    assert len(order) >= 2
+    with _open_page(folder) as page:
+        page.click('#home [data-task="read"]')
+        for i in range(2):
+            assert page.inner_text("#position") == f"{i + 1} of {len(order)}"
+            assert _visible_cards(page) == [order[i]]
+            _finish(page, by_id[order[i]])
+            page.wait_for_function("t => document.getElementById('position').innerText === t",
+                                   arg=f"{i + 2} of {len(order)}")
+        assert _visible_cards(page) == [order[2]] if len(order) > 2 else True
+
+
+def test_a_note_stays_and_the_end_says_all_done(live, capsys):
+    """desk: One card at a time"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    by_id = {c["id"]: c for c in data["cards"]}
+    order = _order(data, "document")
+    with _open_page(folder) as page:
+        page.click('#home [data-task="document"]')
+        sel = f'[data-card="{order[0]}"]'
+        page.fill(f"{sel} textarea.note", "a note")
+        page.click(f'{sel} button[data-label="Save note"]')
+        page.wait_for_function("() => window.__saves.length === 1")
+        page.fill(f'{sel} input[name="tag"]', "hand")
+        page.fill(f'{sel} input[name="value"]', "one")
+        page.click(f'{sel} button[data-label="Save tag"]')
+        page.wait_for_function("() => window.__saves.length === 2")
+        assert _visible_cards(page) == [order[0]] and page.inner_text("#position") == f"1 of {len(order)}"
+        for i, card_id in enumerate(order):
+            _finish(page, by_id[card_id])
+            if i + 1 < len(order):
+                page.wait_for_function("t => document.getElementById('position').innerText === t",
+                                       arg=f"{i + 2} of {len(order)}")
+        page.wait_for_selector("#end", state="visible")
+        assert page.inner_text("#end").startswith("All done in this task")
+        assert _visible_cards(page) == []
+        page.click("#back")
+        assert page.evaluate("document.getElementById('desk').dataset.view") == "home"
+        assert _shown_counts(page)["document"] == 0
+
+
+def test_the_list_switch_shows_the_task_at_once(live, capsys):
+    """desk: One card at a time"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    order = _order(data, "read")
+    with _open_page(folder) as page:
+        page.click('#home [data-task="read"]')
+        page.click("#list-switch")
+        assert _visible_cards(page) == order
+        assert "list=1" in page.evaluate("location.hash")
+        page.click("#list-switch")
+        assert _visible_cards(page) == order[:1]
+    with _open_page(folder, "view=all") as page:                      # the whole desk as one list
+        assert sorted(_visible_cards(page)) == sorted(c["id"] for c in data["cards"])
+
+
+def test_known_bad_a_save_that_does_not_open_the_next_card(live, capsys):
+    """desk: One card at a time
+
+    Known-bad: a save that does not open the next card"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    assert NEXT_FROM in script
+    (folder / "desk.js").write_text(script.replace(NEXT_FROM, NEXT_TO), encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    assert any(p.startswith("task read: the save on ") and "did not open the next card" in p for p in problems), \
+        problems[:5]
+
+
+# --- One card per document --------------------------------------------------------------------------------------------
+
+def test_one_document_card_saves_both_keys_as_before(live, capsys):
+    """desk: One card per document"""
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    kinds = [c["kind"] for c in data["cards"]]
+    assert "doctag" not in kinds and "script" not in kinds
+    docs = [c for c in data["cards"] if c["kind"] == "document"]
+    assert docs and len(docs) == len({c["document"] for c in docs})            # one card per document
+    card = docs[0]
+    doc, sel = card["about"], f'[data-card="{card["id"]}"]'
+    with _open_page(folder, "view=all") as page:
+        page.fill(f"{sel} input[name='tag']", "hand")
+        page.fill(f"{sel} input[name='value']", "one")
+        page.click(f'{sel} button[data-label="Save tag"]')
+        page.fill(f"{sel} textarea.note", "a note")
+        page.click(f'{sel} button[data-label="Save note"]')
+        page.wait_for_function("() => window.__saves.length === 2")
+        assert page.eval_on_selector(sel, "e => e.dataset.status") == "open"      # a tag does not finish it
+        page.click(f'{sel} button[data-label="Georgian"]')
+        page.wait_for_function("() => window.__saves.length === 3")
+        saves = page.evaluate("window.__saves")
+        assert page.eval_on_selector(sel, "e => e.dataset.status") == "done"
+    assert [(s["collection"], s["key"], s["kind"]) for s in saves] == [
+        ("tags", f"doctag/{doc}", "doctag"), ("notes", f"doctag/{doc}", "doctag"), ("taps", f"script/{doc}", "script")]
+    assert saves[0]["fields"] == {"tag": "hand", "value": "one"} and saves[2]["fields"] == {"choice": "yes"}
+
+
+def test_a_document_is_done_when_its_script_is_known(live, capsys):
+    """desk: One card per document"""
+    folder = _built(live, capsys, name="d1")
+    docs = [c for c in _cards(folder)["cards"] if c["kind"] == "document"]
+    assert len(docs) >= 2 and all(c["status"] == "open" for c in docs)
+    tapped, tagged = docs[0], docs[1]
+    at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    export = live["tmp"] / "doc_export.json"
+    export.write_text(json.dumps({"exported_at": at, "collections": {
+        "taps": [{"key": f"script/{tapped['about']}", "at": at, "fields": {"choice": "no"}}],
+        "tags": [{"key": f"doctag/{tagged['about']}", "at": at, "fields": {"tag": "hand", "value": "one"}}]}}),
+        encoding="utf-8")
+    _synced(live, export)
+    built = {c["id"]: c for c in _cards(_built(live, capsys, name="d2"))["cards"]}
+    assert built[tapped["id"]]["status"] == "done" and "no" in built[tapped["id"]]["done_what"]
+    assert built[tagged["id"]]["status"] == "open"                         # a tag alone leaves it open
+
+
+def test_a_desk_over_the_old_document_cards_counts_them_merged():
+    """desk: One card per document"""
+    from ghtr import desk
+
+    previous = {"cards": {"doctag/docA": {"section": desk.DOCUMENTS}, "script/docA": {"section": desk.DOCUMENTS}}}
+    now = {"document/docA": {"id": "document/docA", "section": desk.DOCUMENTS}}
+    sections = desk.sections_against(previous, now, [])
+    assert sections[desk.DOCUMENTS] == {"cards": 1, "in": 1, "out": 2, "merged": 2}
+    with pytest.raises(desk.DeskError, match="shrinks by 2 cards"):           # planted: the document card is missing
+        desk.sections_against(previous, {"document/docB": {"id": "document/docB", "section": desk.DOCUMENTS}}, [])
+
+
+def test_known_bad_a_document_save_under_a_new_key(live, capsys):
+    """desk: One card per document
+
+    Known-bad: a document save under a new key"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    assert KEY_FROM in script
+    (folder / "desk.js").write_text(script.replace(KEY_FROM, KEY_TO), encoding="utf-8")
+    problems = desk.render(folder)["problems"]
+    doc = next(c for c in _cards(folder)["cards"] if c["kind"] == "document")
+    assert f"{doc['id']}: the save's key document/{doc['about']} does not route to its card" in problems, problems[:5]
+
+
+# --- Render walks the tasks --------------------------------------------------------------------------------------------
+
+def test_render_walks_every_task_and_checks_every_count(live, capsys):
+    """desk: Render walks the tasks"""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    data = _cards(folder)
+    result = desk.render(folder)
+    assert result["problems"] == []
+    want = {t: n for t, n in _open_counts(data).items() if n and t != "messages"}
+    assert result["checked"]["walked"] == want
+    sections = {c["section"] for c in data["cards"] if c["section"] != desk.MESSAGES}
+    assert result["checked"]["sections"] == len(sections) + 1
+    assert result["checked"]["documents"] == sum(1 for c in data["cards"] if c["kind"] == "document")
+
+
+def test_screenshots_add_the_home_screen(live, capsys):
+    """desk: Render walks the tasks"""
+    folder = _built(live, capsys)
+    out = live["tmp"] / "shots"
+    code, text = _desk(live, capsys, "screenshots", folder.name, "--out", str(out))
+    assert code == 0, text
+    names = {x["file"] for x in json.loads((out / "screenshots.json").read_text(encoding="utf-8"))}
+    assert {"home-light.png", "home-dark.png", "document-light.png"} <= names
+
+
+# --- Technical: the title and the file cap -------------------------------------------------------------------------------
+
+def test_the_page_title_is_the_page_record_s(live, capsys):
+    """desk: The page's title is the page's own"""
+    from ghtr import desk_production
+
+    folder = _built(live, capsys, name="d1")
+    assert f"<title>{desk_production.DEFAULT_TITLE}</title>" in (folder / "index.html").read_text(encoding="utf-8")
+    assert desk_production.DEFAULT_TITLE == "Georgian HTR Desk"
+    from test_desk_production import SLUG, URL, WORDS
+    code, out = _desk(live, capsys, "page", "set", "--slug", SLUG, "--url", URL, "--owner-words", WORDS,
+                      "--title", "A made-up title")
+    assert code == 0, out
+    again = _built(live, capsys, name="d2")
+    html = (again / "index.html").read_text(encoding="utf-8")
+    assert "<title>A made-up title</title>" in html and html.count("<title>") == 1
+    assert json.loads((again / "build.json").read_text(encoding="utf-8"))["inputs"]["title"] == "A made-up title"
+
+
+def test_the_publish_set_removes_first_and_keeps_within_the_cap(live, capsys, monkeypatch):
+    """desk: The publish set keeps within the page's file cap"""
+    from ghtr import desk_production
+
+    folder = _built(live, capsys, name="d1")
+    assert _desk(live, capsys, "render", "d1")[0] == 0
+    assert _page_set(live, capsys)[0] == 0
+    assert _desk(live, capsys, "publish-set", "d1")[0] == 0
+    publish = json.loads((folder / "publish.json").read_text(encoding="utf-8"))
+    assert publish["cap"] == desk_production.PAGE_FILE_CAP == 512 and publish["remove_with_call"] == 0
+    files = len(publish["files"])
+    monkeypatch.setattr(desk_production, "PAGE_FILE_CAP", files - 1)          # planted: a cap the page passes
+    code, out = _desk(live, capsys, "publish-set", "d1")
+    assert code != 0 and f"{files} files after call {len(publish['calls'])}" in out and f"cap of {files - 1}" in out
