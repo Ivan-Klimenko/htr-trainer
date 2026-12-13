@@ -12,7 +12,8 @@ would need more than two sheets beyond a fresh packing). Every card that showed 
 picture's box in it (x, y, w, h, the sheet's size); each line's own picture hash SHALL be recorded apart at build
 (desk.json `line_pictures`, from the line's picture, not by the packing) and checked by render and publish-set. The page
 SHALL show exactly that box of the sheet at the picture's shape (a ratio box, no stretch, no neighbour or gap
-visible). Region pictures (the cut fix's page under
+visible), the sheet placed by pixels from the frame's laid-out width and again when that width changes (release 38 fix:
+percentage offsets drifted most of a pixel on tall sheets). Region pictures (the cut fix's page under
 the drag box) stay one file each. The page's file cap and the budget SHALL count sheets, naming the counts (sheets, line
 pictures, regions, page files). Saves and routes are unchanged.
 
@@ -22,7 +23,7 @@ pictures, regions, page files). Saves and routes are unchanged.
   `test_the_cap_counts_sheets_and_names_the_counts`, `test_known_bad_a_page_that_shows_the_neighbour`,
   `test_known_bad_two_lines_swap_their_boxes`, `test_a_line_leaving_changes_only_its_own_sheet`,
   `test_sheets_close_at_the_byte_target_and_stay_within_the_budget`, `test_a_sheet_over_the_budget_after_encoding_is_split`,
-  `test_sheet_assignment_by_bytes_keeps_staying_lines`,
+  `test_sheet_assignment_by_bytes_keeps_staying_lines`, `test_a_short_line_low_on_a_tall_sheet_is_placed_to_the_pixel`,
   `test_known_bad_a_sheet_box_that_is_not_the_line`.
 
 #### Scenario: Known-bad: a page that shows the neighbour
@@ -67,7 +68,8 @@ missing from the hints is shown "being refreshed" and listed for a refresh, as b
 ### Requirement: Render checks every picture
 `desk render` SHALL check every line's box once (the sheet's pixels in the box against the line's own recorded hash),
 picture the node in place at its own size in a wide window and compare the shown pixels with the box (no neighbour
-row), check every picture frame's shape, offset and the sheet's height at phone width, and check every document card's pictures the same way. It
+row), check every picture frame's shape, offset and the sheet's height at phone width within 0.5 px (under the 8 px white
+gap, so no neighbour can show), and check every document card's pictures the same way. It
 reports its counts. `desk screenshots` still works.
 
 - **Source:** the proposal, item 4 ("yes", 2026-12-13).

@@ -998,6 +998,12 @@ def render(folder):
                                   "files": rendered_files, "desk_json": rendered_desk})
 
 
+# A frame's shape, offsets and sheet size at a phone's width may differ from its box by at most this many pixels: under
+# the white gap between two pictures (SHEET_GAP), so no neighbour can show (release 38 fix)
+FRAME_TOLERANCE = 0.5
+# every shown picture frame placed by pixels for its present width (the page's ResizeObserver; release 38 fix)
+PLACED = """() => [...document.querySelectorAll('.sheetpic')].every(f => !f.offsetWidth
+  || f.dataset.placed === 'by percentages' || f.dataset.placed === String(f.getBoundingClientRect().width))"""
 FRAMES = """() => [...document.querySelectorAll('.card .sheetpic')].map(f => {
   const r = f.getBoundingClientRect(), i = f.querySelector('img').getBoundingClientRect();
   return {card: f.closest('.card').dataset.card, box: f.dataset.box.split(',').map(Number),
@@ -1090,13 +1096,15 @@ def picture_checks(b, folder, page_cards):
     problems += wrong
     cards = [c for c in page_cards["cards"] if c.get("kind") == "document"]
     widest = max([box["w"] for _, box in first.values()] + [PHONE["width"]])
-    context = b.new_context(viewport={"width": widest + 200, "height": 900})
+    tallest = max([box["h"] for _, box in first.values()] + [700])
+    context = b.new_context(viewport={"width": widest + 200, "height": tallest + 200})   # each frame whole in view
     page = context.new_page()
     page.goto(folder.joinpath("index.html").resolve().as_uri() + ALL_VIEW)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
     # every frame at its picture's own size, and done cards at full opacity (the page dims them a little)
     page.add_style_tag(content="main{max-width:none} .card{opacity:1 !important}")
     page.wait_for_function("[...document.images].every(i => i.complete)")
+    page.wait_for_function(PLACED)
 
     def same(sel, i, box):
         want = crop(box)
@@ -1125,6 +1133,7 @@ def picture_checks(b, folder, page_cards):
     page.goto(folder.joinpath("index.html").resolve().as_uri() + ALL_VIEW)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
     page.wait_for_function("[...document.images].every(i => i.complete)")
+    page.wait_for_function(PLACED)
     frames = page.evaluate(FRAMES)
     context.close()
     for f in frames:
@@ -1132,7 +1141,7 @@ def picture_checks(b, folder, page_cards):
         k = f["frame"][0] / w if w else 0
         want = [w * k, h * k, -x * k, -y * k, sheet_w * k, sheet_h * k]
         got = [f["frame"][0], f["frame"][1], *f["img"]]
-        if not k or not f["frame"][1] or any(abs(a - b) > 0.5 for a, b in zip(got[1:], want[1:])):
+        if not k or not f["frame"][1] or any(abs(a - b) > FRAME_TOLERANCE for a, b in zip(got[1:], want[1:])):
             problems.append(f"{f['card']}: a picture frame is not its box's shape ({[round(v, 1) for v in got]}, "
                             f"its box gives {[round(v, 1) for v in want]})")
     return {"sheet boxes": len(first), "document pictures": pictures, "frames": len(frames)}, problems
@@ -1642,6 +1651,7 @@ def screenshots(folder, out):
                     page.evaluate(f"location.hash = {json.dumps(ALL_VIEW)}")
                     page.wait_for_function("document.getElementById('desk').dataset.view === 'all'")
                 page.wait_for_function("[...document.images].every(i => i.complete)")
+                page.wait_for_function(PLACED)
                 page.wait_for_timeout(100)
                 name = f"top-{scheme}.png"
                 _shoot(page, work / name)

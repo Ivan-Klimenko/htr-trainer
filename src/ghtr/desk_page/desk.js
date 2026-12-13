@@ -222,6 +222,23 @@
   // --- A line picture: its box of a sheet (release 38) ---------------------------------------------------------------
   // The frame has at most the picture's size and, by its ratio box, the picture's shape; the sheet inside is scaled
   // with it and moved so that only the box shows (the white gap between two pictures keeps a neighbour out at any scale).
+  // The sheet is placed by pixels from the frame's laid-out width, again whenever that width changes (release 38 fix:
+  // a percentage top resolves against the frame's rounded height times y/h, and drifted most of a pixel on tall
+  // sheets); the percentages stay as the first placement and where ResizeObserver is missing.
+  function placeSheet(frame) {
+    const p = frame._box, img = frame._img;
+    const width = frame.getBoundingClientRect().width;
+    if (!width) return;
+    const k = width / p.w;
+    img.style.width = (p.sheet_w * k) + "px";
+    img.style.height = (p.sheet_h * k) + "px";
+    img.style.left = (-p.x * k) + "px";
+    img.style.top = (-p.y * k) + "px";
+    frame.dataset.placed = String(width);
+  }
+  const sheetSizes = typeof ResizeObserver === "function"
+    ? new ResizeObserver(entries => { for (const e of entries) placeSheet(e.target); }) : null;
+
   function sheetPicture(p, alt) {
     if (typeof p === "string") return el("img", { src: p, alt: alt });
     const frame = el("span", { "class": "sheetpic", "data-box": [p.x, p.y, p.w, p.h, p.sheet_w, p.sheet_h].join(",") });
@@ -235,6 +252,10 @@
     img.style.top = (-p.y / p.h * 100) + "%";
     shape.appendChild(img);
     frame.appendChild(shape);
+    frame._box = p;
+    frame._img = img;
+    if (sheetSizes) sheetSizes.observe(frame);
+    else frame.dataset.placed = "by percentages";
     return frame;
   }
 

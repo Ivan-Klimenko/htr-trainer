@@ -19,7 +19,7 @@ from test_full_desk_page import PHONE, _built, _cards, _hints, live  # noqa: F40
 
 
 
-NEIGHBOUR_FROM = 'img.style.top = (-p.y / p.h * 100) + "%";'
+NEIGHBOUR_FROM = 'img.style.top = (-p.y * k) + "px";'
 DOCPICS_FROM = "for (const p of card.pictures || []) pics.appendChild(sheetPicture(p, card.title));"
 WIDE = {"width": 1800, "height": 1000}
 
@@ -152,7 +152,7 @@ def test_known_bad_a_page_that_shows_the_neighbour(live, capsys):
     folder = _built(live, capsys)
     script = (folder / "desk.js").read_text(encoding="utf-8")
     assert NEIGHBOUR_FROM in script
-    (folder / "desk.js").write_text(script.replace(NEIGHBOUR_FROM, 'img.style.top = "0";'), encoding="utf-8")
+    (folder / "desk.js").write_text(script.replace(NEIGHBOUR_FROM, 'img.style.top = "0px";'), encoding="utf-8")
     problems = desk.render(folder)["problems"]
     shifted = {c["id"] for c in _cards(folder)["cards"] if c.get("picture") and c["picture"]["y"] > 0}
     named = {p.split(": ", 1)[0] for p in problems if p.endswith(": the picture shown is not its line picture")}
@@ -456,7 +456,7 @@ def test_known_bad_a_squashed_sheet_inside_the_card(live, capsys):
     folder = _built(live, capsys)
     html = (folder / "index.html").read_text(encoding="utf-8")
     assert SQUASH_FROM in html
-    (folder / "index.html").write_text(html.replace(SQUASH_FROM, SQUASH_FROM + "\n.card .sheetpic img{height:100%}"),
+    (folder / "index.html").write_text(html.replace(SQUASH_FROM, SQUASH_FROM + "\n.card .sheetpic img{height:100% !important}"),
                                        encoding="utf-8")
     problems = desk.render(folder)["problems"]
     assert any("a picture frame is not its box's shape" in p for p in problems), problems[:5]
@@ -630,7 +630,6 @@ def _tall_then_short():
     return picture
 
 
-@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets placed by pixels (2026-12-13)")
 def test_a_short_line_low_on_a_tall_sheet_is_placed_to_the_pixel(live, capsys, monkeypatch):
     """desk: Line pictures in sheets"""
     from ghtr import desk
@@ -650,4 +649,5 @@ def test_a_short_line_low_on_a_tall_sheet_is_placed_to_the_pixel(live, capsys, m
         k = f["frame"][0] / w
         worst = max([worst] + [abs(a - b) for a, b in zip(f["img"], [-x * k, -y * k, sheet_w * k, sheet_h * k])])
     assert worst <= 0.1, worst
+    assert desk.FRAME_TOLERANCE <= 0.5 < desk.SHEET_GAP                 # the shape check: under the white gap
     assert desk.render(folder)["problems"] == []
