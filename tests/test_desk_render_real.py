@@ -26,18 +26,18 @@ def _put_page_data(folder, data):
     page.write_text(html[:start] + text + html[end:], encoding="utf-8")
 
 
-def _edge_card(folder):
+def _edge_card(folder, nth=0, beyond=-1):
     """A cut fix whose first corner is its box's top right one, a pixel inside its picture's right edge (as the real
-    desk's six cards: a box saved to the edge of its picture)."""
+    desk's six cards: a box saved to the edge of its picture), or `beyond` pixels past it."""
     from PIL import Image
 
     data = _page_data(folder)
-    card = next(c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region"))
+    card = [c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region")][nth]
     with Image.open(folder / card["region"]) as im:
         width = im.size[0]
     f = card["frame"]
     bound = f["left"] + (width - 1) / f["scale"]
-    right = int(bound) - 1
+    right = int(bound) + beyond
     xs = sorted(card["corners"], key=lambda p: (p[0], p[1]))
     left_pair, right_pair = sorted(xs[:2], key=lambda p: p[1]), sorted(xs[2:], key=lambda p: p[1])
     tl, bl = left_pair
@@ -47,7 +47,6 @@ def _edge_card(folder):
     return card, bound
 
 
-@pytest.mark.xfail(reason="tests-first: release 39 fix, the real-desk render (2026-12-14)")
 def test_the_drag_goes_inwards_and_expects_the_pages_own_hold(live, capsys):
     """desk: Render drags every box and taps every variant
 
@@ -62,6 +61,7 @@ def test_the_drag_goes_inwards_and_expects_the_pages_own_hold(live, capsys):
     result = desk.render(folder)
     assert not [p for p in result["problems"] if "drag box saved corners" in p], result["problems"][:5]
     assert not result["problems"], result["problems"][:5]
+    assert result["checked"]["drags held at the picture's edge"] == 0          # the inward drag moves it whole
     cuts = [c for c in _page_data(folder)["cards"] if c["kind"] == "cutfix" and c.get("region")]
     assert result["checked"]["dragged"] == len(cuts)
 
@@ -99,7 +99,6 @@ SLOW_STORE = """<script>(() => { const s = window.deskStore; if (!s) return; con
 <script src="store.js"></script>"""
 
 
-@pytest.mark.xfail(reason="tests-first: release 39 fix, the real-desk render (2026-12-14)")
 def test_a_slow_save_still_reaches_the_store(live, capsys):
     """desk: Render drags every box and taps every variant
 
@@ -117,9 +116,9 @@ def test_a_slow_save_still_reaches_the_store(live, capsys):
 
 
 def _many_cut_cards(folder, n):
-    """N more open cut fix cards of one shape (copies of an open one, each its own id and line)."""
+    """N more cut fix cards of one shape (copies of an open one, each its own id and line)."""
     data = _page_data(folder)
-    base = next(c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region") and c["status"] == "open")
+    base = next(c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region"))
     for i in range(n):
         copy = json.loads(json.dumps(base))
         copy["id"], copy["about"] = f"{base['id']}-copy{i}", f"{base['about']}-copy{i}"
@@ -128,7 +127,6 @@ def _many_cut_cards(folder, n):
     return data
 
 
-@pytest.mark.xfail(reason="tests-first: release 39 fix, the real-desk render (2026-12-14)")
 def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
     """desk: Render drags every box and taps every variant
 
@@ -150,5 +148,50 @@ def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
     assert result["checked"]["dragged"] == by_pointer < len(cuts)
     assert result["checked"]["cut saves"] == len(cuts)
     assert all(v <= desk.RENDER_PER_SHAPE for v in result["checked"]["walked by pointer"].values())
-    assert result["checked"]["walked"]["cut"] == sum(1 for c in cuts if c["status"] == "open")
+    assert result["checked"]["walked"].get("cut", 0) == sum(1 for c in cuts if c["status"] == "open")
+    walked, pointer = result["checked"]["walked"], result["checked"]["walked by pointer"]
+    assert any(walked[t] > pointer[t] for t in walked)                          # steps by the page's own buttons
+    choices = [c for c in data["cards"] if c["kind"] == "choice"]
+    assert result["checked"]["choice saves"] == len(choices) > result["checked"]["tapped"]
     assert set(result["seconds"]) >= {"cards", "pictures", "walk"}
+
+
+def test_every_card_shape_gets_the_pointer():
+    """desk: Render drags every box and taps every variant
+
+    The pointer sample holds the first cards of every shape: a turned box beside level ones, a box whose first corner
+    is its bottom right one, a done card beside open ones (the six real cards were turned round lines)."""
+    from ghtr import desk
+
+    def cut(i, corners, status="open"):
+        return {"id": f"c{i}", "status": status, "corners": corners}
+
+    level = [[0, 0], [100, 0], [100, 10], [0, 10]]
+    cards = [cut(i, level) for i in range(2 * desk.RENDER_PER_SHAPE)]
+    cards += [cut(90, [[20, 0], [30, 0], [30, 100], [20, 100]]),             # turned, first corner top left
+              cut(91, [[100, 10], [0, 10], [0, 0], [100, 0]]),               # level, first corner bottom right
+              cut(92, level, "done")]
+    sample = desk.pointer_sample(cards, desk.cut_shape)
+    assert {"c90", "c91", "c92"} <= sample
+    assert len(sample) == desk.RENDER_PER_SHAPE + 3
+
+
+def test_known_bad_a_wrong_step_late_in_a_task_is_named(live, capsys):
+    """desk: Render drags every box and taps every variant
+
+    The steps after the first RENDER_PER_SHAPE of a task are walked inside the page with the same reads: a page that
+    says the wrong "N of M" late in the task is named at that step."""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    data = _page_data(folder)
+    read = [c for c in data["cards"] if c.get("task") == "read" and c["status"] == "open"]
+    assert len(read) > desk.RENDER_PER_SHAPE + 1
+    script = (folder / "desk.js").read_text(encoding="utf-8")
+    jump = desk.RENDER_PER_SHAPE
+    said = '(nav.index + 1) + " of " + nav.queue.length'
+    assert script.count(said) == 1
+    (folder / "desk.js").write_text(script.replace(
+        said, f'(nav.index + (nav.index === {jump + 1} ? 2 : 1)) + " of " + nav.queue.length'), encoding="utf-8")
+    problems = desk.render(folder)["problems"]                  # step jump + 1 is the first walked in the page
+    assert f"task read: the save on {read[jump]['id']} did not open the next card" in problems, problems[:5]

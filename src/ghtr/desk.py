@@ -7,6 +7,7 @@ saved answer from the ledger (via the catalogue). Lines are named by section →
 """
 import json
 import shutil
+import time
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -70,6 +71,11 @@ NO_REGION = ("This line's picture is a fixed crop from the old test, with no pla
              "moved here. If it is wrong, say so in the note.")
 DOUBT = "\u2047"                    # the illegible mark (render's "??" question, release 36)
 DRAG = (24, 18)                     # render's drag of every box: the first corner, in CSS pixels (inwards)
+# Release 39 fix (the real desk, 1,333 cards in ~75 minutes): render's pointer drags, taps and walk steps go to the first
+# RENDER_PER_SHAPE cards of each card shape; every other card's save is made by its own button on the page and checked
+# the same way. A save is waited for SAVE_WAIT_MS (a shared server's browser is slow; 5 s missed four saves).
+RENDER_PER_SHAPE = 3
+SAVE_WAIT_MS = 30000
 
 
 class DeskError(Exception):
@@ -1001,11 +1007,16 @@ def render(folder):
         wide = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
         tally = page.evaluate("Object.fromEntries([...document.querySelectorAll('#tally [data-tally]')]"
                               ".map(e => [e.dataset.tally, Number(e.querySelector('.n').innerText)]))")
+        started = time.monotonic()
         checked, acted = interact(page, cards, page_cards.get("kinds") or {})
+        walk = checked.pop("walk seconds", 0.0)
+        seconds = {"cards": round(time.monotonic() - started - walk, 1), "walk": walk, "pictures": 0.0}
         if any(isinstance(c.get("picture"), dict) for c in cards.values()):      # sheets (release 38)
+            started = time.monotonic()
             shown, more = picture_checks(b, folder, page_cards)
             checked.update(shown)
             acted += more
+            seconds["pictures"] = round(time.monotonic() - started, 1)
         b.close()
     rendered = [f["id"] for f in found]
     problems = [f"{i}: not rendered" for i in sorted(set(data["cards"]) - set(rendered))]
@@ -1033,7 +1044,7 @@ def render(folder):
         problems.append(f"the page's script failed: {'; '.join(errors)}")
     return _write_render(folder, {"rendered": rendered, "problems": problems,
                                   "shown": {f["id"]: f["text"] for f in found}, "checked": checked,
-                                  "files": rendered_files, "desk_json": rendered_desk})
+                                  "seconds": seconds, "files": rendered_files, "desk_json": rendered_desk})
 
 
 # A frame's shape, offsets and sheet size at a phone's width may differ from its box by at most this many pixels: under
@@ -1054,6 +1065,24 @@ IN_PLACE = """([sel, i]) => { const f = document.querySelectorAll(sel)[i]; if (!
   f.style.left = (Math.ceil(r.left) - r.left) + 'px'; f.style.top = (Math.ceil(r.top) - r.top) + 'px';
   return true; }"""
 RESTORE = """([sel, i]) => { const f = document.querySelectorAll(sel)[i]; f.style.left = ''; f.style.top = ''; }"""
+# Release 39 fix: the frames that lie whole in the window, each moved by less than a pixel onto whole pixels (as
+# IN_PLACE), pictured in one shot and cut out of it, then put back; the window is SHOT_HEIGHT pixels tall
+SHOT_HEIGHT = 2400
+# (a frame under the page's sticky bars is not whole in the window: the shot starts below them)
+PLACE_SHOWN = """(items) => { const out = [], vh = window.innerHeight, vw = window.innerWidth;
+  window.__stuck = window.__stuck || [...document.querySelectorAll('body *')].filter((e) =>
+    ['sticky', 'fixed'].includes(getComputedStyle(e).position));
+  const cover = Math.max(0, ...window.__stuck.map((e) => e.getBoundingClientRect().bottom));
+  for (const [key, sel, i] of items) { const f = document.querySelectorAll(sel)[i];
+    if (!f) { out.push([key, null]); continue; }
+    f.style.left = '0px'; f.style.top = '0px'; const r = f.getBoundingClientRect();
+    if (r.top < cover + 1 || r.bottom > vh - 1 || r.left < 0 || r.right > vw - 1) {
+      f.style.left = ''; f.style.top = ''; continue; }
+    f.style.left = (Math.ceil(r.left) - r.left) + 'px'; f.style.top = (Math.ceil(r.top) - r.top) + 'px';
+    const q = f.getBoundingClientRect(); out.push([key, [q.left, q.top, q.width, q.height]]); }
+  return out; }"""
+UNPLACE = """(items) => { for (const [sel, i] of items) { const f = document.querySelectorAll(sel)[i];
+  if (f) { f.style.left = ''; f.style.top = ''; } } }"""
 
 
 def _shown_pixels(page, sel, i):
@@ -1070,6 +1099,39 @@ def _shown_pixels(page, sel, i):
     finally:
         page.evaluate(RESTORE, [sel, i])
     return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def _shown_frames(page, items):
+    """[(key, frame selector, index)] in the page's order -> {key: the frame's pixels as drawn (or None)}: the frames
+    whole in the window after scrolling the first pending one to its top are pictured in one shot (PLACE_SHOWN); a
+    frame that cannot lie whole in the window is pictured alone (_shown_pixels)."""
+    import io
+
+    from PIL import Image
+
+    pending, out = list(items), {}
+    while pending:
+        key, sel, i = pending[0]
+        page.evaluate("([s, i]) => { const f = document.querySelectorAll(s)[i]; if (f) { f.scrollIntoView({block: "
+                      "'start'}); window.scrollBy(0, -200); } }", [sel, i])
+        placed = page.evaluate(PLACE_SHOWN, [list(x) for x in pending[:200]])
+        boxes = {k: r for k, r in placed}
+        if key not in boxes:                        # taller or wider than the window: alone, as before
+            out[key] = _shown_pixels(page, sel, i)
+            pending.pop(0)
+            continue
+        try:
+            shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+        finally:
+            page.evaluate(UNPLACE, [[s, n] for k, s, n in pending[:200] if k in boxes])
+        for k, r in boxes.items():
+            if r is None:
+                out[k] = None
+            else:
+                left, top = round(r[0]), round(r[1])
+                out[k] = shot.crop((left, top, left + round(r[2]), top + round(r[3])))
+        pending = [x for x in pending if x[0] not in boxes]
+    return out
 
 
 def _sheet_crops(folder, problems):
@@ -1135,7 +1197,7 @@ def picture_checks(b, folder, page_cards):
     cards = [c for c in page_cards["cards"] if c.get("kind") == "document"]
     widest = max([box["w"] for _, box in first.values()] + [PHONE["width"]])
     tallest = max([box["h"] for _, box in first.values()] + [700])
-    context = b.new_context(viewport={"width": widest + 200, "height": tallest + 200})   # each frame whole in view
+    context = b.new_context(viewport={"width": widest + 200, "height": max(tallest + 200, SHOT_HEIGHT)})
     page = context.new_page()
     page.goto(folder.joinpath("index.html").resolve().as_uri() + ALL_VIEW)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
@@ -1144,27 +1206,35 @@ def picture_checks(b, folder, page_cards):
     page.wait_for_function("[...document.images].every(i => i.complete)")
     page.wait_for_function(PLACED)
 
-    def same(sel, i, box):
-        want = crop(box)
-        if want is None:                           # a sheet that is no picture: said above, and by "no picture"
-            return True
-        shown = _shown_pixels(page, sel, i)
-        return shown is not None and shown.size == want.size and shown.tobytes() == want.tobytes()
-
+    checks = []                                     # (what a mismatch says, frame selector, index, box)
     for card, box in first.values():
-        if not same(f"{_selector(card['id'])} .sheetpic", 0, box):
-            problems.append(f"{card['id']}: the picture shown is not its line picture")
-    pictures = 0
+        checks.append((f"{card['id']}: the picture shown is not its line picture",
+                       f"{_selector(card['id'])} .sheetpic", 0, box))
+    pictures, by_pixels = 0, 0
+    sample = pointer_sample(cards, lambda c: (min(len(c.get("pictures") or []), 3),))   # release 39 fix
     for card in cards:
         sel = f"{_selector(card['id'])} .sheetpic"
         n, want = page.locator(sel).count(), card.get("pictures") or []
         if n != len(want):
             problems.append(f"{card['id']}: shows {n} of its {len(want)} line pictures")
             continue
+        pictures += len(want)
+        if card["id"] not in sample:                 # its frames' shapes are checked below, on every card
+            continue
         for i, box in enumerate(want):
-            pictures += 1
-            if not same(sel, i, box):
-                problems.append(f"{card['id']}: document picture {i + 1} is not its line picture")
+            by_pixels += 1
+            checks.append((f"{card['id']}: document picture {i + 1} is not its line picture", sel, i, box))
+    order = page.evaluate("""(items) => items.map(([s, i]) => { const f = document.querySelectorAll(s)[i];
+      return f ? f.getBoundingClientRect().top + window.scrollY : Infinity; })""", [[c[1], c[2]] for c in checks])
+    ranked = sorted(range(len(checks)), key=lambda n: order[n])
+    shown = _shown_frames(page, [(n, checks[n][1], checks[n][2]) for n in ranked])
+    for n, (why, _sel, _i, box) in enumerate(checks):
+        want = crop(box)
+        if want is None:                           # a sheet that is no picture: said above, and by "no picture"
+            continue
+        got = shown.get(n)
+        if got is None or got.size != want.size or got.tobytes() != want.tobytes():
+            problems.append(why)
     context.close()
     context = b.new_context(viewport=PHONE)                   # at a phone's width: each frame keeps its box's shape
     page = context.new_page()
@@ -1182,7 +1252,8 @@ def picture_checks(b, folder, page_cards):
         if not k or not f["frame"][1] or any(abs(a - b) > FRAME_TOLERANCE for a, b in zip(got[1:], want[1:])):
             problems.append(f"{f['card']}: a picture frame is not its box's shape ({[round(v, 1) for v in got]}, "
                             f"its box gives {[round(v, 1) for v in want]})")
-    return {"sheet boxes": len(first), "document pictures": pictures, "frames": len(frames)}, problems
+    return {"sheet boxes": len(first), "document pictures": pictures, "document pictures by pixels": by_pixels,
+            "frames": len(frames)}, problems
 
 
 def _write_render(folder, result):
@@ -1217,7 +1288,7 @@ def page_checks(card, found, version):
 
 def _last_save(page, before):
     try:
-        page.wait_for_function("n => window.__saves.length > n", arg=before, timeout=5000)
+        page.wait_for_function("n => window.__saves.length > n", arg=before, timeout=SAVE_WAIT_MS)
     except Exception:                             # the save never reached the store: said as a problem
         return None
     return page.evaluate("window.__saves[window.__saves.length - 1]")
@@ -1272,6 +1343,85 @@ def drawn_where(card, geometry):
     return out, (geometry["natural"][0] / content[2] / frame["scale"] if content[2] else 0)
 
 
+def inwards(corners):
+    """Render's drag of a box's first corner, in CSS pixels: DRAG towards the box's middle on each axis (a turned box's
+    first corner may be its right or bottom one: the real desk, 2026-12-14)."""
+    mid = [sum(p[i] for p in corners) / len(corners) for i in (0, 1)]
+    return [DRAG[i] if corners[0][i] <= mid[i] else -DRAG[i] for i in (0, 1)]
+
+
+def on_picture(frame, natural, point):
+    """A corner held on its region's picture, as the page holds it (cutBox's inside)."""
+    right = frame["left"] + (natural[0] - 1) / frame["scale"]
+    bottom = frame["top"] + (natural[1] - 1) / frame["scale"]
+    return [min(max(point[0], frame["left"]), right), min(max(point[1], frame["top"]), bottom)]
+
+
+def cut_shape(card):
+    """A cut fix's shape for render's pointer sample: its status, where its first corner lies on the box (left or
+    right, top or bottom of the middle) and whether the box is turned (taller than wide)."""
+    c = card["corners"]
+    mid = [sum(p[i] for p in c) / 4 for i in (0, 1)]
+    xs, ys = [p[0] for p in c], [p[1] for p in c]
+    return (card.get("status"), "left" if c[0][0] <= mid[0] else "right", "top" if c[0][1] <= mid[1] else "bottom",
+            "turned" if max(ys) - min(ys) > max(xs) - min(xs) else "level")
+
+
+def choice_shape(card):
+    return (card.get("status"), len(card.get("candidates") or []),
+            any(c.get("picture") for c in card.get("candidates") or []))
+
+
+def document_shape(card):
+    return (card.get("status"), min(len(card.get("pictures") or []), 2))
+
+
+def pointer_sample(cards, shape):
+    """The ids of the first RENDER_PER_SHAPE cards of each shape, in the page's order."""
+    seen, out = {}, set()
+    for card in cards:
+        key = shape(card)
+        if seen.get(key, 0) < RENDER_PER_SHAPE:
+            seen[key] = seen.get(key, 0) + 1
+            out.add(card["id"])
+    return out
+
+
+# Release 39 fix: the cards render does not act on by the pointer are saved in one call inside the page, each by its own
+# button (the fields filled first; a cut fix's drawn box measured first), each save waited for SAVE_WAIT_MS
+SCRIPT_SAVES = """async ([actions, wait]) => {
+  const geometry = __GEOMETRY__;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  for (const a of actions) {
+    const r = {};
+    out.push(r);
+    if (a.geometry) {
+      if (!document.querySelector(a.geometry + ' [data-handle="0"]')) { r.no_box = true; continue; }
+      r.geometry = geometry(a.geometry);
+    }
+    for (const [s, v] of a.fills || []) {
+      const i = document.querySelector(s);
+      if (i) { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }
+    }
+    const b = document.querySelector(a.click);
+    r.found = !!b;
+    if (!b) continue;
+    const before = window.__saves.length;
+    b.click();
+    const end = performance.now() + wait;
+    while (window.__saves.length <= before && performance.now() < end) await sleep(10);
+    r.save = window.__saves.length > before ? window.__saves[window.__saves.length - 1] : null;
+  }
+  return out;
+}""".replace("__GEOMETRY__", GEOMETRY)
+
+
+def _script_saves(page, actions):
+    """[{click, fills?, geometry?}] -> one row each: found, the save (or None), the drawn box's geometry (or no_box)."""
+    return page.evaluate(SCRIPT_SAVES, [actions, SAVE_WAIT_MS]) if actions else []
+
+
 def _tap(page, sel, selector, before):
     button = page.query_selector(f"{sel} {selector}")
     if button is None:
@@ -1282,40 +1432,61 @@ def _tap(page, sel, selector, before):
 
 
 def interact(page, cards, kinds):
-    """Drag every cut fix's box (its first corner, DRAG CSS pixels inwards) and save; tap every variant's first
+    """Drag every cut fix's box (its first corner, DRAG CSS pixels towards the box's middle) and save; tap every variant's first
     candidate, and on the first variant card every candidate and "Neither is right". -> ({"dragged", "tapped",
     "every choice on"}, problems)."""
     rules = routing.load_rules()                   # once (release 36 review, finding 5)
-    problems, dragged, tapped, every = [], 0, 0, {}
+    problems, dragged, tapped, every, cut_saves, choice_saves, held = [], 0, 0, {}, 0, 0, 0
     cards = {i: c for i, c in cards.items() if "part" in c}      # the full page's cards (the named desk has its own)
-    for card in cards.values():
-        if card.get("kind") != "cutfix" or not card.get("region"):
-            continue
+    cuts = [c for c in cards.values() if c.get("kind") == "cutfix" and c.get("region")]
+    by_pointer = pointer_sample(cuts, cut_shape)
+    scripted = [c for c in cuts if c["id"] not in by_pointer]     # the box as it stands, saved by the page's button
+    done_by_script = dict(zip([c["id"] for c in scripted], _script_saves(page, [
+        {"geometry": _selector(c["id"]), "click": f'{_selector(c["id"])} button[data-label="Save cut"]'}
+        for c in scripted])))
+    for card in cuts:
         sel = _selector(card["id"])
-        handle = page.query_selector(f'{sel} [data-handle="0"]')
-        if handle is None:
-            continue                                  # no drag box: page_checks says so
-        handle.scroll_into_view_if_needed()
-        wrong, k = drawn_where(card, page.evaluate(GEOMETRY, sel))
+        pointer = card["id"] in by_pointer
+        if pointer:
+            handle = page.query_selector(f'{sel} [data-handle="0"]')
+            if handle is None:
+                continue                              # no drag box: page_checks says so
+            handle.scroll_into_view_if_needed()
+            geometry = page.evaluate(GEOMETRY, sel)
+        else:
+            row = done_by_script[card["id"]]
+            if row.get("no_box"):
+                continue
+            geometry = row["geometry"]
+        wrong, k = drawn_where(card, geometry)
         problems += [f"{card['id']}: {why}" for why in wrong]
-        box = handle.bounding_box()
-        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        page.mouse.move(x, y)
-        page.mouse.down()
-        page.mouse.move(x + DRAG[0] / 2, y + DRAG[1] / 2)
-        page.mouse.move(x + DRAG[0], y + DRAG[1])
-        page.mouse.up()
-        before = page.evaluate("window.__saves.length")
-        page.click(f'{sel} button[data-label="Save cut"]')
-        save = _last_save(page, before)
-        dragged += 1
+        drag = inwards(card["corners"])
+        if pointer:
+            box = handle.bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + drag[0] / 2, y + drag[1] / 2)
+            page.mouse.move(x + drag[0], y + drag[1])
+            page.mouse.up()
+        if pointer:
+            before = page.evaluate("window.__saves.length")
+            page.click(f'{sel} button[data-label="Save cut"]')
+            save = _last_save(page, before)
+            dragged += 1
+        else:
+            save = row.get("save")
+        cut_saves += 1
         if save is None:
             problems.append(f"{card['id']}: the cut fix's save never reached the store")
             continue
         problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, "Save cut")]
         corners = save["fields"].get("corners")
         expected = [[round(p[0]), round(p[1])] for p in card["corners"]]
-        expected[0] = [round(card["corners"][0][0] + DRAG[0] * k), round(card["corners"][0][1] + DRAG[1] * k)]
+        if pointer:
+            moved = [card["corners"][0][0] + drag[0] * k, card["corners"][0][1] + drag[1] * k]
+            expected[0] = [round(v) for v in on_picture(card["frame"], geometry["natural"], moved)]
+            held += expected[0] != [round(v) for v in moved]       # a drag the picture's edge held (said in checked)
         shape = (isinstance(corners, list) and len(corners) == 4
                  and all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, int) for v in p) for p in corners))
         if not shape or any(abs(a - b) > 1 for p, q in zip(corners, expected) for a, b in zip(p, q)):
@@ -1326,20 +1497,32 @@ def interact(page, cards, kinds):
     per = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if b.get("per_candidate")), None)
     neither = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if (b["writes"].get("value") or {})
                     .get("choice")), None)
-    for card in cards.values():
-        if card.get("kind") != "choice":
-            continue
+    choices = [c for c in cards.values() if c.get("kind") == "choice"]
+    tap_sample = pointer_sample(choices, choice_shape)
+    if choices:
+        tap_sample.add(choices[0]["id"])                            # the first variant card always by the pointer
+    scripted = [c for c in choices if c["id"] not in tap_sample and c.get("candidates")]
+    tapped_by_script = dict(zip([c["id"] for c in scripted], _script_saves(page, [
+        {"click": f"{_selector(c['id'])} button[data-choice={json.dumps(c['candidates'][0]['name'])}]"}
+        for c in scripted])))
+    for card in choices:
         sel = _selector(card["id"])
+        script = card["id"] in tapped_by_script
         taps = [(c["name"], f"button[data-choice={json.dumps(c['name'])}]", per) for c in card["candidates"]]
         if not every and neither is not None:        # the first variant card: every candidate and "Neither is right"
             taps += [(neither["writes"]["value"]["choice"], f"button[data-label={json.dumps(neither['label'])}]",
                       neither)]
         else:
             taps = taps[:1]
-        tapped += 1
+        tapped += not script
+        choice_saves += 1
         done = []
         for name, selector, button in taps:
-            save, found = _tap(page, sel, selector, page.evaluate("window.__saves.length"))
+            if script:
+                row = tapped_by_script[card["id"]]
+                save, found = row.get("save"), row["found"]
+            else:
+                save, found = _tap(page, sel, selector, page.evaluate("window.__saves.length"))
             if not found:
                 problems.append(f"{card['id']}: no button to tap for {name}")
                 continue
@@ -1361,40 +1544,59 @@ def interact(page, cards, kinds):
         if len(taps) > 1:
             every = {"card": card["id"], "choices": done}
     asked, more = _ask_marks(page, cards, kinds, rules)
-    documents, also = _save_documents(page, cards, kinds, rules)
-    checked = {"dragged": dragged, "tapped": tapped, "every choice on": every, "asked": asked, "documents": documents}
+    documents, by_finger, also = _save_documents(page, cards, kinds, rules)
+    checked = {"dragged": dragged, "drags held at the picture's edge": held, "cut saves": cut_saves, "tapped": tapped, "choice saves": choice_saves,
+               "every choice on": every, "asked": asked, "documents": documents, "documents by pointer": by_finger}
     data = page.evaluate("JSON.parse(document.getElementById('desk-data').textContent)")
     if data.get("tasks"):                        # the tasks (release 37): counts, every task walked, on a fresh page
+        started = time.monotonic()
         walked, last = walk_tasks(page.context.browser, page.url.split("#")[0], data, rules)
         checked.update(walked)
+        checked["walk seconds"] = round(time.monotonic() - started, 1)
         also += last
     return checked, problems + more + also
 
 
 def _save_documents(page, cards, kinds, rules):
     """On every document card: a tag and the script tap, each saved under its own key (release 37). -> (cards, problems)"""
-    problems, n = [], 0
-    for card in cards.values():
-        if card.get("kind") != "document":
-            continue
-        sel, buttons = _selector(card["id"]), (kinds.get("document") or {}).get("buttons", [])
-        tag = next((b for b in buttons if b["writes"]["collection"] == "tags"), None)
-        tap = next((b for b in buttons if b["writes"]["collection"] == "taps"), None)
+    problems, n, by_pointer = [], 0, 0
+    docs = [c for c in cards.values() if c.get("kind") == "document"]
+    sample = pointer_sample(docs, document_shape)
+    buttons = (kinds.get("document") or {}).get("buttons", [])
+    tag = next((b for b in buttons if b["writes"]["collection"] == "tags"), None)
+    tap = next((b for b in buttons if b["writes"]["collection"] == "taps"), None)
+    actions, keys = [], []
+    for card in (c for c in docs if c["id"] not in sample):    # saved by the page's own buttons, in one call
+        sel = _selector(card["id"])
+        for button in (b for b in (tag, tap) if b is not None):
+            fills = [[f'{sel} input[name="tag"]', "hand"], [f'{sel} input[name="value"]', "render"]] if button is tag \
+                else []
+            actions.append({"fills": fills, "click": f"{sel} button[data-label={json.dumps(button['label'])}]"})
+            keys.append((card["id"], button["label"]))
+    by_script = dict(zip(keys, _script_saves(page, actions)))
+    for card in docs:
+        script = card["id"] not in sample
+        by_pointer += not script
+        sel = _selector(card["id"])
         n += 1
         for button in (tag, tap):
             if button is None:
                 problems.append(f"{card['id']}: no button for the {'tag' if button is tag else 'script'}")
                 continue
-            if button is tag:
-                page.fill(f'{sel} input[name="tag"]', "hand")
-                page.fill(f'{sel} input[name="value"]', "render")
-            save, found = _tap(page, sel, f"button[data-label={json.dumps(button['label'])}]",
-                               page.evaluate("window.__saves.length"))
+            if script:
+                row = by_script[(card["id"], button["label"])]
+                save, found = row.get("save"), row["found"]
+            else:
+                if button is tag:
+                    page.fill(f'{sel} input[name="tag"]', "hand")
+                    page.fill(f'{sel} input[name="value"]', "render")
+                save, found = _tap(page, sel, f"button[data-label={json.dumps(button['label'])}]",
+                                   page.evaluate("window.__saves.length"))
             if not found or save is None:
                 problems.append(f"{card['id']}: the {button['label']} save never reached the store")
                 continue
             problems += [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, button["label"])]
-    return n, problems
+    return n, by_pointer, problems
 
 
 def finishing_button(kind):
@@ -1440,7 +1642,7 @@ def walk_tasks(b, url, page_cards, rules):
         return [c["id"] for c in cards if c["task"] == task and c.get("status") == "open"
                 and (section == "All" or c["section"] == section)]
 
-    problems, walked, skipped_all = [], {}, 0
+    problems, walked, skipped_all, by_pointer = [], {}, 0, {}
     context = b.new_context(viewport=PHONE)
     page = context.new_page()
     page.add_init_script(CAPTURE)
@@ -1467,36 +1669,21 @@ def walk_tasks(b, url, page_cards, rules):
             continue
         page.click(f'#home [data-task="{task}"]')
         steps, skipped = 0, []
-        for i, card_id in enumerate(order):
-            position = page.inner_text("#position") if page.is_visible("#position") else None
-            visible = page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
-                                                         ".map(e => e.dataset.card)")
-            if position != f"{i + 1} of {len(order)}" or visible != [card_id]:
-                problems.append(f"task {task}: step {i + 1} shows {position!r} and {visible[:3]}, the build gives "
-                                f"{i + 1} of {len(order)} on {card_id}")
+        for i, card_id, row in _walk_rows(page, order, by_id, kinds, skipped):
+            if row.get("stop") == "place":
+                problems.append(f"task {task}: step {i + 1} shows {row['position']!r} and {row['visible'][:3]}, the "
+                                f"build gives {i + 1} of {len(order)} on {card_id}")
                 break
-            card = by_id[card_id]
-            before = page.evaluate("window.__saves.length")
-            button = _finish(page, card, kinds[card["kind"]])
             steps += 1
-            if button is None:                    # nothing finishes it here: skipped, as the owner would
-                skipped.append(card_id)
-                if i + 1 < len(order):
-                    page.click("#skip")
+            by_pointer[task] = by_pointer.get(task, 0) + (i < RENDER_PER_SHAPE)
+            if row.get("skipped"):                # nothing finishes it here: skipped, as the owner would
                 continue
-            save = _last_save(page, before)
-            if save is None:
+            if row.get("save") is None:
                 problems.append(f"task {task}: the save on {card_id} never reached the store")
                 break
-            problems += [f"{card_id}: {why}" for why in _check_save(card, kinds, rules, save, button["label"],
-                                                                     skip=("choice",))]
-            # the next card; after the last, the first one skipped, else the end
-            nxt = i + 2 if i + 1 < len(order) else (order.index(skipped[0]) + 1 if skipped else None)
-            gone = ("t => document.getElementById('position').innerText === t" if nxt else
-                    "() => !document.getElementById('end').hidden")
-            try:
-                page.wait_for_function(gone, arg=f"{nxt} of {len(order)}" if nxt else None, timeout=5000)
-            except Exception:
+            problems += [f"{card_id}: {why}" for why in _check_save(by_id[card_id], kinds, rules, row["save"],
+                                                                     row["label"], skip=("choice",))]
+            if row.get("stop") == "next":
                 problems.append(f"task {task}: the save on {card_id} did not open the next card")
                 break
         else:
@@ -1506,7 +1693,96 @@ def walk_tasks(b, url, page_cards, rules):
         skipped_all += len(skipped)
         page.click("#back")
     context.close()
-    return {"sections": len(sections), "walked": walked, "skipped": skipped_all}, problems
+    return {"sections": len(sections), "walked": walked, "walked by pointer": by_pointer,
+            "skipped": skipped_all}, problems
+
+
+# Release 39 fix: a task's steps after the first RENDER_PER_SHAPE, walked inside the page (the page's own buttons, the
+# same reads of "N of M" and the shown card, the same waits), one call for the rest of the task.
+WALK_STEPS = """async ([steps, n, skipped, wait]) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (f) => { const end = performance.now() + wait;
+    while (performance.now() < end) { if (f()) return true; await sleep(10); } return false; };
+  const out = [];
+  for (const s of steps) {
+    const pos = document.getElementById("position");
+    const row = { position: pos && pos.offsetParent !== null ? pos.innerText : null,
+                  visible: [...document.querySelectorAll(".card")].filter((e) => e.offsetParent !== null)
+                    .map((e) => e.dataset.card) };
+    out.push(row);
+    if (row.position !== (s.i + 1) + " of " + n || row.visible.length !== 1 || row.visible[0] !== s.card) {
+      row.stop = "place"; break; }
+    const card = document.querySelector(s.sel);
+    const button = card.querySelector(s.per ? "button[data-choice]" : s.button);
+    if (!button) {
+      row.skipped = true; skipped.push(s.i);
+      if (s.i + 1 < n) document.getElementById("skip").click();
+      continue;
+    }
+    const input = card.querySelector('input[name="text"]');
+    if (s.fill && input) { input.value = "a"; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    const before = window.__saves.length;
+    button.click();
+    if (!await until(() => window.__saves.length > before)) break;
+    row.save = window.__saves[window.__saves.length - 1];
+    const next = s.i + 1 < n ? s.i + 2 : (skipped.length ? skipped[0] + 1 : null);
+    const moved = await until(next ? () => document.getElementById("position").innerText === next + " of " + n
+                                   : () => !document.getElementById("end").hidden);
+    if (!moved) { row.stop = "next"; break; }
+  }
+  return out;
+}"""
+
+
+def _walk_rows(page, order, by_id, kinds, skipped):
+    """The walk of one task's open cards -> (step, card id, row): the first RENDER_PER_SHAPE steps by the pointer, the
+    rest in the page (WALK_STEPS). A row: the "N of M" shown, the cards shown, and skipped, the save and label, or a
+    stop ("place", "next"; no save: the save never came). `skipped` gathers the steps skipped."""
+    for i, card_id in enumerate(order[:RENDER_PER_SHAPE]):
+        row = {"position": page.inner_text("#position") if page.is_visible("#position") else None,
+               "visible": page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
+                                                             ".map(e => e.dataset.card)")}
+        if row["position"] != f"{i + 1} of {len(order)}" or row["visible"] != [card_id]:
+            yield i, card_id, {**row, "stop": "place"}
+            return
+        card = by_id[card_id]
+        before = page.evaluate("window.__saves.length")
+        button = _finish(page, card, kinds[card["kind"]])
+        if button is None:
+            skipped.append(i)
+            if i + 1 < len(order):
+                page.click("#skip")
+            yield i, card_id, {**row, "skipped": True}
+            continue
+        row.update(label=button["label"], save=_last_save(page, before))
+        if row["save"] is None:
+            yield i, card_id, row
+            return
+        # the next card; after the last, the first one skipped, else the end
+        nxt = i + 2 if i + 1 < len(order) else (skipped[0] + 1 if skipped else None)
+        gone = ("t => document.getElementById('position').innerText === t" if nxt else
+                "() => !document.getElementById('end').hidden")
+        try:
+            page.wait_for_function(gone, arg=f"{nxt} of {len(order)}" if nxt else None, timeout=SAVE_WAIT_MS)
+        except Exception:
+            row["stop"] = "next"
+        yield i, card_id, row
+        if row.get("stop"):
+            return
+    rest = []
+    for i, card_id in enumerate(order[RENDER_PER_SHAPE:], RENDER_PER_SHAPE):
+        card = by_id[card_id]
+        button = finishing_button(kinds[card["kind"]])
+        rest.append({"i": i, "card": card_id, "sel": _selector(card_id), "per": bool(button.get("per_candidate")),
+                     "button": f"button[data-label={json.dumps(button['label'])}]", "label": button["label"],
+                     "fill": "text" in button["writes"]["fields"]})
+    if not rest:
+        return
+    rows = page.evaluate(WALK_STEPS, [rest, len(order), list(skipped), SAVE_WAIT_MS])
+    for spec, row in zip(rest, rows):
+        if row.get("skipped"):
+            skipped.append(spec["i"])
+        yield spec["i"], spec["card"], {**row, "label": spec["label"]}
 
 
 def done_order(page, cards, tasks):
@@ -1555,7 +1831,7 @@ def _ask_marks(page, cards, kinds, rules):
             page.fill(f'{sel} input[name="text"]', "a??b")
             page.click(f"{sel} button[data-label={json.dumps(button['label'])}]")
             try:
-                page.wait_for_selector(f'{sel} .marks-ask button[data-marks="{choice}"]', timeout=5000)
+                page.wait_for_selector(f'{sel} .marks-ask button[data-marks="{choice}"]', timeout=SAVE_WAIT_MS)
                 asked = True
             except Exception:
                 asked = False

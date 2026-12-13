@@ -435,7 +435,8 @@ def test_variants_side_by_side_one_tap_picks(live, capsys):
     assert [x["text"] for x in card["candidates"]] == ["planted reading", "another reading"]
     assert all("planted" in x["by"] for x in card["candidates"])
     result = desk.render(folder)
-    assert result["problems"] == [] and result["checked"]["tapped"] == len(choices)
+    assert result["problems"] == [] and result["checked"]["choice saves"] == len(choices)   # (release 39 fix: by
+    assert 0 < result["checked"]["tapped"] <= len(choices)                       # the pointer on a sample)
     with _page(folder) as page:
         sel = f'[data-card="{card["id"]}"]'
         shown = page.eval_on_selector_all(f"{sel} .candidate", "els => els.map(e => e.innerText)")
@@ -593,9 +594,9 @@ def test_render_drags_every_box_and_taps_every_variant(live, capsys):
     data = _cards(folder)
     result = desk.render(folder)
     assert result["problems"] == []
-    assert {k: result["checked"][k] for k in ("dragged", "tapped")} == {
-        "dragged": sum(1 for c in data["cards"] if c["kind"] == "cutfix" and c["region"]),
-        "tapped": sum(1 for c in data["cards"] if c["kind"] == "choice")}
+    assert {k: result["checked"][k] for k in ("cut saves", "choice saves")} == {     # every card's save checked;
+        "cut saves": sum(1 for c in data["cards"] if c["kind"] == "cutfix" and c["region"]),   # the pointer on a
+        "choice saves": sum(1 for c in data["cards"] if c["kind"] == "choice")}                # sample (release 39 fix)
     assert result["checked"]["dragged"] > 0 and result["checked"]["tapped"] > 0
 
 

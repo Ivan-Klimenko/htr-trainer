@@ -131,3 +131,29 @@ the same section filter. Counts SHALL follow saves made on this visit.
 - **Source:** the owner, 2026-12-13 (desk-organize, item 1; desk-langcheck-done, D: "Show done" replaced by the switch).
 - **Test:** `test_home_lists_the_tasks_with_their_open_counts`, `test_counts_follow_a_save_and_done_shows_on_request`,
   `test_known_bad_a_task_count_that_counts_done_cards`.
+
+### Requirement: Render drags every box and taps every variant
+`desk render` SHALL render at phone width and check every card of every kind (labels, words, question, place, hint
+state, drag box), then save every cut fix, every variant and every document card with a recording store: each save
+SHALL route, name its button's collection and fields, carry exactly the corners shown and name the choice tapped.
+The pointer (a real drag, tap or walk step) SHALL act on the first 3 cards of each card shape: a cut fix's status, where
+its first corner lies on the box and whether the box is turned; a variant card's status, candidate count and pictures;
+a document card's status and picture count; the first variant card with every candidate and "Neither is right"; the
+first 3 steps of each task's walk. Every other card SHALL be saved by its own button on the page and checked the same
+way. The drag SHALL move the first corner towards the box's middle and expect the corner the page holds on its picture
+(a drag the edge held is counted in render.json).
+A save SHALL be waited for 30 seconds. Every line's sheet box SHALL be pixel-checked once (the frames whole in the
+window pictured in one shot, below the page's sticky bars), the document cards'
+pictures on the first 3 cards of each picture count, and every frame's shape on every card. render.json SHALL record
+the seconds of the cards, the walk and the pictures.
+
+- **Source:** the directive of 2026-12-11 (release 36); the real desk of 2026-12-13 (release 39 fix: turned round
+  lines, four saves missed on the shared server, 1,333 cards in ~75 minutes; the coordinator: "trace saves on a sample
+  per kind + every distinct card shape").
+- **Test:** `test_render_drags_every_box_and_taps_every_variant`, `test_known_bad_a_drag_that_saves_stale_corners`,
+  `test_known_bad_a_variant_tap_that_saves_no_choice`, `test_known_bad_a_cut_fix_with_no_drag_box`,
+  `test_the_full_page_on_real_shaped_ids`, `test_known_bad_render_catches_a_dropped_scale_offset_or_a_border`,
+  `test_render_reports_its_counts_and_taps_every_choice_once`,
+  `test_the_drag_goes_inwards_and_expects_the_pages_own_hold`, `test_the_page_keeps_a_corner_on_its_picture`,
+  `test_a_slow_save_still_reaches_the_store`, `test_render_acts_by_pointer_on_a_sample_and_checks_every_save`,
+  `test_every_card_shape_gets_the_pointer`, `test_known_bad_a_wrong_step_late_in_a_task_is_named`.
