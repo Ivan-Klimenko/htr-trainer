@@ -103,7 +103,12 @@ def test_cut_fix_used_everywhere(sample_setup, home):
     hints = {i: {"cut": x["current_cut"], "text": "x", "model_sha256": "m" * 64} for i, x in cat.lines.items()}
     built = desk.build(cfg, cat, tests_home, hints)
     card = built.cards["read/docA/p1/l02"]
-    assert built.pictures[card["picture"]] == fixed
+    import io                                         # release 38: the line picture is a box of a sheet
+    from PIL import Image
+    box = card["picture"]
+    shown = Image.open(io.BytesIO(built.pictures[box["sheet"]])).convert("RGB").crop(
+        (box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"]))
+    assert shown.tobytes() == Image.open(io.BytesIO(fixed)).convert("RGB").tobytes()
 
 
 def test_missing_fix_picture_fails(sample_setup, home):

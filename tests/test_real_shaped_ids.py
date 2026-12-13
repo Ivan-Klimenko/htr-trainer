@@ -64,7 +64,7 @@ def test_the_desk_builds_from_real_shaped_ids(live, capsys, monkeypatch):
     pictures = sorted(p.relative_to(folder).as_posix() for p in (folder / "pictures").rglob("*"))
     assert pictures and all(p.count("/") == 1 and ":" not in p for p in pictures), pictures   # flat: no sub-folders
     text = (folder / "index.html").read_text(encoding="utf-8")
-    named = set(re.findall(r'"picture": ?"(pictures/[^"]+)"', text))
+    named = set(re.findall(r'"(?:sheet|region)": ?"(pictures/[^"]+)"', text))      # release 38: sheets and regions
     assert named and named <= set(pictures), sorted(named - set(pictures))[:3]       # each card finds its picture
     code, out = _desk(live, capsys, "render", "d1")                # release 35 review: the page shows every picture
     assert code == 0, out
@@ -79,8 +79,9 @@ def test_render_names_a_card_whose_picture_does_not_load(live, capsys):
     folder = live["out"] / "desk" / "d1"
     cards = json.loads(_page_data_text(folder))["cards"]
     card = next(c for c in cards if c.get("picture") and c.get("kind") not in NAMED_KINDS)
-    (folder / card["picture"]).chmod(0o644)
-    (folder / card["picture"]).write_bytes(b"planted: not a picture")       # the file is there, the picture is not
+    sheet = folder / card["picture"]["sheet"]                                  # release 38: its sheet
+    sheet.chmod(0o644)
+    sheet.write_bytes(b"planted: not a picture")       # the file is there, the picture is not
     code, out = _desk(live, capsys, "render", "d1")
     problems = json.loads((folder / "render.json").read_text(encoding="utf-8"))["problems"]
     assert f"{card['id']}: no picture" in problems, problems

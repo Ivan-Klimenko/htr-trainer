@@ -219,6 +219,22 @@
     box.scrollIntoView({ block: "nearest" });
   }
 
+  // --- A line picture: its box of a sheet (release 38) ---------------------------------------------------------------
+  // The frame has the picture's shape and at most its size; the sheet inside is scaled with it and moved so that only
+  // the box shows (the white gap between two pictures keeps a neighbour out at any scale).
+  function sheetPicture(p, alt) {
+    if (typeof p === "string") return el("img", { src: p, alt: alt });
+    const frame = el("span", { "class": "sheetpic", "data-box": [p.x, p.y, p.w, p.h, p.sheet_w, p.sheet_h].join(",") });
+    frame.style.width = p.w + "px";
+    frame.style.aspectRatio = p.w + " / " + p.h;
+    const img = el("img", { src: p.sheet, alt: alt, draggable: "false" });
+    img.style.width = (p.sheet_w / p.w * 100) + "%";
+    img.style.left = (-p.x / p.w * 100) + "%";
+    img.style.top = (-p.y / p.h * 100) + "%";
+    frame.appendChild(img);
+    return frame;
+  }
+
   // --- The hint and the prefill --------------------------------------------------------------------------------------
   function hintBlock(card) {
     const h = card.hint;
@@ -445,18 +461,24 @@
       if (!card.region && card.no_region) node.appendChild(el("p", { "class": "no-region" }, card.no_region));
       if (card.picture) {
         const fig = el("figure", { "class": "now" });
-        fig.appendChild(el("img", { src: card.picture, alt: card.title }));
+        fig.appendChild(sheetPicture(card.picture, card.title));
         fig.appendChild(el("figcaption", {}, "What the model reads now"));
         node.appendChild(fig);
       }
     } else if (card.picture) {
       const fig = el("figure", { "class": "line" });
-      fig.appendChild(el("img", { src: card.picture, alt: card.title }));
+      fig.appendChild(sheetPicture(card.picture, card.title));
       const hint = hintBlock(card);
       if (hint) fig.appendChild(hint);
       node.appendChild(fig);
     }
     if (card.kind === "choice") node.appendChild(candidates(card, kind, ctx, node));
+    if (card.kind === "document") {                 // the document's own lines on the desk (release 38)
+      const pics = el("div", { "class": "docpics" });
+      for (const p of card.pictures || []) pics.appendChild(sheetPicture(p, card.title));
+      if (card.no_pictures) pics.appendChild(el("p", { "class": "muted no-pictures" }, card.no_pictures));
+      node.appendChild(pics);
+    }
     const form = el("form", { onsubmit: "return false" });
     for (const name of TYPED) {
       if (!typed(kind, name)) continue;

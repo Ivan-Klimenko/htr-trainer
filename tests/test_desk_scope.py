@@ -285,7 +285,7 @@ def test_pictures_at_screen_size_hints_on_the_full_crop(live, capsys, monkeypatc
 
     from PIL import Image
 
-    from ghtr import named_desk, reading
+    from ghtr import desk_production, named_desk, reading
 
     sizes = []
 
@@ -299,7 +299,10 @@ def test_pictures_at_screen_size_hints_on_the_full_crop(live, capsys, monkeypatc
     assert _build(live, capsys, "d1")[0] == 0
     build, _, folder = _record(live, "d1")
     assert build["pictures"]["max_side"] == 50
-    shown = [max(Image.open(io.BytesIO(p.read_bytes())).size) for p in (folder / "pictures").iterdir()]
+    # release 38: each line picture is a box of a sheet, each region its own file
+    cards = json.loads(desk_production.desk._page_data_text(folder))["cards"]
+    shown = [max(c["picture"]["w"], c["picture"]["h"]) for c in cards if c.get("picture")]
+    shown += [max(Image.open(io.BytesIO((folder / c["region"]).read_bytes())).size) for c in cards if c.get("region")]
     assert shown and max(shown) <= 50
     assert max(sizes) > 50                                              # the hints read the full crop
 
@@ -322,8 +325,14 @@ def test_publish_calls_index_last_once_and_files_removed(live, capsys, monkeypat
     publish = json.loads((live["out"] / "desk" / "d2" / "publish.json").read_text(encoding="utf-8"))
     flat = [x for call in publish["calls"] for x in call]
     assert flat.count("index.html") == 1 and publish["calls"][-1][-1] == "index.html"
-    gone = [names.picture_path(line["id"]), names.region_path(line["id"])]     # release 36: its cut fix's region too
-    assert sorted(publish["remove"]) == sorted(gone) and not set(gone) & set(flat)
+    # release 38: the line's picture leaves with its sheet (a line on the desk only through a round has no region)
+    files = {n: json.loads((live["out"] / "desk" / n / "build.json").read_text(encoding="utf-8"))["files"]
+             for n in ("d1", "d2")}
+    gone = sorted(set(files["d1"]) - set(files["d2"]))
+    held = json.loads(desk_production.desk._page_data_text(live["out"] / "desk" / "d1"))["cards"]
+    sheet = next(c["picture"]["sheet"] for c in held if c.get("line_id") == line["id"])
+    assert sheet in gone and names.region_path(line["id"]) not in files["d1"]
+    assert sorted(publish["remove"]) == gone and not set(gone) & set(flat)
     monkeypatch.setattr(desk_production, "CALL_LIMIT", {"files": 250, "bytes": 10})
     code, out = _desk(live, capsys, "publish-set", "d2")
     assert code != 0 and "over the 10 bytes of one publish call" in out

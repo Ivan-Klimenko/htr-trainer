@@ -246,8 +246,10 @@ def check_budget(made):
         raise DeskError(f"the scope gives {len(made.cards)} cards, over the budget of {budget['cards']} cards")
     files = len(made.pictures) + len(desk.PAGE_FILES)       # what the page holds (release 37 review, finding 4)
     if files > PAGE_FILE_CAP:
-        raise DeskError(f"the desk gives {files} page files ({len(made.pictures)} pictures and "
-                        f"{len(desk.PAGE_FILES)} page files), over the page's cap of {PAGE_FILE_CAP} files")
+        n = made.picture_counts or {}
+        raise DeskError(f"the desk gives {files} page files ({n.get('sheets')} sheets of {n.get('line pictures')} line "
+                        f"pictures, {n.get('regions')} regions and {len(desk.PAGE_FILES)} page files), over the "
+                        f"page's cap of {PAGE_FILE_CAP} files")
     big = sorted((len(v), k) for k, v in made.pictures.items() if len(v) > budget["picture_bytes"])
     if big:
         raise DeskError(f"{big[-1][1]} is {big[-1][0]} bytes, over the budget of {budget['picture_bytes']} bytes a "
@@ -382,7 +384,8 @@ def _write_build(folder, made, inputs, previous, name, hints_name, hints_record,
                         "documents": len(scope["documents"]),
                         "round": Path(round_path).name if round_path else None, "exits": exits,
                         "document_exits": document_exits},
-              "held_out": {"apart": made.held_out.get("apart", {})}, "pictures": {"max_side": named_desk.SCREEN, "count": len(made.pictures)},
+              "held_out": {"apart": made.held_out.get("apart", {})},
+              "pictures": {"max_side": named_desk.SCREEN, "count": len(made.pictures), **made.picture_counts},
               "bytes": total, "budget": DESK_BUDGET,
               "files": desk.page_files(folder), "desk_json": desk.desk_json_sha(folder), "package": release.stamp(),
               "built_at": datetime.now(timezone.utc).isoformat()}

@@ -15,7 +15,7 @@ import pytest
 from test_desk_production import _desk, made_live  # noqa: F401
 from test_full_desk_page import PHONE, _built, _cards, _hints, live  # noqa: F401
 
-pytestmark = pytest.mark.xfail(reason="tests-first: release 38, desk-round-room (2026-12-13)")
+
 
 NEIGHBOUR_FROM = 'img.style.top = (-p.y / p.h * 100) + "%";'
 DOCPICS_FROM = "for (const p of card.pictures || []) pics.appendChild(sheetPicture(p, card.title));"
@@ -100,6 +100,15 @@ def test_line_pictures_are_packed_into_sheets_named_by_content(live, capsys, mon
         got = _crop(folder, box)
         assert got.size == want.size and got.tobytes() == want.tobytes(), lines[line_id]["label"]
     assert max(len(v) for v in per_sheet.values()) <= 4
+    from PIL import Image
+    for rel, boxes in per_sheet.items():                  # a white gap between two pictures (no neighbour at any scale)
+        boxes = sorted(boxes, key=lambda b: b["y"])
+        with Image.open(folder / rel) as opened:
+            sheet = opened.convert("RGB")
+        for above, below in zip(boxes, boxes[1:]):
+            assert below["y"] == above["y"] + above["h"] + desk.SHEET_GAP and desk.SHEET_GAP >= 4
+            gap = sheet.crop((0, above["y"] + above["h"], sheet.width, below["y"]))
+            assert set(gap.getdata()) == {(255, 255, 255)}
 
 
 def test_the_page_shows_exactly_the_box(live, capsys):
@@ -110,8 +119,14 @@ def test_the_page_shows_exactly_the_box(live, capsys):
     data = _cards(folder)
     card = next(c for c in data["cards"] if c["kind"] == "read" and c["picture"]["y"] > 0)
     sel = f'[data-card="{card["id"]}"] .sheetpic'
-    with _page_at(folder, WIDE) as page:                                          # at its own size: pixel for pixel
-        shown = Image.open(io.BytesIO(page.locator(sel).first.screenshot())).convert("RGB")
+    with _page_at(folder, WIDE) as page:              # at its own size, placed on whole pixels: pixel for pixel
+        page.evaluate("s => { const c = document.querySelector(s).cloneNode(true); c.id = 'shot'; Object.assign(c.style,"
+                      " {position: 'fixed', left: '0px', top: '0px', zIndex: '99999', outline: 'none'}); "
+                      "document.body.appendChild(c); }", sel)
+        page.wait_for_function("document.querySelector('#shot img').complete")
+        box = card["picture"]
+        shown = Image.open(io.BytesIO(page.screenshot(clip={"x": 0, "y": 0, "width": box["w"], "height": box["h"]})))
+        shown = shown.convert("RGB")
     want = _crop(folder, card["picture"])
     assert shown.size == want.size and shown.tobytes() == want.tobytes()
     with _page_at(folder, PHONE) as page:                                         # at a phone's width: the same shape
