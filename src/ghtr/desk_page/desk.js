@@ -280,7 +280,7 @@
       for (const w of lc.flagged) {
         const item = el("li", {});
         item.appendChild(el("span", { "class": "lc-word", lang: "ka" }, w.word));
-        const what = w.flag === "rare" ? " — rare word (" + w.count + ")" : " — not a known word";
+        const what = " — not a known word";
         const near = w.candidates.length
           ? "; closest real words: " + w.candidates.map((c) => c.word + " (" + c.count + ")").join(", ")
           : "; no close real word";
@@ -289,6 +289,8 @@
       }
       box.appendChild(list);
       if (lc.others_known) box.appendChild(el("p", { "class": "lc-ok" }, "✓ other words are known"));
+    } else if (lc.words === 0) {
+      box.appendChild(el("p", { "class": "lc-none muted" }, "no word to check"));
     } else {
       box.appendChild(el("p", { "class": "lc-ok" }, "✓ every word is known"));
     }
@@ -361,6 +363,10 @@
     view.querySelector(".changed").hidden = !(saved.answer && hint && saved.text !== hint);
     view.querySelector(".saved-time").textContent =
       saved.at ? "saved " + new Date(saved.at).toLocaleString() : "saved before this desk";
+    if (card.status === "check" && !saved.at) {   // a cut check nobody saved: not a save (review of release 39)
+      line.textContent = "a check to make only if the box looks wrong";
+      view.querySelector(".saved-time").textContent = "";
+    }
   }
 
   function searchText(card, node) {             // what the search box matches: names and every text on the card
@@ -549,6 +555,7 @@
       one.appendChild(el("p", { "class": "muted" }, "reading " + c.name + (c.by ? ", by " + c.by : "")));
       let pick = null;
       const row = actionRow(per.label + " " + c.name, per.says, async () => {
+        if (root.dataset.side === "done" && isDone(node) && !node.dataset.editing) return;   // inert until Edit
         ctx.choice = c.name;
         if (await save(card, per, ctx, node)) {          // pressed only once the store kept the pick (finding 3)
           for (const b of picks) b.setAttribute("aria-pressed", String(b === pick));
@@ -774,7 +781,8 @@
       if (nav.side === "done") {
         queue.sort(newestFirst);
         const list = parts.done.querySelector(".cards");    // the list view shows the page's order: newest first too
-        for (const c of queue) if (isDone(nodes[c.id])) list.appendChild(nodes[c.id]);
+        for (const c of queue) if (nodes[c.id].parentNode === list) list.appendChild(nodes[c.id]);   // a cut check
+                                                // stays beside its line's card (review of release 39)
       }
       nav.queue = queue.map((c) => c.id);
       nav.index = 0;

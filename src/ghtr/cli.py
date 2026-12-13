@@ -423,6 +423,14 @@ def cmd_desk_production(args):
                 print(f"  {section}: {row['cards']} cards, in {row['in']}, out {row['out']}")
             if record["refresh"]:
                 print(f"  hints being refreshed: {len(record['refresh'])} lines")
+            notes = record.get("notes")
+            if notes:
+                print(f"  Claude's notes: {notes['given']} given, {notes['shown']} on a card")
+                if notes["not shown"]:
+                    first = ", ".join(notes["first not shown"])
+                    more = " …" if notes["not shown"] > len(notes["first not shown"]) else ""
+                    print(f"  {notes['not shown']} note{'s' if notes['not shown'] != 1 else ''} on no card "
+                          f"(no reading card shows the hint it was made on): {first}{more}")
         elif what == "render":
             result = desk.render(existing_run(cfg, "desk", args.name))
             for problem in result["problems"]:
@@ -466,7 +474,8 @@ def cmd_desk_production(args):
 
 
 def cmd_desk_language(args):
-    """`ghtr desk asset register|lm-convert` and `ghtr desk langcheck` (release 39: the language check on hints)."""
+    """`ghtr desk asset register|lm-convert|channel-build` and `ghtr desk langcheck` (release 39: the language check on
+    hints)."""
     from . import desk_production as dp, langcheck
     from .roots import RunNameUsed, run_folder
 
@@ -477,6 +486,18 @@ def cmd_desk_language(args):
             row = langcheck.register(cfg, args.kind, args.name, args.file, args.licence, args.owner_words)
             print(f"desk asset register: {args.kind} {args.name} = {row['file']} (sha256 {row['sha256'][:12]}), "
                   f"licence: {row['licence']}")
+        elif what == "channel-build":
+            release.require("the language check", cfg=cfg)
+            hints = existing_run(cfg, "desk-hints", args.hints)
+            try:
+                folder = run_folder(cfg, "desk-channel", args.name)
+            except RunNameUsed as e:
+                raise langcheck.LangcheckError(str(e)) from None
+            row, table = langcheck.build_channel(cfg, dp.latest_catalogue(cfg)[1], hints, args.hints, args.name,
+                                                 args.owner_words, folder)
+            print(f"desk asset channel-build: confusions {args.name} = {row['file']} (sha256 {row['sha256'][:12]}) "
+                  f"from {row['pairs']} owner readings of training / validation lines against hints {args.hints}: "
+                  f"{len(table['letters'])} letter swaps, {len(table['blocks'])} blocks")
         elif what == "lm-convert":
             meta = langcheck.convert_pickle(args.pickle, args.out)
             print(f"desk asset lm-convert: order {meta['order']}, {meta['contexts']} contexts, vocabulary "
@@ -1505,6 +1526,14 @@ def parser():
     dar.add_argument("--owner-words", required=True, help="the owner's words the asset rests on (records/owner_words)")
     dar.add_argument("--config")
     dar.set_defaults(run=cmd_desk_language)
+    dcb = das.add_parser("channel-build", help="fit the recognizer's swaps from the owner's readings of training and "
+                                               "validation lines (never test lines) against a hints set; register them "
+                                               "as a confusions asset")
+    dcb.add_argument("--hints", required=True, help="the hints set whose readings are compared")
+    dcb.add_argument("--name", required=True)
+    dcb.add_argument("--owner-words", required=True, help="the owner's words the asset rests on (records/owner_words)")
+    dcb.add_argument("--config")
+    dcb.set_defaults(run=cmd_desk_language)
     dac = das.add_parser("lm-convert", help="the old character model's pickle -> a plain SQLite table, once (a "
                                             "restricted reader: the old class's name and plain containers only)")
     dac.add_argument("--pickle", required=True)

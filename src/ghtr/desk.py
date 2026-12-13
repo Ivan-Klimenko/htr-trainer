@@ -289,14 +289,20 @@ def add_langcheck(made, line, langcheck):
             card["langcheck"] = card_block(row["hint"], langcheck["notes"].get(line["id"]))
 
 
+def no_word_or_known(block):
+    """What a block with no flagged word says: no word to check (only ⁇, digits, punctuation), or every word known."""
+    return "no word to check" if block.get("words") == 0 else "✓ every word is known"
+
+
 def saved_at(card, earlier):
     """The time of the save that made a card done (release 39: the Done side's order and time), from the catalogue's
-    ledger: the card's own key, a reading card's other reading keys, a document card's script key; None when unknown."""
+    ledger: the card's own key, a reading card's other reading keys; a document card's script key alone (its tag
+    saves do not make it done: review of release 39); None when unknown."""
     names = [card["card"]]
     if card["kind"] in READING_KINDS:
         names += list(READING_KINDS)
     if card["kind"] == "document":
-        names.append("script")
+        names = ["script"]
     times = [earlier[f"{n}/{card['about']}"].get("utc") for n in names if f"{n}/{card['about']}" in earlier]
     times = [t for t in times if t]
     return max(times) if times else None
@@ -869,7 +875,7 @@ def write(folder, built):
         raise ValueError(f"{nested[0]}: not a flat picture name under pictures/")
     for rel, data in built.pictures.items():
         (folder / rel).write_bytes(data)
-    data = json.dumps(page_data(built), ensure_ascii=False).replace("</", "<\\/")
+    data = json.dumps(page_data(built), ensure_ascii=False).replace("<", "\\u003c")   # no "<" at all (review)
     template = files("ghtr").joinpath("desk_page", "index.html").read_text(encoding="utf-8")
     page = template.replace("__DESK_TITLE__", html.escape(built.title or DEFAULT_TITLE, quote=False))
     (folder / "index.html").write_text(page.replace("__DESK_DATA__", data), encoding="utf-8")
@@ -1505,7 +1511,8 @@ def walk_tasks(b, url, page_cards, rules):
 
 def done_order(page, cards, tasks):
     """Release 39: each task on the Done side, as a list, holds its done cards newest save first (the build's order
-    among equal times); the page is put back on the Waiting side."""
+    among equal times; a cut check stands beside its line's card and is not in this order: review of release 39);
+    the page is put back on the Waiting side."""
     problems = []
     page.click('#sides [data-side="done"]')
     for task in tasks:
@@ -1517,7 +1524,8 @@ def done_order(page, cards, tasks):
             page.click("#list-switch")
         shown = page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
                                                    ".map(e => e.dataset.card)")
-        times = {c["id"]: c.get("saved_at") or "" for c in done}
+        times = {c["id"]: c.get("saved_at") or "" for c in done if c["status"] == "done"}
+        shown = [card_id for card_id in shown if card_id in times]
         for i, card_id in enumerate(shown[:-1]):      # (a card the page cannot render is named by the card checks)
             if times.get(card_id, "") < times.get(shown[i + 1], ""):
                 problems.append(f"Done, task {task}: {card_id} is listed before a newer save ({shown[i + 1]})")
@@ -1613,7 +1621,7 @@ def unseen(card, text):
     if lc:                                      # release 39: the language check block, its words and the proposal
         want = ["Language check (text only, not the picture)"] + [w["word"] for w in lc["flagged"]]
         want += [f"Proposed: {lc['proposed']}"] if lc.get("proposed") else []
-        want += ["✓ every word is known"] if not lc["flagged"] else []
+        want += [no_word_or_known(lc)] if not lc["flagged"] else []
         missing = [w for w in want if w not in text]
         if missing:
             out.append(f"does not show its language check ({missing[0]})")
@@ -1651,8 +1659,11 @@ def save_trace(folder):
             kinds_seen.add(kind)
             waiting = []
             for button in card.query_selector_all("button"):
-                if not button.is_visible():             # release 39: Edit shows on the Done side only
+                label = button.get_attribute("data-label") or button.inner_text()
+                if label == "Edit":                     # release 39: Edit shows on the Done side only
                     continue
+                if not button.is_visible():             # any other hidden button is a fault, named (review of 39)
+                    raise DeskError(f"save trace: the {kind} card's button {label!r} is hidden")
                 if button.is_disabled():                # Save cut waits for a move (the desk for named lines)
                     waiting.append(button)
                     continue

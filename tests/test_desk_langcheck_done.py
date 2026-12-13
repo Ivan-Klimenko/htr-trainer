@@ -222,7 +222,6 @@ def test_known_bad_a_pickle_with_another_global_is_refused(live, capsys, monkeyp
 
 # --- The language check -----------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_the_language_check_flags_words_and_finds_hidden_words(live, capsys, monkeypatch):
     """desk: The language check of a hints set"""
     check, texts = _checked(live, capsys, monkeypatch)
@@ -358,7 +357,6 @@ def _reading_card(data, line_id):
     return next(c for c in data["cards"] if c.get("line_id") == line_id and c["role"] == "answer")
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_the_block_shows_flags_proposal_and_use_proposed_fills_the_box(live, capsys, monkeypatch):
     """desk: The language check block on the card"""
     from ghtr import desk
@@ -577,7 +575,6 @@ class _NoModel:
         return 0.0
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_empty_marks_and_digits_in_the_table_restore_letters():
     """desk: The language check of a hints set
 
@@ -597,7 +594,6 @@ def test_empty_marks_and_digits_in_the_table_restore_letters():
         assert [(c["word"], c["swaps"]) for c in token["candidates"]] == [("planted", [swap])], word
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_the_channel_is_fitted_from_owner_readings_of_training_lines(live, capsys, monkeypatch):
     """desk: Language assets are registered inputs, never pickles
 
@@ -605,30 +601,38 @@ def test_the_channel_is_fitted_from_owner_readings_of_training_lines(live, capsy
     validation lines (never test lines) against the hints' readings, and registers the table with its pairs."""
     import tomllib
 
-    from ghtr import langcheck
+    from ghtr import desk_production, langcheck
+    from ghtr.split import TEST_ROLES, TRAINING_ROLES, VALIDATION_ROLES
 
     _inputs(live)
     _hints(live, capsys, "h1", "planted reading", "f" * 64)
     hints = json.loads((live["out"] / "desk-hints" / "h1" / "hints.json").read_text(encoding="utf-8"))
-    lines = live["catalogue"].lines
-    pairs = sorted(i for i, x in lines.items() if x["role"] in ("training", "validation") and x["text"]
+    last, built = desk_production.latest_catalogue(live["cfg"])
+    lines = built.lines
+    for line_id in [i for i, x in lines.items() if x["role"] in TEST_ROLES and i in hints]:
+        lines[line_id] = {**lines[line_id], "text": "plauted reading"}      # a test line with a reading: never a pair
+    monkeypatch.setattr(desk_production, "latest_catalogue", lambda cfg: (last, built))
+    pairs = sorted(i for i, x in lines.items() if x["role"] in TRAINING_ROLES + VALIDATION_ROLES and x["text"]
                    and "\u2047" not in x["text"] and hints.get(i, {}).get("cut") == x["current_cut"])
-    tests = [i for i, x in lines.items() if x["role"] not in ("training", "validation") and x["text"]]
+    tests = [i for i, x in lines.items() if x["role"] in TEST_ROLES and x["text"] and i in hints]
     assert pairs and tests
+    for line_id in pairs:                                    # each hint drops the reading's first letter
+        hints[line_id]["text"] = lines[line_id]["text"][1:]
+    (live["out"] / "desk-hints" / "h1" / "hints.json").write_text(json.dumps(hints, ensure_ascii=False),
+                                                                encoding="utf-8")
     code, out = _desk(live, capsys, "asset", "channel-build", "--hints", "h1", "--name", "ch1", "--owner-words", WORDS)
     assert code == 0, out
     listed = tomllib.loads((live["records"] / "language.toml").read_text(encoding="utf-8"))["confusions"]["ch1"]
     assert listed["pairs"] == len(pairs) and sorted(listed["lines"]) == pairs and not set(tests) & set(listed["lines"])
     assert listed["made_from"]["name"] == "h1"
     swaps, record = langcheck.load_confusions(live["cfg"], "ch1")
-    assert record["sha256"] == listed["sha256"] and swaps
+    assert record["sha256"] == listed["sha256"] and set(swaps) == {""}               # a dropped letter: read as none
     table = json.loads((live["data"] / "lexicons" / listed["file"]).read_text(encoding="utf-8"))
-    rows = table["letters"] + table["blocks"]
-    assert all(r["count"] > 0 and r["written"] != r["read"] for r in rows)
-    assert any(r["written"] == "" or r["read"] == "" for r in rows)                # empty sides kept, as ""
+    assert table["blocks"] == []
+    assert Counter((r["written"], r["read"]) for r in table["letters"] for _ in range(r["count"])) == Counter(
+        (lines[i]["text"][0], "") for i in pairs)                                   # empty sides kept, as ""
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_a_note_with_markup_keeps_the_page(live, capsys, monkeypatch):
     """desk: Claude's notes on a line, an input file
 
@@ -648,7 +652,6 @@ def test_a_note_with_markup_keeps_the_page(live, capsys, monkeypatch):
         assert f"Meaning: {meaning}" in page.inner_text("body")
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_notes_of_another_type_and_unread_pickles_are_refused_by_name(live, capsys, monkeypatch):
     """desk: Claude's notes on a line, an input file
 
@@ -670,7 +673,6 @@ def test_notes_of_another_type_and_unread_pickles_are_refused_by_name(live, caps
         assert code == 1 and "not a readable pickle" in out and not out_path.exists(), out
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_notes_on_no_card_are_listed(live, capsys, monkeypatch):
     """desk: Claude's notes on a line, an input file
 
@@ -686,7 +688,6 @@ def test_notes_on_no_card_are_listed(live, capsys, monkeypatch):
     assert "1 note on no card" in out and rnd[0] in out
 
 
-@pytest.mark.xfail(reason="tests-first: release 39, the second reader's findings (2026-12-13)")
 def test_done_side_words_for_checks_documents_and_choices(live, capsys):
     """desk: Waiting and Done
 
@@ -720,3 +721,18 @@ def test_done_side_words_for_checks_documents_and_choices(live, capsys):
         page.evaluate("location.hash = 'view=all'")
         page.wait_for_function("document.getElementById('desk').dataset.view === 'all'")
         assert page.eval_on_selector(f'[data-card="{check["id"]}"]', "e => e.closest('.part').dataset.part") == part
+
+
+def test_known_bad_a_hidden_save_button_is_named(live, capsys):
+    """desk: Waiting and Done
+
+    Review 10: the save trace skips only the Done side's Edit; any other hidden button is named, never skipped."""
+    from ghtr import desk
+
+    folder = _built(live, capsys)
+    assert {e["kind"] for e in desk.save_trace(folder)} >= {"read"}
+    page = folder / "index.html"
+    page.write_text(page.read_text(encoding="utf-8").replace(
+        "</style></head>", 'button[data-label="Save text"]{display:none}</style></head>', 1), encoding="utf-8")
+    with pytest.raises(desk.DeskError, match="button 'Save text' is hidden"):
+        desk.save_trace(folder)

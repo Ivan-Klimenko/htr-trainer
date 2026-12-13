@@ -336,6 +336,7 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
                       hint_model=model_words(cfg, hints_record, hints_name, with_hints=False), variants=variants,
                       earlier=earlier_saves(cfg, built_catalogue), langcheck=langcheck)
     total = check_budget(made)
+    made.notes_report = notes_report(langcheck, made.cards)
     inputs = {"catalogue": {"run": last.name, **{k: built_catalogue.record[k] for k in ("ledger_head", "ledger_count")}},
               "test_version": testset.current(tests_home),
               "hints": {"name": hints_name, "sha256": _sha(hints_bytes)},
@@ -372,6 +373,22 @@ def build(cfg, name, hints_name, removals_path=None, round_path=None, exits_path
         shutil.rmtree(work, ignore_errors=True)
         raise
     return record, folder
+
+
+NOTES_LISTED = 10
+
+
+def notes_report(langcheck, cards):
+    """Release 39 review: Claude's notes given, shown on a card, and not shown (its line has no reading card with the
+    hint the note was made on), the first of those by line; None without notes."""
+    notes = (langcheck or {}).get("notes") or {}
+    if not notes:
+        return None
+    cards = cards.values() if isinstance(cards, dict) else cards
+    shown = {c.get("line_id") for c in cards if (c.get("langcheck") or {}).get("proposed")}
+    missing = sorted(line for line in notes if line not in shown)
+    return {"given": len(notes), "shown": len(notes) - len(missing), "not shown": len(missing),
+            "first not shown": missing[:NOTES_LISTED]}
 
 
 def language_check_of(cfg, name, notes_path, hints_name, hints_bytes):
@@ -411,6 +428,7 @@ def _write_build(folder, made, inputs, previous, name, hints_name, hints_record,
                         "round": Path(round_path).name if round_path else None, "exits": exits,
                         "document_exits": document_exits},
               "held_out": {"apart": made.held_out.get("apart", {})},
+              "notes": made.notes_report,
               "pictures": {"max_side": named_desk.SCREEN, "count": len(made.pictures), **made.picture_counts},
               "bytes": total, "budget": DESK_BUDGET,
               "files": desk.page_files(folder), "desk_json": desk.desk_json_sha(folder), "package": release.stamp(),

@@ -105,7 +105,9 @@ background:var(--bg)}
 #desk[data-side="done"] .card[data-status="done"] .done-view,
 #desk[data-side="done"] .card[data-status="check"] .done-view{display:block}
 #desk[data-side="done"] .card[data-status="done"]:not([data-editing]) form,
-#desk[data-side="done"] .card[data-status="check"]:not([data-editing]) form{display:none}
+#desk[data-side="done"] .card[data-status="check"]:not([data-editing]) form,
+#desk[data-side="done"] .card[data-status="done"]:not([data-editing]) .candidates .act,
+#desk[data-side="done"] .card[data-status="check"]:not([data-editing]) .candidates .act{display:none}
 .saved-text mark{background:#ffe08a;color:inherit;border-radius:2px}
 </style></head>
 <body><p id="store-state" class="store-state" data-state="connecting">Connecting to the store…</p>

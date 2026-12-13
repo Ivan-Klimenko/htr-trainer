@@ -12,3 +12,7 @@
       the page's block, started_from, the switch, the Done side and the search; render's checks.
 - [x] Full suite, guard; push (every rule's planted fault caught: 18 plants). The coordinator runs the independent review and the release.
 - [ ] On the server (the coordinator): register the three assets, convert the model, run the check, build.
+
+## Review of 1f1a7de (the second reader, 2026-12-13)
+- [x] Tests first with planted faults (fb8da74); the fixes for findings 1–12; review.md
+- [x] `ghtr desk asset channel-build`: the channel fitted from the owner's readings of training / validation lines

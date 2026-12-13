@@ -13,13 +13,25 @@ without a licence or without the owner's words.
 SQLite table (each context with its total, its number of distinct next characters and its next-character counts;
 the order, the vocabulary size and the pickle's sha256 in a meta table). The pickle is read by a restricted reader
 that allows the old model's class name only (mapped to an empty holder, never its code) and the plain containers;
-any other global in the pickle is refused by name and nothing is written. ghtr never loads a pickle otherwise.
+any other global in the pickle is refused by name and nothing is written; a file that is not a readable pickle
+(truncated, corrupt, not a pickle) is refused by name as "not a readable pickle" and nothing is written. ghtr never
+loads a pickle otherwise.
+`ghtr desk asset channel-build --hints H --name N --owner-words W` SHALL fit the recognizer's confusion table from
+pairs of the owner's reading (the catalogue's owner text on the line's current cut, from the ledger or the owner's
+dated words) of each training or validation line, never a test line, and H's reading of the same cut, skipping a
+reading with ⁇: one Levenshtein alignment per pair, each run of neighbouring edits one block `written → read` (an
+empty side as ""), counted per block; blocks of at most one letter a side are `letters`, longer ones `blocks`. The
+table is written to `output/desk-channel/N/N.json` and registered as a confusions asset, its record naming H (name and
+sha256), the number of pairs and their line ids. The confusion table's "∅" (the old table's empty side) SHALL be read
+as "".
 
 - **Source:** the owner, 2026-12-13 (proposal desk-langcheck-done, A.1;
   records/owner_words/2026-12-13-desk-langcheck-done.txt).
 - **Test:** `test_assets_register_once_with_sha256_licence_and_words`, `test_known_bad_a_changed_asset_is_refused`,
   `test_the_old_model_converts_to_a_plain_table_with_the_same_scores`,
-  `test_known_bad_a_pickle_with_another_global_is_refused`.
+  `test_known_bad_a_pickle_with_another_global_is_refused`,
+  `test_the_channel_is_fitted_from_owner_readings_of_training_lines`,
+  `test_notes_of_another_type_and_unread_pickles_are_refused_by_name` (review of release 39, findings 1 and 4).
 
 #### Scenario: Known-bad: a pickle that names another global
 - **WHEN** the pickle given to `lm-convert` names any global other than the old model's class and the plain containers
@@ -27,10 +39,12 @@ any other global in the pickle is refused by name and nothing is written. ghtr n
 
 ### Requirement: The language check of a hints set
 `ghtr desk langcheck --hints H [--variants V] --lexicon N --lm N --confusions N --name L` SHALL write
-`output/desk-langcheck/L/langcheck.json`: for every line of the hints, the hint split into tokens (letter runs are
-words; punctuation, digits and a run holding ⁇ are kept apart and never checked), each word's dictionary count and
-flag (`unknown`: not in the lexicon; `rare`: under the lexicon's floor of 5; `known`), for an unknown or rare word up
-to 3 known words its letters could hide (reached by at most two of the recognizer's confusion swaps from the table,
+`output/desk-langcheck/L/langcheck.json`: for every line of the hints, the hint split into tokens (a run of letters
+and digits holding a letter is a word, since the models read digits for letters; punctuation, digit runs and a run
+holding ⁇ are kept apart and never checked), each word's dictionary count and flag (`unknown`: count 0; `known`
+otherwise; the count is kept in the file and never shown as "rare": review of release 39, a floor of 5 flagged 79 % of
+the lexicon's forms), for an unknown word up to 3 known words (at or over the lexicon's floor of 5) its letters could
+hide (reached by at most two of the recognizer's confusion swaps from the table, a swap from or to nothing included,
 edit distance ≤ 2, ranked by the swaps' log-probability plus 0.3 × log count), each with its count and its swaps; the
 model's score of the line in bits per character; and, where the second hints set reads the line apart, the same for
 its reading. Words are looked up as written (NFC), never case-mapped. The page's words for an unknown word are "not a
@@ -38,23 +52,31 @@ known word", never "wrong". The file records the inputs' names and sha256.
 
 - **Source:** the owner, 2026-12-13 (proposal A.2).
 - **Test:** `test_the_language_check_flags_words_and_finds_hidden_words`,
-  `test_known_bad_a_candidate_out_of_the_channel_or_too_far`, `test_the_language_check_on_real_shaped_lines`.
+  `test_known_bad_a_candidate_out_of_the_channel_or_too_far`, `test_the_language_check_on_real_shaped_lines`,
+  `test_empty_marks_and_digits_in_the_table_restore_letters`.
 
 ### Requirement: Claude's notes on a line, an input file
 `desk build --langcheck L [--notes FILE]` SHALL put the language check on the reading cards with a hint (test reading
 cards too), and a note per line from FILE (`{"notes": [{"line", "proposed", "meaning", "by"}]}`, `line` a line id of
 the language check). A note SHALL be refused by name when its line is not in the language check, its `by` is empty,
 its proposed reading is not NFC or holds a letter that is not Georgian (Georgian letters, spaces, digits, punctuation
-and ⁇ only), or its meaning is empty. The build SHALL refuse a language check made from other hints than its own (by
-name and sha256) and SHALL record the language check's and the notes file's sha256 among its inputs.
+and ⁇ only), its meaning is empty, or any of `line`, `by`, `meaning`, `proposed` is not a string ("… is not a string").
+The build SHALL refuse a language check made from other hints than its own (by name and sha256) and SHALL record the
+language check's and the notes file's sha256 among its inputs. A note shown on no card (its line has no reading card
+with the hint it was made on) SHALL be listed: the count and the first 10 line ids in build.json (`notes`: given,
+shown, not shown, first not shown) and in the build's report. The page's embedded data SHALL hold no "<" (each written
+as \u003c), so no text in a note or a reading can end or comment out its script.
 
 - **Source:** the owner, 2026-12-13 (proposal A.3).
-- **Test:** `test_notes_are_checked_and_recorded`, `test_known_bad_a_language_check_of_other_hints`.
+- **Test:** `test_notes_are_checked_and_recorded`, `test_known_bad_a_language_check_of_other_hints`,
+  `test_a_note_with_markup_keeps_the_page`, `test_notes_of_another_type_and_unread_pickles_are_refused_by_name`,
+  `test_notes_on_no_card_are_listed` (review of release 39, findings 2, 3 and 6).
 
 ### Requirement: The language check block on the card
 A reading card with a language check SHALL show under its hint "Language check (text only, not the picture)", each
-flagged word with its closest known words and their counts ("not a known word" or "rare word (N)"), "✓ other words
-are known" when some words are flagged, and only "✓ every word is known" when none is. A card with a note SHALL show
+flagged (unknown) word with its closest known words and their counts ("not a known word"; never "rare"), "✓ other
+words are known" when some words are flagged, only "✓ every word is known" when none is, and "no word to check" when
+the hint holds no word (only ⁇, digits or punctuation). A card with a note SHALL show
 "Proposed: …", "Meaning: …" and a "Use proposed" button that puts the proposal into the text box; nothing is saved
 until "Save text". `desk render` SHALL report a card that does not show its block, its flagged words or its proposal.
 
@@ -79,15 +101,19 @@ export check and verify. Every save route is unchanged.
 The home screen SHALL show one switch, "Waiting N" and "Done M" (N: open cards, M: done cards and cut checks, under the
 section filter and the search), and the same task buttons, section filter, one-at-a-time and list views on both sides,
 each task counting the chosen side's cards. The side SHALL be kept in the page address (`#side=done`); "Show done"
-goes (`#view=done` opens the Done side). The Done side SHALL show the cards newest save first; each card the saved
-text, the save time in the owner's local time, the letters changed from the hint marked, and "Edit", which opens the
-card's form again; a new save is a new record and the earlier one is kept. A search box (a line's name, or a text on
+goes (`#view=done` opens the Done side). The Done side SHALL show the done cards newest save first; each card the
+saved text, the save time in the owner's local time, the letters changed from the hint marked, and "Edit", which opens
+the card's form again; a new save is a new record and the earlier one is kept. A cut check nobody saved says "a check
+to make only if the box looks wrong" (no save time) and stays beside its line's card; a document card's time is its
+script save's alone; a done choice card's picks do nothing until Edit is open. The save trace SHALL skip only the
+Done side's Edit button and name any other hidden button (review of release 39). A search box (a line's name, or a text on
 its card) SHALL narrow both sides; it is matched as typed, never case-mapped.
 
 - **Source:** the owner, 2026-12-13 ("could we organize done cards the same way as waiting for the labeling").
 - **Test:** `test_the_switch_counts_each_side_and_the_address_keeps_it`,
   `test_done_shows_newest_first_with_time_changes_and_edit`, `test_edit_then_save_keeps_both_records`,
-  `test_search_narrows_both_sides`, `test_known_bad_done_in_build_order`.
+  `test_search_narrows_both_sides`, `test_known_bad_done_in_build_order`,
+  `test_done_side_words_for_checks_documents_and_choices`, `test_known_bad_a_hidden_save_button_is_named`.
 
 #### Scenario: Known-bad: Done in the build's order
 - **WHEN** the Done side lists its cards in the build's order instead of newest save first
