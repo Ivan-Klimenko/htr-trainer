@@ -553,7 +553,6 @@ def _noise_png(seed, w=1400, h=240):
     return out.getvalue()
 
 
-@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
 def test_sheets_close_at_the_byte_target_and_stay_within_the_budget(live, capsys, monkeypatch):
     """desk: Line pictures in sheets"""
     from ghtr import desk, desk_production
@@ -573,7 +572,6 @@ def test_sheets_close_at_the_byte_target_and_stay_within_the_budget(live, capsys
     assert desk.render(folder)["problems"] == []
 
 
-@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
 def test_a_sheet_over_the_budget_after_encoding_is_split(monkeypatch):
     """desk: Line pictures in sheets"""
     from ghtr import desk
@@ -587,7 +585,6 @@ def test_a_sheet_over_the_budget_after_encoding_is_split(monkeypatch):
     assert order == [i for i, _ in pictures]                          # the build's order kept across the split
 
 
-@pytest.mark.xfail(reason="tests-first: release 38 fix, sheets within the picture budget (2026-12-13)")
 def test_sheet_assignment_by_bytes_keeps_staying_lines(monkeypatch):
     """desk: Line pictures in sheets"""
     from ghtr import desk

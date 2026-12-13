@@ -29,7 +29,7 @@ TEMPLATE_FILES = (("desk_page", "index.html"), ("desk_page", "store.js"), ("desk
 DeskError = desk.DeskError
 # The budget of one desk (release 32): cards, all its bytes (pictures and the page's data), a picture's bytes. The
 # publish set goes to the page in calls within the artifact limits (256 files and 64 MiB a call; kept under both).
-DESK_BUDGET = {"cards": 1500, "bytes": 150_000_000, "picture_bytes": 8_000_000}
+DESK_BUDGET = {"cards": 1500, "bytes": 150_000_000, "picture_bytes": desk.SHEET_BYTES_MAX}
 CALL_LIMIT = {"files": 250, "bytes": 60 * 1024 * 1024}
 # One version of the page holds at most 512 files (the host, 2026-12-13: "manifest exceeds 512 entries"); the publish
 # set removes first and refuses a call that would pass it (release 37).

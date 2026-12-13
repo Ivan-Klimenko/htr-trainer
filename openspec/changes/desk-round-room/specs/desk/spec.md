@@ -3,9 +3,12 @@
 ### Requirement: Line pictures in sheets
 The build SHALL pack the desk's line pictures into sheets: PNG images of at most 24 line pictures stacked top to bottom
 (each at its own size, left-aligned, a white gap between two), named by the sheet's content hash
-(`pictures/sheet-<sha256, 20 hex>.png`). Each staying line SHALL keep its sheet of the previous recorded desk and a new
+(`pictures/sheet-<sha256, 20 hex>.png`). A sheet SHALL also close before the next picture would take it past ¾ of the desk's budget a picture
+(estimated from the members' own PNG sizes), and a sheet still over that budget once encoded SHALL be split in two, as
+often as needed, rather than refused (release 38 fix). Each staying line SHALL keep its sheet of the previous recorded
+desk, unless that sheet must split, and a new
 line take the first sheet with room, so a line entering or leaving changes only its own sheet (packed afresh when that
-would need more than two sheets beyond the fewest). Every card that showed a line picture SHALL carry its sheet and the
+would need more than two sheets beyond a fresh packing). Every card that showed a line picture SHALL carry its sheet and the
 picture's box in it (x, y, w, h, the sheet's size); each line's own picture hash SHALL be recorded apart at build
 (desk.json `line_pictures`, from the line's picture, not by the packing) and checked by render and publish-set. The page
 SHALL show exactly that box of the sheet at the picture's shape (a ratio box, no stretch, no neighbour or gap
@@ -18,6 +21,8 @@ pictures, regions, page files). Saves and routes are unchanged.
 - **Test:** `test_line_pictures_are_packed_into_sheets_named_by_content`, `test_the_page_shows_exactly_the_box`,
   `test_the_cap_counts_sheets_and_names_the_counts`, `test_known_bad_a_page_that_shows_the_neighbour`,
   `test_known_bad_two_lines_swap_their_boxes`, `test_a_line_leaving_changes_only_its_own_sheet`,
+  `test_sheets_close_at_the_byte_target_and_stay_within_the_budget`, `test_a_sheet_over_the_budget_after_encoding_is_split`,
+  `test_sheet_assignment_by_bytes_keeps_staying_lines`,
   `test_known_bad_a_sheet_box_that_is_not_the_line`.
 
 #### Scenario: Known-bad: a page that shows the neighbour

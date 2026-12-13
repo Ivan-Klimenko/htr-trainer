@@ -55,6 +55,11 @@ DEFAULT_TITLE = "Georgian HTR Desk"  # the page's <title> when records/desk_page
 # Release 38: the line pictures in sheets (the page holds at most 512 files): at most SHEET_SIZE pictures a sheet,
 # stacked top to bottom, left-aligned, SHEET_GAP white pixels between two; a document card shows up to DOC_PICTURES.
 SHEET_SIZE, SHEET_GAP, DOC_PICTURES = 24, 8, 3
+# A sheet also closes before the next picture would take it past SHEET_BYTES (estimated from the members' own PNG
+# sizes, ¾ of the budget a picture); a sheet still over SHEET_BYTES_MAX once encoded is split in two, again as needed
+# (release 38 fix: real line pictures made a 24-picture sheet of 8.8 MB).
+SHEET_BYTES_MAX = 8_000_000         # the desk's budget a picture (desk_production.DESK_BUDGET["picture_bytes"])
+SHEET_BYTES = SHEET_BYTES_MAX * 3 // 4
 SHEET_SLACK = 2                     # sheets beyond the fewest before the build packs them afresh (release 38 review)
 NO_DOC_LINES = "No line of this document is on the desk."
 HELD_DOC_LINES = "A held document: its lines are not on the desk; it is looked at as a whole."
@@ -395,30 +400,56 @@ def pixels_sha(image):
     return hashlib.sha256(f"{rgb.width}x{rgb.height}:".encode("ascii") + rgb.tobytes()).hexdigest()
 
 
-def assign_sheets(line_ids, before=None):
-    """The line ids (in the build's order) in sheet groups of at most SHEET_SIZE: each staying line keeps its group in
-    the previous recorded desk (`before`: {line id: group}), a new line takes the first group with room, so a line
-    entering or leaving changes only its own sheet; packed afresh when that would need more than SHEET_SLACK sheets
-    beyond the fewest (release 38 review, finding 5). -> {group: [line ids]}."""
-    before = before or {}
-    groups, new = {}, []
+def _fits(members, line_id, sizes):
+    """One more picture still within a sheet: fewer than SHEET_SIZE, and its bytes within SHEET_BYTES (an empty sheet
+    takes any picture)."""
+    return not members or (len(members) < SHEET_SIZE
+                           and sum(sizes.get(i, 0) for i in members) + sizes.get(line_id, 0) <= SHEET_BYTES)
+
+
+def _fresh_groups(line_ids, sizes):
+    groups = [[]]
+    for line_id in line_ids:
+        if not _fits(groups[-1], line_id, sizes):
+            groups.append([])
+        groups[-1].append(line_id)
+    return {f"new-{n:04d}": g for n, g in enumerate(groups) if g}
+
+
+def assign_sheets(line_ids, before=None, sizes=None):
+    """The line ids (in the build's order) in sheet groups, each closed at SHEET_SIZE pictures or before the next
+    would pass SHEET_BYTES (`sizes`: {line id: PNG bytes}): each staying line keeps its group in the previous recorded
+    desk (`before`: {line id: its sheet}) unless that group must split, a new line takes the first group with room, so
+    a line entering or leaving changes only its own sheet; packed afresh when that would need more than SHEET_SLACK
+    sheets beyond a fresh packing (release 38 review, finding 5; release 38 fix). -> {group: [line ids]}."""
+    before, sizes = before or {}, sizes or {}
+    kept, new = {}, []
     for line_id in line_ids:
         if line_id in before:
-            groups.setdefault(before[line_id], []).append(line_id)
+            kept.setdefault(str(before[line_id]), []).append(line_id)
         else:
             new.append(line_id)
-    for g in sorted(groups):
-        if len(groups[g]) > SHEET_SIZE:
-            new += groups[g][SHEET_SIZE:]
-            groups[g] = groups[g][:SHEET_SIZE]
-    for line_id in new:
-        g = 0
-        while len(groups.get(g, [])) >= SHEET_SIZE:
-            g += 1
-        groups.setdefault(g, []).append(line_id)
-    if len(groups) > -(-len(line_ids) // SHEET_SIZE) + SHEET_SLACK:
-        return {i: line_ids[i * SHEET_SIZE:(i + 1) * SHEET_SIZE] for i in range(-(-len(line_ids) // SHEET_SIZE))}
-    return {g: groups[g] for g in sorted(groups)}
+    groups = {}
+    for g in sorted(kept):
+        members = []
+        for line_id in kept[g]:
+            (members.append if _fits(members, line_id, sizes) else new.append)(line_id)
+        groups[g] = members
+    order = {line_id: n for n, line_id in enumerate(line_ids)}
+    fresh = 0
+    for line_id in sorted(new, key=order.get):
+        g = next((g for g in groups if _fits(groups[g], line_id, sizes)), None)
+        if g is None:
+            while f"new-{fresh:04d}" in groups:
+                fresh += 1
+            g = f"new-{fresh:04d}"
+            groups[g] = []
+        groups[g].append(line_id)
+    groups = {g: sorted(v, key=order.get) for g, v in groups.items() if v}
+    again = _fresh_groups(line_ids, sizes)
+    if len(groups) > len(again) + SHEET_SLACK:
+        return again
+    return {g: groups[g] for g in sorted(groups, key=lambda g: order[groups[g][0]])}
 
 
 def pack_sheets(groups):
@@ -432,7 +463,9 @@ def pack_sheets(groups):
     from PIL import Image
 
     sheets, boxes = {}, {}
-    for pictures in groups:
+    todo = [list(g) for g in groups if g]
+    while todo:
+        pictures = todo.pop(0)
         part = []
         for line_id, data in pictures:
             with Image.open(io.BytesIO(data)) as opened:
@@ -448,6 +481,10 @@ def pack_sheets(groups):
         out = io.BytesIO()
         sheet.save(out, format="PNG")
         data = out.getvalue()
+        if len(data) > SHEET_BYTES_MAX and len(pictures) > 1:      # over the budget once encoded: in two, in order
+            half = len(pictures) // 2
+            todo[:0] = [pictures[:half], pictures[half:]]
+            continue
         rel = f"pictures/sheet-{hashlib.sha256(data).hexdigest()[:20]}.png"
         sheets[rel] = data
         for line_id, box in placed:
@@ -661,7 +698,8 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
         with Image.open(io.BytesIO(data)) as opened:
             line_hashes[line_id] = pixels_sha(opened)
     by_id = dict(line_pictures)
-    groups = assign_sheets([i for i, _ in line_pictures], (previous or {}).get("sheet_groups"))
+    groups = assign_sheets([i for i, _ in line_pictures], (previous or {}).get("sheet_groups"),
+                           {i: len(data) for i, data in line_pictures})
     sheets, boxes = pack_sheets([[(i, by_id[i]) for i in ids] for ids in groups.values()])   # the pictures in sheets
     pictures.update(sheets)
     for card in cards.values():
@@ -712,7 +750,7 @@ def build(cfg, catalogue, tests_home, hints, previous=None, removals=(), scope=N
                                                     "scope", "came_by")}
                         for i, c in cards.items()},
               "line_pictures": line_hashes,
-              "sheet_groups": {i: g for g, ids in groups.items() for i in ids}}
+              "sheet_groups": {i: box["sheet"] for i, box in boxes.items()}}     # its sheet, after any split
     built = Desk(cards, counts, record, refresh,
                  {"lines": held, "of": f"of the {len(test_lines)} test-document lines", "version": current,
                   **({"apart": held_apart} if held_apart else {})},
