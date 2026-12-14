@@ -10,7 +10,6 @@ import pytest
 from test_desk_production import made_live  # noqa: F401
 from test_full_desk_page import _built, live  # noqa: F401
 
-X = pytest.mark.xfail(reason="tests-first: release 39 fix, region pictures hold every corner (2026-12-14)")
 
 
 def _page(width, height, marks=()):
@@ -54,7 +53,6 @@ def _held(desk, data, frame, corners):
     return out
 
 
-@X
 def test_known_bad_a_cut_past_the_page_edge_is_held_with_a_margin():
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -81,7 +79,6 @@ def test_known_bad_a_cut_past_the_page_edge_is_held_with_a_margin():
             assert region.getpixel((0, gy)) == desk.REGION_PAD                        # left of the page: the pad
 
 
-@X
 @pytest.mark.parametrize("width", [600, 4000])                  # the picture as cut, and downsized to SCREEN
 def test_the_region_maps_page_pixels_exactly_at_both_ends(width):
     """desk: Render saves every card by its own button, the pointer on every card shape
@@ -91,6 +88,7 @@ def test_the_region_maps_page_pixels_exactly_at_both_ends(width):
     from PIL import Image
 
     from ghtr import desk
+    from ghtr.named_desk import SCREEN
 
     y0, y1 = 100, 160
     for x0 in (40, -20):                                         # inside the page; past its left edge (a pad)
@@ -105,10 +103,9 @@ def test_the_region_maps_page_pixels_exactly_at_both_ends(width):
                     for y in range(max(0, int(want[1]) - 3), min(region.height, int(want[1]) + 4))]
             best = max(near, key=lambda p: region.getpixel(p)[0] - region.getpixel(p)[1])
             assert abs(best[0] - want[0]) <= 1 and abs(best[1] - want[1]) <= 1, (x0, width, (mx, my), want, best)
-        assert (frame["scale"] < 1.0) == (width > desk.SCREEN)                  # downsized only when wider than SCREEN
+        assert (frame["scale"] < 1.0) == (width > SCREEN)                       # downsized only when wider than SCREEN
 
 
-@X
 def test_every_built_cut_fix_holds_its_corners(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -123,7 +120,6 @@ def test_every_built_cut_fix_holds_its_corners(live, capsys):
         assert _held(desk, (folder / card["region"]).read_bytes(), card["frame"], card["corners"]) == [], card["id"]
 
 
-@X
 def test_known_bad_a_handle_a_few_pixels_off_its_picture(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 

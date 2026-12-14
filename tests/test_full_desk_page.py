@@ -695,7 +695,8 @@ def _shrunk(monkeypatch, offset=(6, 4)):
 
 def _offset_card(data):
     cards = [c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region")]
-    found = [c for c in cards if c["frame"]["scale"] < 0.9 and c["frame"]["left"] > 0 and c["frame"]["top"] > 0]
+    found = [c for c in cards if c["frame"]["scale"] < 0.9 and c["frame"]["left"] != 0 and c["frame"]["top"] != 0]
+    # (left / top below 0: a region padded past the page's edge, release 39 fix; the offset still counts)
     assert found, [c["frame"] for c in cards]
     return found[0]
 

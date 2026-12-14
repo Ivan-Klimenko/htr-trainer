@@ -420,20 +420,74 @@ def tallies_of(cards):
     return out
 
 
+# Release 39 fix (the real desk: two cut fixes' corners lay past their region picture, clamped at the page's edge, the
+# handles out of reach): a region picture holds every corner with a margin of a handle's radius as shown on the
+# narrowest card (REGION_MIN_CSS CSS pixels: a 320-pixel phone), or REGION_BOX_MARGIN of the box, the larger; past the
+# page's edge it is REGION_PAD
+REGION_MIN_CSS = 270
+REGION_BOX_MARGIN = 0.02
+REGION_PAD = (128, 128, 128)
+
+
+def region_crop(page_bytes, outline):
+    """The cut fix's region picture: the line with page around it (a line's height above and below, a tenth of its
+    width at each side, as the named desk), widened so that every corner lies at least the margin inside it, padded
+    with REGION_PAD past the page, downsized to SCREEN. -> (PNG bytes, frame {left, top, scale}): page pixel (x, y)
+    lies at ((x - left) * scale, (y - top) * scale) of the picture."""
+    import io
+    import math
+
+    from PIL import Image
+
+    from .named_desk import SCREEN
+
+    with Image.open(io.BytesIO(page_bytes)) as opened:
+        page = opened.convert("RGB")
+    xs = [p[0] for p in outline] if isinstance(outline[0], (list, tuple)) else [outline[0], outline[2]]
+    ys = [p[1] for p in outline] if isinstance(outline[0], (list, tuple)) else [outline[1], outline[3]]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    mx, my = max(20, (x1 - x0) / 10), max(20, y1 - y0)
+    left, top = max(0, int(x0 - mx)), max(0, int(y0 - my))
+    right, bottom = min(page.width, int(x1 + mx) + 1), min(page.height, int(y1 + my) + 1)
+    if (left, top, right, bottom) == (0, 0, page.width, page.height):       # never the whole page
+        bottom = max(top + 1, bottom - 1)
+    box = REGION_BOX_MARGIN * max(x1 - x0, y1 - y0)
+    for _ in range(8):                         # the handle's margin grows with the picture it is shown in
+        scale = min(1.0, SCREEN / max(right - left, bottom - top))
+        shown = (right - left) * scale         # the picture's width in its own pixels
+        need = max(page_handle() * max(1.0, shown / REGION_MIN_CSS) / scale, box) + 2 / scale
+        wider = (min(left, math.floor(x0 - need)), min(top, math.floor(y0 - need)),
+                 max(right, math.ceil(x1 + need) + 1), max(bottom, math.ceil(y1 + need) + 1))
+        if wider == (left, top, right, bottom):
+            break
+        left, top, right, bottom = wider
+    picture = Image.new("RGB", (right - left, bottom - top), REGION_PAD)
+    inner = (max(0, left), max(0, top), min(page.width, right), min(page.height, bottom))
+    if inner[0] < inner[2] and inner[1] < inner[3]:
+        picture.paste(page.crop(inner), (inner[0] - left, inner[1] - top))
+    scale = min(1.0, SCREEN / max(picture.size))
+    if scale < 1.0:
+        picture = picture.resize((max(1, round(picture.width * scale)), max(1, round(picture.height * scale))))
+    out = io.BytesIO()
+    picture.save(out, format="PNG")
+    return out.getvalue(), {"left": left, "top": top, "scale": scale}
+
+
 def cut_region(cfg, line, pages):
-    """The cut fix's picture (release 36): the line with page around it (the named desk's region rule), as JPEG, with
-    where it lies on the page and the current cut's four corners in page pixels; None for a fixed crop with no place
-    on its page."""
+    """The cut fix's picture (release 36): the line with page around it (region_crop: every corner inside with a
+    handle's margin, release 39 fix), as JPEG, with where it lies on the page and the current cut's four corners in page
+    pixels; None for a fixed crop with no place on its page."""
     import io
 
     from PIL import Image
 
     from .cuts import corners
-    from .named_desk import _picture, frame_corners
+    from .named_desk import frame_corners
 
-    data, _, frame = _picture(cfg, line, pages)
-    if frame is None:
-        return None
+    if oldtest.frozen(line) and not (line.get("old_test") or {}).get("box"):
+        return None                                   # a frozen crop with no box on its page
+    outline = frame_corners(line, {"left": 0, "top": 0, "scale": 1.0})
+    data, frame = region_crop((pages / line["page_names"][0]).read_bytes(), outline)
     with Image.open(io.BytesIO(data)) as opened:
         out = io.BytesIO()
         opened.convert("RGB").save(out, format="JPEG", quality=85)
@@ -1533,16 +1587,15 @@ CLICKABLE = """(b) => {
   // a handle may lie under another handle of its box (a thin line): the page gives the press to the nearest centre
   const mine = (at) => !!at && (at === b || b.contains(at) || (svg && !!b.ownerSVGElement && b.ownerSVGElement.contains(at)
                                                               && !!at.closest && !!at.closest("[data-handle]")));
-  // where the owner presses: the centre; a handle where it shows on its picture (the drag layer clips the circle at the
-  // picture's edge: a stored corner a few pixels past it shows, and is pressed, as part of its circle)
+  // where the owner presses: the centre; a handle's centre must lie on its picture (the region picture holds every
+  // corner with a handle's margin: release 39 fix)
   const press = () => {
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     const card = svg && b.dataset && b.dataset.handle !== undefined && b.closest(".card");
     const img = card && card.querySelector("img.region");
     if (!img) return [x, y];
     const p = img.getBoundingClientRect();
-    const at = [Math.min(Math.max(x, p.left + 1), p.right - 1), Math.min(Math.max(y, p.top + 1), p.bottom - 1)];
-    return Math.hypot(at[0] - x, at[1] - y) < r.width / 2 - 1 ? at : null;
+    return x < p.left - 1 || x > p.right + 1 || y < p.top - 1 || y > p.bottom + 1 ? null : [x, y];
   };
   let point = press();
   if (!point) return "off its picture";

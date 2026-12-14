@@ -88,3 +88,34 @@ and "off its picture" means no part of it can be reached.
 Plants: 12. C5 (the Done-side sweep removed) was first planted as a no-op; planted properly, it is caught. C12 (no
 centring before the outward drag) is not caught: the test desk always has room. The resulting zero-drag problem is
 caught (C7).
+
+## Region pictures hold every corner (the coordinator, 2026-12-14)
+
+The root cause of the 4 real problems: the cut fix's region crop (the named desk's rule) clamped at the page's edge.
+A stored corner past the page's edge then lay outside its picture, and its handle was out of reach. Tests first in
+22e0b89 (tests/test_desk_region_margin.py, xfail).
+
+| # | Finding | Fix | Planted fault caught by |
+|---|---|---|---|
+| 1 | A region picture did not hold every stored corner | `region_crop` (desk.py) starts from the named desk's crop: a line's height above and below, a tenth of its width at each side. It then widens so every corner lies at least `need` inside, `need` = max(a handle's radius as shown on the narrowest card, `REGION_MIN_CSS` = 270 CSS px (a 320-px phone), 2 % of the box). It repeats until stable, since the margin grows with the picture. Past the page's edge it pastes onto a neutral pad (`REGION_PAD`, grey 128) instead of clamping. The frame's left/top may be negative there. Page pixel (x, y) lies at ((x - left) * scale, (y - top) * scale), with and without a pad or a downsizing to SCREEN. `cut_region` uses it; a frozen line uses its old-test box; a frozen crop with no box has no region, as before. The named desk's own pictures keep their rule | no widening; no pad; the page pasted at the corner; a margin that ignores the display; the frame from the clamped crop: `test_known_bad_a_cut_past_the_page_edge_is_held_with_a_margin` (past the bottom and past the left edge), `test_the_region_maps_page_pixels_exactly_at_both_ends` (marks at both ends of the box, page widths 600 and 4,000 so the region is downsized, with and without a pad), `test_every_built_cut_fix_holds_its_corners` |
+| 2 | The strict rule back | A handle's centre must lie on its picture (±1 px), else "off its picture" | the lenient rule (where it shows) back: `test_known_bad_a_handle_a_few_pixels_off_its_picture` (a corner 4 picture pixels past the bottom) |
+
+- `tests/test_full_desk_page.py::_offset_card` now also takes a region with left/top below 0. With the margin, the
+  sample's regions reach past their small test pages; the offset test still has an offset.
+- Open choice: a drag can now move a corner into the pad, past the page. The page holds corners on the region
+  picture, not on the page. Such corners were already stored past the page, which is why this happened.
+
+Mac render of the real desk copy (built by 0.2.82, old regions): 26 problems on 11 cut fix cards, 198.8 s (cards
+44.6 s, walk 77.7 s, pictures 74.0 s), 1,922 saves, none over 5 s, 1 outward drag. The problems are 21 "off its
+picture", 4 "covered by section.card" and 1 "covered by figure.cutbox": handle centres on or just past the old
+picture's edge, outside the clipped drag layer. They are the 26 near-edge handles plus the 4 far ones (two of those
+cards are the earlier 2).
+
+The real pages are server-only, so a local rebuild is not possible. Worst-case check on the copy: each region cut
+fix's page is taken to end exactly at its old picture, and `region_crop` is run on the stored corners. Of 252 region
+cut fixes, 133 old regions have a corner short of the new margin; rebuilt, 0 do. 142 regions get a pad in that worst
+case. On the real pages, a pad appears only at a real page edge.
+
+What the server rebuild must show: `desk render` with no "off its picture" and no handle "covered" problems. Region
+pictures will be taller on wide lines, because the handle's margin on the narrowest phone grows with the picture's
+width.
