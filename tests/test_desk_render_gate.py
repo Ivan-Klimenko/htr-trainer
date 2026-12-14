@@ -4,14 +4,11 @@ pointer steps went to the first 3 steps of a task, not to each shape; shapes mis
 batch of missed saves ran on; counts were not checked against the sample."""
 import json
 
-import pytest
-
 from test_desk_production import made_live  # noqa: F401
-from test_desk_render_real import _edge_card, _many_cut_cards, _page_data, _put_page_data
+from test_desk_render_real import _many_cut_cards, _many_read_cards, _page_data, _put_page_data
 from test_full_desk_page import _built, live  # noqa: F401
 
 TITLE = "Render saves every card by its own button, the pointer on every card shape"
-X = pytest.mark.xfail(reason="tests-first: release 39 fix, render gate keeps every card clickable (2026-12-14)")
 
 
 def _style(folder, css):
@@ -20,34 +17,38 @@ def _style(folder, css):
                     encoding="utf-8")
 
 
-@X
 def test_known_bad_unclickable_buttons_outside_the_sample_are_named(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
     Known-bad: on cut cards past the first RENDER_PER_SHAPE of their shape, a Save cut button hidden, made
-    pointer-events:none, or covered by another element; a read card's Save text hidden on a step walked in the page.
-    Render names each card: the owner could not press that button."""
+    pointer-events:none, or covered by another element; a read card's Save text hidden on a step walked in the page;
+    the Save cut of the shape's first card (by the pointer) hidden. Render names each card: the owner could not press
+    that button."""
     from ghtr import desk
 
     folder = _built(live, capsys)
+    _many_read_cards(folder, 2 * desk.RENDER_PER_SHAPE + 1)
     data = _many_cut_cards(folder, desk.RENDER_PER_SHAPE + 3)
-    copies = [c["id"] for c in data["cards"] if "-copy" in c["id"]][-3:]
+    copies = [c["id"] for c in data["cards"] if "-copy" in c["id"] and c["kind"] == "cutfix"][-3:]
+    base = copies[0].rsplit("-copy", 1)[0]                              # the first of the shape: by the pointer
     read = [c for c in data["cards"] if c.get("task") == "read" and c["status"] == "open"]
-    last_read = read[-1]["id"]
+    last_read = [s for s in desk.walk_plan(read, data["kinds"]) if not s["pointer"] and s["label"] == "Save text"][-1][
+        "card"]                                                          # a step walked in the page
     sel = lambda i: f'[data-card={json.dumps(i)}]'                                       # noqa: E731
     _style(folder, f'{sel(copies[0])} button[data-label="Save cut"]{{display:none}}'
                    f'{sel(copies[1])} button[data-label="Save cut"]{{pointer-events:none}}'
                    f'{sel(copies[2])} .act{{position:relative}}'
                    f'{sel(copies[2])} .act::after{{content:"";position:absolute;inset:0;z-index:9}}'
-                   f'{sel(last_read)} button[data-label="Save text"]{{display:none}}')
+                   f'{sel(last_read)} button[data-label="Save text"]{{display:none}}'
+                   f'{sel(base)} button[data-label="Save cut"]{{visibility:hidden}}')
     problems = desk.render(folder)["problems"]
     for card_id, why in zip(copies, ("hidden", "pointer-events none", "covered")):
         assert any(p.startswith(f"{card_id}: ") and "not clickable" in p and why in p for p in problems), \
             (card_id, why, problems[:8])
     assert any(last_read in p and "not clickable" in p for p in problems), problems[:8]
+    assert any(p.startswith(f"{base}: the Save cut button is not clickable (hidden") for p in problems), problems[:8]
 
 
-@X
 def test_every_walk_shape_gets_pointer_steps(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -95,7 +96,6 @@ def test_every_walk_shape_gets_pointer_steps(live, capsys):
     assert sum(n for _, n in drags.values()) == sum(1 for c in cards if c["kind"] == "cutfix" and c.get("region"))
 
 
-@X
 def test_card_shapes_tell_thin_edge_held_and_language_check_apart():
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -123,7 +123,6 @@ def test_card_shapes_tell_thin_edge_held_and_language_check_apart():
     assert desk.document_shape({**doc, "pictures": [], "section": desk.HELD}) != keys[0]
 
 
-@X
 def test_known_bad_a_batch_of_missed_saves_stops_and_slow_saves_are_listed(live, capsys, monkeypatch):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -146,7 +145,6 @@ def test_known_bad_a_batch_of_missed_saves_stops_and_slow_saves_are_listed(live,
     assert result["saves"]["count"] > 0 and "slowest" in result["saves"]
 
 
-@X
 def test_a_save_over_five_seconds_is_listed(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -166,7 +164,6 @@ def test_a_save_over_five_seconds_is_listed(live, capsys):
     assert json.loads((folder / "render.json").read_text(encoding="utf-8"))["saves"]["over 5 s"] == slow
 
 
-@X
 def test_known_bad_a_page_that_lets_a_corner_off_its_picture(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -185,7 +182,6 @@ def test_known_bad_a_page_that_lets_a_corner_off_its_picture(live, capsys):
     assert result["checked"]["outward drags"] == 1
 
 
-@X
 def test_known_bad_a_document_picture_of_another_line_or_sheet(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -205,17 +201,30 @@ def test_known_bad_a_document_picture_of_another_line_or_sheet(live, capsys):
     assert any(p.startswith(f"{first['id']}: document picture 1") and "line" in p for p in problems), problems[:5]
 
 
-@X
 def test_known_bad_a_variant_card_with_no_candidate_button_in_the_walk(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
-    Known-bad: a variant card whose candidates show no pick button: the walk names it, it is not skipped."""
+    Known-bad: a variant card whose pick buttons are hidden, and two whose pick buttons are gone from the page (one
+    walked in the page, one by the pointer): the walk names each (not clickable; no pick button), none is passed over
+    as skipped."""
     from ghtr import desk
 
     folder = _built(live, capsys)
-    data = _page_data(folder)
-    choice = [c for c in data["cards"] if c["kind"] == "choice" and c["status"] == "open"][-1]
-    _style(folder, f'[data-card={json.dumps(choice["id"])}] button[data-choice]{{display:none}}')
+    data = _many_read_cards(folder, 2 * desk.RENDER_PER_SHAPE + 2, "choice")
+    plan = desk.walk_plan([c for c in data["cards"] if c.get("task") == "choice" and c["status"] == "open"],
+                          data["kinds"])
+    hidden, gone = [s["card"] for s in plan if not s["pointer"]][-2:]          # steps walked in the page
+    by_pointer = [s["card"] for s in plan if s["pointer"]][-1]
+    _style(folder, f'[data-card={json.dumps(hidden)}] button[data-choice]{{display:none}}')
+    page = folder / "index.html"
+    drop = f"""<script>new MutationObserver(() => document.querySelectorAll(
+  '[data-card="{gone}"] button[data-choice], [data-card="{by_pointer}"] button[data-choice]').forEach((b) => b.remove()))
+  .observe(document.documentElement, {{ childList: true, subtree: true }});</script>"""
+    page.write_text(page.read_text(encoding="utf-8").replace('<script src="desk.js"></script>',
+                                                             drop + '<script src="desk.js"></script>', 1),
+                    encoding="utf-8")
     problems = desk.render(folder)["problems"]
-    assert any(choice["id"] in p and ("no pick button" in p or "not clickable" in p) for p in problems), problems[:5]
+    assert any(hidden in p and "not clickable" in p and "in the walk" in p for p in problems), problems[:8]
+    for card_id in (gone, by_pointer):
+        assert f"{card_id}: the variant card shows no pick button in the walk" in problems, problems[:8]
     assert not any(p.startswith("task choice") and "skipped" in p for p in problems)

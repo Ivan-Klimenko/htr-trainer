@@ -127,6 +127,19 @@ def _many_cut_cards(folder, n):
     return data
 
 
+def _many_read_cards(folder, n, kind="read"):
+    """N more open cards of one shape (copies of an open card of `kind`, each its own id and line), beside it."""
+    data = _page_data(folder)
+    base = next(c for c in data["cards"] if c["kind"] == kind and c["status"] == "open")
+    at = data["cards"].index(base)
+    for i in range(n):
+        copy = json.loads(json.dumps(base))
+        copy["id"], copy["about"] = f"{base['id']}-copy{i}", f"{base['about']}-copy{i}"
+        data["cards"].insert(at + 1 + i, copy)
+    _put_page_data(folder, data)
+    return data
+
+
 def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -137,20 +150,21 @@ def test_render_acts_by_pointer_on_a_sample_and_checks_every_save(live, capsys):
     from ghtr import desk
 
     folder = _built(live, capsys)
+    _many_read_cards(folder, 2 * desk.RENDER_PER_SHAPE)
+    _many_read_cards(folder, 2 * desk.RENDER_PER_SHAPE, "choice")
     data = _many_cut_cards(folder, 2 * desk.RENDER_PER_SHAPE)
     result = desk.render(folder)
     assert not result["problems"], result["problems"][:5]
     cuts = [c for c in data["cards"] if c["kind"] == "cutfix" and c.get("region")]
-    shapes = {}
-    for c in cuts:
-        shapes.setdefault(desk.cut_shape(c), []).append(c["id"])
-    by_pointer = sum(min(len(v), desk.RENDER_PER_SHAPE) for v in shapes.values())
+    drags = result["checked"]["drag shapes"]
+    by_pointer = sum(min(n, desk.RENDER_PER_SHAPE) for _, n in drags.values())
     assert result["checked"]["dragged"] == by_pointer < len(cuts)
     assert result["checked"]["cut saves"] == len(cuts)
-    assert all(v <= desk.RENDER_PER_SHAPE for v in result["checked"]["walked by pointer"].values())
+    assert all(p <= desk.RENDER_PER_SHAPE for shapes in result["checked"]["walk shapes"].values()
+               for p, _ in shapes.values())
     assert result["checked"]["walked"].get("cut", 0) == sum(1 for c in cuts if c["status"] == "open")
     walked, pointer = result["checked"]["walked"], result["checked"]["walked by pointer"]
-    assert any(walked[t] > pointer[t] for t in walked)                          # steps by the page's own buttons
+    assert walked["read"] > pointer["read"]                                     # steps by the page's own buttons
     choices = [c for c in data["cards"] if c["kind"] == "choice"]
     assert result["checked"]["choice saves"] == len(choices) > result["checked"]["tapped"]
     assert set(result["seconds"]) >= {"cards", "pictures", "walk"}
@@ -179,19 +193,19 @@ def test_every_card_shape_gets_the_pointer():
 def test_known_bad_a_wrong_step_late_in_a_task_is_named(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
-    The steps after the first RENDER_PER_SHAPE of a task are walked inside the page with the same reads: a page that
-    says the wrong "N of M" late in the task is named at that step."""
+    The steps past the pointer sample of their shape are walked inside the page with the same reads: a page that
+    says the wrong "N of M" after one of them is named at that step."""
     from ghtr import desk
 
     folder = _built(live, capsys)
-    data = _page_data(folder)
+    data = _many_read_cards(folder, 2 * desk.RENDER_PER_SHAPE + 1)
     read = [c for c in data["cards"] if c.get("task") == "read" and c["status"] == "open"]
-    assert len(read) > desk.RENDER_PER_SHAPE + 1
+    first = next(s for s in desk.walk_plan(read, data["kinds"]) if not s["pointer"])     # the first step in the page
     script = (folder / "desk.js").read_text(encoding="utf-8")
-    jump = desk.RENDER_PER_SHAPE
+    jump = first["i"]
     said = '(nav.index + 1) + " of " + nav.queue.length'
     assert script.count(said) == 1
     (folder / "desk.js").write_text(script.replace(
         said, f'(nav.index + (nav.index === {jump + 1} ? 2 : 1)) + " of " + nav.queue.length'), encoding="utf-8")
-    problems = desk.render(folder)["problems"]                  # step jump + 1 is the first walked in the page
+    problems = desk.render(folder)["problems"]
     assert f"task read: the save on {read[jump]['id']} did not open the next card" in problems, problems[:5]
