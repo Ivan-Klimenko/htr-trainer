@@ -4,14 +4,13 @@ checked for clickability. An overlay over a cut fix's picture (its handles unrea
 save over 5 s was only listed; a render with no outward drag said nothing."""
 import json
 
-import pytest
+from PIL import Image
 
 from test_desk_production import made_live  # noqa: F401
 from test_desk_render_gate import _style
 from test_desk_render_real import SLOW_STORE, _many_cut_cards, _many_read_cards, _page_data, _put_page_data
 from test_full_desk_page import _built, live  # noqa: F401
 
-X = pytest.mark.xfail(reason="tests-first: release 39 fix, render checks every control (2026-12-14)")
 TITLE = "Render saves every card by its own button, the pointer on every card shape"
 
 
@@ -19,12 +18,11 @@ def _sel(card_id):
     return f"[data-card={json.dumps(card_id)}]"
 
 
-@X
 def test_known_bad_every_control_of_every_card_is_checked(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
     Known-bad, each on a card outside the pointer sample, none of them pressed by render: an overlay over a cut fix's
-    picture (its corner handles unreachable), a cut fix's step button hidden, a second candidate's pick hidden,
+    picture (its corner handles unreachable), a corner a picture's height off its picture (its handle shows nowhere), a cut fix's step button hidden, a second candidate's pick hidden,
     "Neither is right" hidden, "No text on this picture" hidden on a read card walked in the page, the ⁇ button at
     opacity 0.05, "Use proposed" hidden, testread's "Old style" hidden. Render names each card and control."""
     from ghtr import desk
@@ -40,6 +38,10 @@ def test_known_bad_every_control_of_every_card_is_checked(live, capsys):
     in_page = [s["card"] for s in plan if not s["pointer"] and s["label"] == "Save text"]
     testread = next(c["id"] for c in data["cards"] if c["kind"] == "testread")
     proposed = in_page[0]
+    off = next(c for c in data["cards"] if c["id"] == cuts[-3])
+    with Image.open(folder / off["region"]) as region:
+        height = region.size[1]
+    off["corners"][1][1] = off["frame"]["top"] + 2 * height / off["frame"]["scale"]   # a picture's height below it
     for c in data["cards"]:
         if c["id"] == proposed:
             c["langcheck"] = {"flagged": [], "words": 1, "others_known": False, "proposed": "abc", "meaning": "m",
@@ -62,6 +64,7 @@ def test_known_bad_every_control_of_every_card_is_checked(live, capsys):
 
     assert named(cuts[-1], "corner handle 0", "covered"), problems[:10]
     assert named(cuts[-2], "Top", "hidden"), problems[:10]
+    assert named(cuts[-3], "corner handle 1", "off its picture"), problems[:10]
     assert named(choices[-1]["id"], f"pick button for {second}", "hidden"), problems[:10]
     assert named(choices[-2]["id"], "Neither is right button", "hidden"), problems[:10]
     assert named(in_page[-1], "No text on this picture button", "hidden"), problems[:10]
@@ -70,7 +73,6 @@ def test_known_bad_every_control_of_every_card_is_checked(live, capsys):
     assert named(testread, "Old style button", "hidden"), problems[:10]
 
 
-@X
 def test_known_bad_a_control_gone_and_a_hidden_edit_on_the_done_side(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -97,12 +99,11 @@ def test_known_bad_a_control_gone_and_a_hidden_edit_on_the_done_side(live, capsy
                for p in problems), problems[:10]
 
 
-@X
 def test_known_bad_a_save_over_five_seconds_is_a_problem(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
-    Known-bad: a store that keeps one save after 7 s. It reaches the store, and render names it as a problem (a save
-    over 5 s), besides listing it in render.json."""
+    Known-bad: a store that keeps its first document save after 7 s (on each page render opens). It reaches the
+    store, and render names it as a problem (a save over 5 s), besides listing it in render.json."""
     from ghtr import desk
 
     folder = _built(live, capsys)
@@ -111,10 +112,10 @@ def test_known_bad_a_save_over_five_seconds_is_a_problem(live, capsys):
                     encoding="utf-8")
     result = desk.render(folder)
     slow = [p for p in result["problems"] if "over 5 s" in p]
-    assert len(slow) == 1 and slow[0].startswith("script/") and "took" in slow[0], result["problems"][:5]
+    assert slow and all(p.startswith("script/") and "took" in p for p in slow), result["problems"][:5]   # one a page
+    assert len(slow) == len(result["saves"]["over 5 s"])
 
 
-@X
 def test_known_bad_no_outward_drag_is_a_problem(live, capsys, monkeypatch):
     """desk: Render saves every card by its own button, the pointer on every card shape
 

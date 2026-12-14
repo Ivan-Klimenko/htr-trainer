@@ -60,3 +60,31 @@ Notes:
   So G1 was planted again with both lines removed (G1b), and that is caught. G18 (in-page) and G19 (pointer Save cut)
   were missed by the first tests. The tests were strengthened: a pointer-sample card's Save cut is hidden too, and the
   pick buttons are removed by a page script on a card walked in the page and on one walked by the pointer.
+
+## Re-review of 9d4dcf1 (the second reader, 2026-12-14): render checks every control
+
+The probe: only the pressed button was checked. These all passed with no problem: an overlay over a cut fix's
+picture (handles unreachable), a second candidate hidden, "Neither is right" hidden, and "No text on this picture"
+hidden on a read card walked in the page. Tests first in a538311 (tests/test_desk_render_controls.py, xfail).
+
+| # | Finding | Fix | Planted fault caught by |
+|---|---|---|---|
+| 1 | MED. Controls render does not press were never checked | `control_checks` runs as the page first shows every card, before render presses anything. It runs `CLICKABLE` without pressing on every owner control (`button, input, textarea, select, [data-handle]`) of every full-page card; `.done-view` and `.marks-ask` are excluded. `control_needs` lists what each card must show: its kind's buttons, a pick button per candidate, "Use proposed" with a proposal, the ⁇ button on a reading card, and four corner handles on a region (a cut fix with no region needs only its note). A missing one is a problem: "CARD: no WHAT on the card". `done_order` checks the Edit button of every done card in each task's Done list the same way ("… on the Done side"). `CLICKABLE` now also says "not visible (opacity …)" when the product of opacities up the tree is under 0.1. It scrolls only when the element's centre is out of the window, and tries again at the centre when the first point is covered (a sticky bar). Handles are SVG and have no offsetParent; another handle of the same box on top counts as the handle (the page presses the nearest centre). A handle is tested where it shows on its picture: its centre, held 1 px inside the picture. If that point lies outside its circle, the handle is "off its picture" | no sweep; no opacity check; any cover accepted on a handle; buttons or handles left out of the sweep; the press point not held on the picture: `test_known_bad_every_control_of_every_card_is_checked`. Its cases, all outside the pointer sample: overlay over a cut picture, a corner a picture's height off its picture, the "Top" step button hidden, second pick hidden, "Neither is right" hidden, "No text" hidden on an in-page walked read card, ⁇ at opacity 0.05, "Use proposed" hidden, "Old style" hidden. No presence check; no Done-side sweep; no pick needs: `test_known_bad_a_control_gone_and_a_hidden_edit_on_the_done_side` |
+| 2 | LOW-MED. A save over 5 s was only listed | Each is also a problem: "KEY: the save took S s (over 5 s)" | `test_known_bad_a_save_over_five_seconds_is_a_problem` |
+| 3 | LOW. Zero outward drags was silent | Before measuring, the handle is scrolled to the window's middle so there is room past the picture's edge. Each pointer card is tried until one drag is made. With region cut fixes and none made, render reports "no outward drag: …" | `test_known_bad_no_outward_drag_is_a_problem` (OUTWARD larger than the window) |
+
+Mac render of the real desk copy (desk13f): 4 problems, 197.7 s (cards 43.8 s, walk 77.3 s, pictures 73.9 s), 1,922
+saves, none over 5 s, 1 outward drag. The 4 problems are real, on two cut fix cards (ids left out of this public repo):
+- one card: corner handles 2 and 3 and the bottom side handle lie 14–17 CSS px below its region picture;
+- the other: corner handle 3 lies 14 CSS px below its region picture.
+
+The drag layer clips them, so the owner can only reach those corners with the step buttons. The stored cut reaches
+past the region picture.
+
+A first version tested handles at their centre and named 26 handles on 7 cards. Those centres lay 1.7–4 CSS px past
+the picture's edge, and their clipped circles still show and can be pressed. So a handle is now tested where it shows,
+and "off its picture" means no part of it can be reached.
+
+Plants: 12. C5 (the Done-side sweep removed) was first planted as a no-op; planted properly, it is caught. C12 (no
+centring before the outward drag) is not caught: the test desk always has room. The resulting zero-drag problem is
+caught (C7).

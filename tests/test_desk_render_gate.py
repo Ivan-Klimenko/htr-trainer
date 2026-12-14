@@ -148,7 +148,7 @@ def test_known_bad_a_batch_of_missed_saves_stops_and_slow_saves_are_listed(live,
 def test_a_save_over_five_seconds_is_listed(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
-    A save that took 7 s reaches the store (no problem) and is listed among the slow saves."""
+    A save that took 7 s reaches the store (not "never reached") and is listed among the slow saves."""
     from ghtr import desk
 
     from test_desk_render_real import SLOW_STORE

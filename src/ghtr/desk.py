@@ -1032,7 +1032,9 @@ def render(folder):
         tally = page.evaluate("Object.fromEntries([...document.querySelectorAll('#tally [data-tally]')]"
                               ".map(e => [e.dataset.tally, Number(e.querySelector('.n').innerText)]))")
         started = time.monotonic()
+        controls = control_checks(page, page_cards["cards"], page_cards.get("kinds") or {})
         checked, acted = interact(page, cards, page_cards.get("kinds") or {})
+        acted = controls + acted
         walk = checked.pop("walk seconds", 0.0)
         saves = save_report(checked.pop("save latency", []))
         seconds = {"cards": round(time.monotonic() - started - walk, 1), "walk": walk, "pictures": 0.0}
@@ -1065,6 +1067,7 @@ def render(folder):
         if built != {k: tally.get(k) for k in built}:
             problems.append(f"the tallies say {tally}, the build {built}")
     problems += acted + too_few(cards, checked)
+    problems += [f"{x['key']}: the save took {x['seconds']} s (over {SLOW_SAVE_S} s)" for x in saves["over 5 s"]]
     if errors:
         problems.append(f"the page's script failed: {'; '.join(errors)}")
     return _write_render(folder, {"rendered": rendered, "problems": problems,
@@ -1512,18 +1515,45 @@ def pointer_sample(cards, shape):
 # disabled or read-only. -> null, else why not
 CLICKABLE = """(b) => {
   if (!b) return "missing";
+  const svg = typeof SVGElement !== "undefined" && b instanceof SVGElement;
   const cs = getComputedStyle(b);
-  if (cs.display === "none" || cs.visibility !== "visible" || (b.offsetParent === null && cs.position !== "fixed"))
+  if (cs.display === "none" || cs.visibility !== "visible" || (!svg && b.offsetParent === null && cs.position !== "fixed"))
     return "hidden";
-  b.scrollIntoView({ block: "center", inline: "center" });
-  const r = b.getBoundingClientRect();
+  let o = 1;
+  for (let e = b; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity);
+  if (o < 0.1) return "not visible (opacity " + o.toFixed(2) + ")";
+  const inside = (r) => { const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight; };
+  let r = b.getBoundingClientRect(), scrolled = false;
+  if (!inside(r)) { b.scrollIntoView({ block: "center", inline: "center" }); r = b.getBoundingClientRect(); scrolled = true; }
   if (!(r.width > 0 && r.height > 0)) return "hidden (no size)";
-  const x = r.left + r.width / 2, y = r.top + r.height / 2;
-  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return "outside the window";
+  if (!inside(r)) return "outside the window";
   if (cs.pointerEvents === "none") return "pointer-events none";
-  if (b.matches(":disabled") || b.readOnly) return "disabled";
-  const at = document.elementFromPoint(x, y);
-  if (at !== b && !b.contains(at)) {
+  if (!svg && (b.matches(":disabled") || b.readOnly)) return "disabled";
+  // a handle may lie under another handle of its box (a thin line): the page gives the press to the nearest centre
+  const mine = (at) => !!at && (at === b || b.contains(at) || (svg && !!b.ownerSVGElement && b.ownerSVGElement.contains(at)
+                                                              && !!at.closest && !!at.closest("[data-handle]")));
+  // where the owner presses: the centre; a handle where it shows on its picture (the drag layer clips the circle at the
+  // picture's edge: a stored corner a few pixels past it shows, and is pressed, as part of its circle)
+  const press = () => {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const card = svg && b.dataset && b.dataset.handle !== undefined && b.closest(".card");
+    const img = card && card.querySelector("img.region");
+    if (!img) return [x, y];
+    const p = img.getBoundingClientRect();
+    const at = [Math.min(Math.max(x, p.left + 1), p.right - 1), Math.min(Math.max(y, p.top + 1), p.bottom - 1)];
+    return Math.hypot(at[0] - x, at[1] - y) < r.width / 2 - 1 ? at : null;
+  };
+  let point = press();
+  if (!point) return "off its picture";
+  let at = document.elementFromPoint(point[0], point[1]);
+  if (!mine(at) && !scrolled) {          // perhaps under a sticky bar at the window's edge: again at the centre
+    b.scrollIntoView({ block: "center", inline: "center" });
+    r = b.getBoundingClientRect();
+    point = press();
+    at = document.elementFromPoint(point[0], point[1]);
+  }
+  if (!mine(at)) {
     const name = at ? at.tagName.toLowerCase() + (typeof at.className === "string" && at.className
                                                   ? "." + at.className.trim().split(/\\s+/)[0] : "") : "nothing";
     return "covered by " + name;
@@ -1536,6 +1566,76 @@ CLICKABLE_AT = "(sel) => (" + CLICKABLE + ")(document.querySelector(sel))"
 def _unclickable(page, selector):
     """Why the owner could not press the element at `selector` (None: they could)."""
     return page.evaluate(CLICKABLE_AT, selector)
+
+
+# Release 39 fix (second reader of 9d4dcf1): every owner control of every card checked without pressing, and the
+# controls its card must show there
+CONTROLS = """([cards, scope, skip]) => {
+  const clickable = __CLICKABLE__;
+  const name = (e) => {
+    const d = e.dataset || {};
+    if (d.handle !== undefined) return (/^[0-3]$/.test(d.handle) ? "corner handle " : "side handle ") + d.handle;
+    if (d.choice !== undefined) return "pick button for " + d.choice;
+    if (d.label) return d.label + " button";
+    if (d.insert) return d.insert + " button";
+    if (e.getAttribute("aria-label")) return e.getAttribute("aria-label") + " " + e.tagName.toLowerCase();
+    if (e.name) return e.name + " field";
+    return (e.textContent || "").trim().slice(0, 40) + " " + e.tagName.toLowerCase();
+  };
+  const out = [];
+  for (const c of cards) {
+    const node = document.querySelector(c.sel);
+    if (!node || node.offsetParent === null) continue;          // a card not shown: the card checks say so
+    const row = { card: c.id, bad: [], missing: c.need.filter(([what, s]) => !node.querySelector(s)).map(([w]) => w) };
+    for (const e of node.querySelectorAll(scope)) {
+      if (e.matches('input[type="hidden"]') || e.closest(".marks-ask") || (skip && e.closest(skip))) continue;
+      const why = clickable(e);
+      if (why) row.bad.push([name(e), why]);
+    }
+    if (row.bad.length || row.missing.length) out.push(row);
+  }
+  return out;
+}""".replace("__CLICKABLE__", CLICKABLE)
+OWNER_CONTROLS = "button, input, textarea, select, [data-handle]"
+
+
+def control_needs(card, kinds):
+    """[(what, selector)]: the controls a card of the full page must show on the Waiting side: its kind's buttons (a
+    pick button for each candidate), "Use proposed" with a proposal, the ⁇ button on a reading card, a cut fix's four
+    corner handles on its region (a cut fix with no region: its note only)."""
+    kind = kinds.get(card.get("kind")) or {}
+    need = []
+    for b in kind.get("buttons", []):
+        if b.get("per_candidate"):
+            need += [(f"pick button for {c['name']}", f"button[data-choice={json.dumps(c['name'])}]")
+                     for c in card.get("candidates") or []]
+        elif card.get("kind") == "cutfix" and not card.get("region") and b["writes"]["collection"] != "notes":
+            continue
+        else:
+            need.append((f"{b['label']} button", f"button[data-label={json.dumps(b['label'])}]"))
+    if (card.get("langcheck") or {}).get("proposed"):
+        need.append(("Use proposed button", 'button[data-label="Use proposed"]'))
+    if _reading_button(kinds, card) is not None:                   # a reading card: its text field has the ⁇ button
+        need.append((f"{DOUBT} button", "button[data-insert]"))
+    if card.get("region"):
+        need += [(f"corner handle {i}", f'[data-handle="{i}"]') for i in range(4)]
+    return need
+
+
+def control_checks(page, cards, kinds):
+    """Every owner control of every card of the full page, as the page first shows it (every card, the Waiting side):
+    each clickable without pressing, and each control its card must show there. -> problems"""
+    rows = page.evaluate(CONTROLS, [[{"id": c["id"], "sel": _selector(c["id"]), "need": control_needs(c, kinds)}
+                                     for c in cards if "part" in c], OWNER_CONTROLS, ".done-view"])
+    return control_problems(rows)
+
+
+def control_problems(rows, where=""):
+    out = []
+    for row in rows:
+        out += [f"{row['card']}: no {what} on the card{where}" for what in row["missing"]]
+        out += [f"{row['card']}: the {what} is not clickable ({why}){where}" for what, why in row["bad"]]
+    return out
 
 
 def not_clickable(card_id, row):
@@ -1687,6 +1787,8 @@ def interact(page, cards, kinds):
             if not outward:                           # the render's one drag outwards past the picture's edge
                 outward, more = _outward_drag(page, card, kinds, rules, corners)
                 problems += more
+    if cuts and not outward:
+        problems.append("no outward drag: no cut fix dragged by the pointer had room past its picture's edge")
     per = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if b.get("per_candidate")), None)
     neither = next((b for b in (kinds.get("choice") or {}).get("buttons", []) if (b["writes"].get("value") or {})
                     .get("choice")), None)
@@ -1781,7 +1883,7 @@ def _outward_drag(page, card, kinds, rules, corners):
     handle = page.query_selector(f'{sel} [data-handle="0"]')
     if handle is None:
         return 0, []
-    handle.scroll_into_view_if_needed()
+    handle.evaluate("h => h.scrollIntoView({block: 'center'})")        # room above and below the picture
     geometry = page.evaluate(GEOMETRY, sel)
     x, y = geometry["handle"]
     top, bottom = geometry["content"][1], geometry["content"][1] + geometry["content"][3]
@@ -2116,6 +2218,9 @@ def done_order(page, cards, tasks):
             page.click("#list-switch")
         shown = page.eval_on_selector_all(".card", "els => els.filter(e => e.offsetParent !== null)"
                                                    ".map(e => e.dataset.card)")
+        problems += control_problems(page.evaluate(CONTROLS, [
+            [{"id": c["id"], "sel": _selector(c["id"]), "need": [("Edit button", '.done-view button[data-label="Edit"]')]}
+             for c in done], ".done-view button", None]), " on the Done side")
         times = {c["id"]: c.get("saved_at") or "" for c in done if c["status"] == "done"}
         shown = [card_id for card_id in shown if card_id in times]
         for i, card_id in enumerate(shown[:-1]):      # (a card the page cannot render is named by the card checks)

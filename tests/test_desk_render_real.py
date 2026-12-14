@@ -104,7 +104,7 @@ def test_a_slow_save_still_reaches_the_store(live, capsys):
 
     The real desk on the shared server: four saves "never reached the store" in render, while the same page on a
     quiet machine kept all 1,921 saves (and those four cards save at once alone). A save that reaches the store
-    within 30 seconds is a save; only a save that never comes is a problem."""
+    within 30 seconds is a save, not one that never came (a save over 5 s is named apart)."""
     from ghtr import desk
 
     folder = _built(live, capsys)
