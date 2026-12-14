@@ -271,9 +271,10 @@ def line_cards(line, hints, version_left, hint_model=None, region=None, variants
     cards = [{**answer, "id": f"{k}/{line['label']}"} for k in kinds]
     cut = {**common, "kind": "cutfix", "role": "cut", "id": f"cutfix/{line['label']}", "prefill": None, "hint": None,
            "mark": None, "action": None, "state_text": None, "region": None, "frame": None, "corners": None,
-           "no_region": None}
-    if region is not None:
-        cut.update(region=region_path(line["id"]), frame=region["frame"], corners=region["corners"])
+           "page_size": None, "no_region": None}
+    if region is not None:                 # page_size: drags are held on the page (release 39 fix)
+        cut.update(region=region_path(line["id"]), frame=region["frame"], corners=region["corners"],
+                   page_size=region.get("page_size"))
     else:
         cut["no_region"] = NO_REGION
     if line.get("turned"):
@@ -487,12 +488,16 @@ def cut_region(cfg, line, pages):
     if oldtest.frozen(line) and not (line.get("old_test") or {}).get("box"):
         return None                                   # a frozen crop with no box on its page
     outline = frame_corners(line, {"left": 0, "top": 0, "scale": 1.0})
-    data, frame = region_crop((pages / line["page_names"][0]).read_bytes(), outline)
+    page = (pages / line["page_names"][0]).read_bytes()
+    data, frame = region_crop(page, outline)
+    with Image.open(io.BytesIO(page)) as opened:
+        page_size = list(opened.size)
     with Image.open(io.BytesIO(data)) as opened:
         out = io.BytesIO()
         opened.convert("RGB").save(out, format="JPEG", quality=85)
     # the corners of the catalogue's current outline, whole page pixels (cuts.corners), as the box starts
-    return {"bytes": out.getvalue(), "frame": frame, "corners": corners(frame_corners(line, frame))}
+    return {"bytes": out.getvalue(), "frame": frame, "corners": corners(frame_corners(line, frame)),
+            "page_size": page_size}
 
 
 def pixels_sha(image):
@@ -1497,6 +1502,17 @@ def page_handle():
     return int(re.search(r"const HANDLE = (\d+);", text).group(1))
 
 
+def held_on_page(card, natural, point):
+    """A corner as the page holds it (cutBox's inside): on its region picture, and on the page widened only as far as
+    the card's stored corners already lie (release 39 fix: the picture reaches past the page, a pad)."""
+    x, y = on_picture(card["frame"], natural, point)
+    size = card.get("page_size")
+    if not size:
+        return [x, y]
+    xs, ys = [p[0] for p in card["corners"]], [p[1] for p in card["corners"]]
+    return [min(max(x, min(0, min(xs))), max(size[0], max(xs))), min(max(y, min(0, min(ys))), max(size[1], max(ys)))]
+
+
 def cut_shape(card, geometry=None):
     """A cut fix's shape for render's pointer sample: its status, where its first corner lies on the box (left or
     right, top or bottom of the middle), whether the box is turned (taller than wide); as drawn (`geometry`), whether
@@ -1826,7 +1842,7 @@ def interact(page, cards, kinds):
         expected = [[round(p[0]), round(p[1])] for p in card["corners"]]
         if pointer:
             moved = [card["corners"][0][0] + drag[0] * k, card["corners"][0][1] + drag[1] * k]
-            expected[0] = [round(v) for v in on_picture(card["frame"], geometry["natural"], moved)]
+            expected[0] = [round(v) for v in held_on_page(card, geometry["natural"], moved)]
             held += expected[0] != [round(v) for v in moved]       # a drag the picture's edge held (said in checked)
         shape = (isinstance(corners, list) and len(corners) == 4
                  and all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, int) for v in p) for p in corners))
@@ -1957,7 +1973,7 @@ def _outward_drag(page, card, kinds, rules, corners):
     out = [f"{card['id']}: {why}" for why in _check_save(card, kinds, rules, save, "Save cut")]
     per = geometry["natural"][0] / geometry["content"][2] / card["frame"]["scale"]   # page pixels per CSS pixel
     moved = [corners[0][0], corners[0][1] + (target - y) * per]
-    want = [round(v) for v in on_picture(card["frame"], geometry["natural"], moved)]
+    want = [round(v) for v in held_on_page(card, geometry["natural"], moved)]
     got = (save["fields"].get("corners") or [None])[0]
     if not isinstance(got, list) or any(abs(a - b) > 1 for a, b in zip(got, want)):
         out.append(f"{card['id']}: the outward drag past the picture's edge saved corner {got}, the picture holds it "

@@ -118,9 +118,21 @@ def test_missing_fix_picture_fails(sample_setup, home):
     from ghtr import catalogue
 
     add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docA/p1/l01", "2026-01-08T09:30:00Z",
-                                                         {"box": [700, 10, 800, 60]})], "outside")
+                                                         {"box": [100, 10, 100, 60]})], "empty")   # no width
     with pytest.raises(catalogue.BuildStopped, match=r"docA/p1/l01: the picture of its cut cannot be made"):
         _catalogue(sample_setup, home)
+
+
+def test_an_off_page_fix_is_named_not_a_stop(sample_setup, home):
+    """cuts-and-views: The owner's cut fix wins everywhere, and fails loudly
+    Known-bad: a fix with a corner off the page (release 39 fix: named in the build's conflicts, the line keeps its
+    cut; the rest of the catalogue builds)"""
+    add_saves(sample_setup["data_root"], home, "cuts", [("cutfix/docA/p1/l01", "2026-01-08T09:30:00Z",
+                                                         {"box": [700, 10, 800, 60]})], "outside")
+    cat = _catalogue(sample_setup, home)
+    line = _line(cat, "docA/p1/l01")
+    assert [c for c in cat.conflicts if c["line"] == "docA/p1/l01" and "off the page" in c["kind"]]
+    assert not str(next(c for c in line["cuts"] if c["cut"] == line["current_cut"])["by"]).startswith("ledger")
 
 
 # --- Old-cutter pictures ----------------------------------------------------------------------------------------------

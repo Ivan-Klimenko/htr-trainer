@@ -3,14 +3,11 @@ page held a corner on the picture, so the owner could save a corner off the page
 pixels and a catalogue build without geometry stopped. The card names its page's size; a corner is held on the page,
 widened only as far as the card's stored corners already lie; the pad is shaded and said; an off-page owner corner
 is a build check naming the line."""
-import pytest
-
 from test_desk_organize import _open_page
 from test_desk_production import made_live  # noqa: F401
 from test_desk_render_real import _page_data, _put_page_data
 from test_full_desk_page import _built, live  # noqa: F401
 
-X = pytest.mark.xfail(reason="tests-first: release 39 fix, drags stay on the page (2026-12-14)")
 
 
 def _padded(folder):
@@ -30,7 +27,6 @@ def _padded(folder):
     return card
 
 
-@X
 def test_the_card_names_its_page_and_shades_the_pad(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -49,7 +45,6 @@ def test_the_card_names_its_page_and_shades_the_pad(live, capsys):
         assert "outside the page" in page.inner_text(f"{sel} figcaption")
 
 
-@X
 def test_known_bad_a_drag_into_the_pad_is_held_on_the_page(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -78,7 +73,6 @@ def test_known_bad_a_drag_into_the_pad_is_held_on_the_page(live, capsys):
     assert all(abs(a - b) <= 1 for a, b in zip(corners[0], want)), (corners[0], want, f)
 
 
-@X
 def test_known_bad_step_buttons_stay_on_the_page(live, capsys):
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -98,7 +92,6 @@ def test_known_bad_step_buttons_stay_on_the_page(live, capsys):
     assert min(p[0] for p in corners) >= -1 and min(p[1] for p in corners) >= -1, corners
 
 
-@X
 def test_known_bad_an_off_page_owner_corner_is_named_not_a_stop():
     """desk: Render saves every card by its own button, the pointer on every card shape
 
@@ -117,7 +110,8 @@ def test_known_bad_an_off_page_owner_corner_is_named_not_a_stop():
     texts.apply_cut_fixes(line, lambda _line: (400, 300), conflicts)
     assert line["current_cut"] == "k-layout" and off.get("not_applied")
     assert [c["line"] for c in conflicts] == ["docZ/p1/l1"] and "off the page" in conflicts[0]["kind"]
-    near = {**off, "n": 8, "fields": {"corners": [[-5, 12], [300, 12], [300, 60], [-5, 60]], "on_cut": "k-layout"}}
+    near = {"n": 8, "kind": "cut fix", "utc": "2026-12-14T00:01:00+00:00", "key": "cutfix/docZ/p1/l1",
+            "fields": {"corners": [[-5, 12], [300, 12], [300, 60], [-5, 60]], "on_cut": "k-layout"}}
     line["saves"] = [near]
     conflicts = []
     texts.apply_cut_fixes(line, lambda _line: (400, 300), conflicts)

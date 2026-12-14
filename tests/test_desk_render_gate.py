@@ -174,9 +174,9 @@ def test_known_bad_a_page_that_lets_a_corner_off_its_picture(live, capsys):
 
     folder = _built(live, capsys)
     script = (folder / "desk.js").read_text(encoding="utf-8")
-    held = "return [Math.min(Math.max(p[0], f.left), right), Math.min(Math.max(p[1], f.top), bottom)];"
+    held = "const inside = (p) => {"
     assert script.count(held) == 1
-    (folder / "desk.js").write_text(script.replace(held, "return p;"), encoding="utf-8")
+    (folder / "desk.js").write_text(script.replace(held, held + " return p;"), encoding="utf-8")   # holds nothing
     result = desk.render(folder)
     assert any("outward drag" in p for p in result["problems"]), result["problems"][:5]
     assert result["checked"]["outward drags"] == 1

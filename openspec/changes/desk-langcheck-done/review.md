@@ -119,3 +119,33 @@ case. On the real pages, a pad appears only at a real page edge.
 What the server rebuild must show: `desk render` with no "off its picture" and no handle "covered" problems. Region
 pictures will be taller on wide lines, because the handle's margin on the narrowest phone grows with the picture's
 width.
+
+## Drags stay on the page (the coordinator's review of 936d703, 2026-12-14)
+
+MED: desk.js `inside()` held a corner on the region picture, which now reaches past the page (the grey pad). The owner
+could therefore save a corner off the page:
+- The caption "the red box is exactly what the model reads" was false in the pad, where the model sees repeated
+  edge pixels.
+- For a line with no geometry, `pictures.make` → `check_box` raised "outside the page", and the whole catalogue build
+  stopped.
+
+Tests first in 2f3c312 (tests/test_desk_page_bounds.py, xfail).
+
+| # | Finding | Fix | Planted fault caught by |
+|---|---|---|---|
+| 1 | A drag or step could leave the page | The cut fix card carries `page_size` (the page picture's own size, read in `cut_region`). `inside()` holds a corner on the picture and on the page [0, W] × [0, H], widened only as far as the card's stored corners already lie; the step buttons use the same `inside()`. Render's expectation (`held_on_page`) mirrors it. A build without `page_size` keeps the picture hold alone | page clamp dropped; no page size on the card: `test_known_bad_a_drag_into_the_pad_is_held_on_the_page` (a drag up and left into the pad saves the page's edge), `test_known_bad_step_buttons_stay_on_the_page` ("Top: Taller" and "Start: Longer" pressed 400 times). Render's outward-drag expectation without the page: `test_the_drag_goes_inwards_and_expects_the_pages_own_hold`, `test_render_acts_by_pointer_on_a_sample_and_checks_every_save` |
+| 2 | The pad looked like page | The part of the picture outside the page is shaded: an SVG path `.offpage`, black at 0.35, pointer-events none, under the box. The caption adds "The shaded part is outside the page; a corner stays on the page." | no shading: `test_the_card_names_its_page_and_shades_the_pad` |
+| 3 | An off-page owner corner stopped the whole catalogue build | `texts.apply_cut_fixes(line, page_size, conflicts)`: a fix in page pixels with a corner further off the page than the corners of the cut it was saved on (1 px tolerance) is not applied (`OFF_PAGE`). It is named in the build's conflicts ("owner cut fix off the page, not applied", line, ledger n), and the line keeps its cut. The old desk's units keep their own rule (`PAST_THE_PAGE`) | no check; the stored corners ignored: `test_known_bad_an_off_page_owner_corner_is_named_not_a_stop` (80 px past is named; as far as the stored corners is applied) |
+
+- Plants: 7. P6 (render's inward drag expecting only the picture hold) is not caught: an inward drag never reaches
+  the pad. The page hold is checked through the outward drag (P7, caught).
+- `test_known_bad_a_page_that_lets_a_corner_off_its_picture` now plants a page whose `inside()` holds nothing.
+- The real desk copy was built before `page_size`, so its page keeps the picture hold. The server rebuild gives
+  every cut fix card its page size.
+- `tests/test_cuts_views.py::test_missing_fix_picture_fails` used an off-page box ([700, 10, 800, 60]) as its
+  example of a picture the step cannot make. That box is now named, not a stop, so the test uses a box with no width
+  on the page, which still stops the build loudly. The off-page case is the new
+  `test_an_off_page_fix_is_named_not_a_stop`: the whole sample catalogue builds, the conflict names the line, and the
+  line keeps its layout cut.
+- The first commit attempt failed in the hook: `off_page` read the outline of a cut that has none (a frozen line's
+  cut). It now treats such a cut as having no stored corners.

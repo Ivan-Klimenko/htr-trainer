@@ -66,7 +66,24 @@ NOT_A_LINE_OF_THIS_BUILD = "saved, not applied: not a line of this build"
 NO_CORNERS = "a cut fix without its four corners"
 
 
-def apply_cut_fixes(line, page_size=None):
+OFF_PAGE = "a cut fix with a corner off the page, past where its cut's corners lay: not applied"
+
+
+def off_page(outline, line, on_cut, page_size):
+    """Whether an owner's fix (page pixels) puts a corner off the page further than the corners of the cut it was saved
+    on already lay (release 39 fix: the desk holds drags there; a corner past it would stop the pictures)."""
+    from .cuts import corners
+
+    w, h = page_size(line)
+    cut = next((c for c in line["cuts"] if c["cut"] == (on_cut or line["current_cut"])), None)
+    stored = corners(cut["outline"]) if cut and cut.get("outline") else []
+    xs, ys = [p[0] for p in stored], [p[1] for p in stored]
+    lo = [min([0] + xs), min([0] + ys)]
+    hi = [max([w] + xs), max([h] + ys)]
+    return any(not lo[0] - 1 <= x <= hi[0] + 1 or not lo[1] - 1 <= y <= hi[1] + 1 for x, y in corners(outline))
+
+
+def apply_cut_fixes(line, page_size=None, conflicts=None):
     fix_cuts = {}
     for save in line["saves"]:
         if save["kind"] != "cut fix":
@@ -79,6 +96,12 @@ def apply_cut_fixes(line, page_size=None):
             save["not_applied"] = NO_CORNERS
             continue
         outline, note = fix_outline(save, line, page_size)
+        if page_size is not None and note is None and off_page(outline, line, on_cut, page_size):
+            save["not_applied"] = OFF_PAGE              # a build check naming the line, never a stop
+            if conflicts is not None:
+                conflicts.append({"kind": "owner cut fix off the page, not applied", "line": line["label"],
+                                  "ledger": save["n"]})
+            continue
         cut = cut_id(outline)
         fix_cuts[save["n"]] = cut
         if cut not in {c["cut"] for c in line["cuts"]}:
@@ -326,7 +349,7 @@ def settle_texts(line, conflicts, page_size=None):
     """The line's saves in order, its cuts from the owner's fixes, its texts per cut; unknown flag values are
     conflicts."""
     line["saves"].sort(key=lambda s: (s["utc"], s["n"]))
-    fix_cuts = apply_cut_fixes(line, page_size)
+    fix_cuts = apply_cut_fixes(line, page_size, conflicts)
     assign_imported_cuts(line, fix_cuts, conflicts)
     resolve_texts(line, conflicts, fix_cuts)
     for value in sorted(flags(line) - set(FLAGS)):

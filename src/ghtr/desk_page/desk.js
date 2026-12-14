@@ -454,10 +454,21 @@
     fig.appendChild(el("figcaption", {}, "The line in its page: the red box is exactly what the model reads. Drag a " +
                                           "corner, or the middle of a side."));
     const toPicture = (p) => [(p[0] - f.left) * f.scale, (p[1] - f.top) * f.scale];
-    const inside = (p) => {                            // a corner stays on the region's picture, so on the page
-      if (!img.naturalWidth) return p;
-      const right = f.left + (img.naturalWidth - 1) / f.scale, bottom = f.top + (img.naturalHeight - 1) / f.scale;
-      return [Math.min(Math.max(p[0], f.left), right), Math.min(Math.max(p[1], f.top), bottom)];
+    // The region picture may reach past the page (a grey pad, release 39 fix): a corner stays on the picture and on the
+    // page, widened only as far as the card's stored corners already lie
+    const pageSize = card.page_size;
+    const lo = pageSize ? [Math.min(0, ...card.corners.map((p) => p[0])), Math.min(0, ...card.corners.map((p) => p[1]))]
+                        : null;
+    const hi = pageSize ? [Math.max(pageSize[0], ...card.corners.map((p) => p[0])),
+                           Math.max(pageSize[1], ...card.corners.map((p) => p[1]))] : null;
+    const inside = (p) => {
+      let q = p;
+      if (img.naturalWidth) {
+        const right = f.left + (img.naturalWidth - 1) / f.scale, bottom = f.top + (img.naturalHeight - 1) / f.scale;
+        q = [Math.min(Math.max(q[0], f.left), right), Math.min(Math.max(q[1], f.top), bottom)];
+      }
+      if (lo) q = [Math.min(Math.max(q[0], lo[0]), hi[0]), Math.min(Math.max(q[1], lo[1]), hi[1])];
+      return q;
     };
     const perCss = () => {                             // picture pixels per CSS pixel, as shown now (the region has no
       const shown = img.getBoundingClientRect().width;  // border: its box is its picture, finding 4)
@@ -478,7 +489,25 @@
         handles[side].setAttribute("r", r * 0.8);
       }
     }
-    const shown = () => { svg.setAttribute("viewBox", "0 0 " + img.naturalWidth + " " + img.naturalHeight); draw(); };
+    const caption = fig.querySelector("figcaption");
+    const shadePad = () => {                           // the part of the picture outside the page, shaded and said
+      if (!pageSize || svg.querySelector(".offpage")) return;
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const a = toPicture([0, 0]), b = toPicture(pageSize);
+      const x0 = Math.max(0, a[0]), y0 = Math.max(0, a[1]), x1 = Math.min(w, b[0]), y1 = Math.min(h, b[1]);
+      if (x0 <= 0 && y0 <= 0 && x1 >= w && y1 >= h) return;
+      const pad = document.createElementNS(SVG, "path");
+      pad.setAttribute("class", "offpage");
+      pad.setAttribute("fill-rule", "evenodd");
+      pad.setAttribute("fill", "rgb(0,0,0)");
+      pad.setAttribute("fill-opacity", "0.35");
+      pad.setAttribute("pointer-events", "none");
+      pad.setAttribute("d", "M0 0H" + w + "V" + h + "H0Z M" + x0 + " " + y0 + "H" + x1 + "V" + y1 + "H" + x0 + "Z");
+      svg.insertBefore(pad, outline);
+      caption.textContent += " The shaded part is outside the page; a corner stays on the page.";
+    };
+    const shown = () => { svg.setAttribute("viewBox", "0 0 " + img.naturalWidth + " " + img.naturalHeight); shadePad();
+                          draw(); };
     if (img.complete && img.naturalWidth) shown();
     img.addEventListener("load", shown);
     window.addEventListener("resize", draw);
