@@ -144,11 +144,15 @@ each task, a walk step's kind, section, prefill or none, language check or none,
 first variant card with every candidate and "Neither is right". Every other card SHALL be saved by its own button
 inside the page and checked the same way; before each such press, the button (and each field filled) SHALL be shown,
 in the window, under no other element at its centre, not pointer-events:none and not disabled (or read-only); a card
-whose button is not so is named. A batch SHALL stop after 3 missed saves and say so. The drag SHALL move the first
+whose button is not so is named. Every owner control of every card (each pick button and "Neither is right", each kind's buttons, "Use proposed", the
+⁇ button, the cut fix's step buttons, its handles (centred on its picture) and fields; Edit on the Done side) SHALL be
+checked the same way without pressing, and SHALL be on the card; a control at under 0.1 opacity is not visible. A
+batch SHALL stop after 3 missed saves and say so. The drag SHALL move the first
 corner towards the box's middle, expect the corner the page holds on its picture, and measure the handle again after
 the save; the first drag of a render is followed by one drag outwards past the picture's edge, whose saved corner
 must be held on the picture. A save SHALL be waited for 30 seconds; every save's latency is recorded and a save over
-5 s listed in render.json. Every line's sheet box SHALL be pixel-checked once (the frames whole in the window pictured
+5 s listed in render.json and named as a problem. A render with cut fixes on page regions and no outward drag is a
+problem. Every line's sheet box SHALL be pixel-checked once (the frames whole in the window pictured
 in one shot, below the page's sticky bars), the document cards' pictures on the first 3 cards of each picture count;
 on every card each picture's box SHALL be its line's box and its picture its box's sheet, and every frame's shape is
 checked. A variant card with no pick button in the walk is a problem, never skipped. render.json SHALL record the
@@ -164,11 +168,18 @@ seconds of the cards, the walk and the pictures.
   `test_card_shapes_tell_thin_edge_held_and_language_check_apart`,
   `test_known_bad_a_batch_of_missed_saves_stops_and_slow_saves_are_listed`, `test_a_save_over_five_seconds_is_listed`,
   `test_known_bad_a_page_that_lets_a_corner_off_its_picture`, `test_known_bad_a_document_picture_of_another_line_or_sheet`,
-  `test_known_bad_a_variant_card_with_no_candidate_button_in_the_walk`.
+  `test_known_bad_a_variant_card_with_no_candidate_button_in_the_walk`, `test_known_bad_every_control_of_every_card_is_checked`,
+  `test_known_bad_a_control_gone_and_a_hidden_edit_on_the_done_side`, `test_known_bad_a_save_over_five_seconds_is_a_problem`,
+  `test_known_bad_no_outward_drag_is_a_problem`.
 
 #### Scenario: Known-bad: a button outside the pointer sample that cannot be pressed
 - **WHEN** a Save button on a card past the pointer sample of its shape is hidden, pointer-events:none or covered
 - **THEN** render names the card and why its button is not clickable
+
+#### Scenario: Known-bad: a control render does not press, hidden or covered
+- **WHEN** an overlay covers a cut fix's picture, or a second pick, "Neither is right" or "No text on this picture" is
+  hidden on a card outside the pointer sample
+- **THEN** render names the card and the control
 
 ## RENAMED Requirements
 - FROM: `### Requirement: Render drags every box and taps every variant`

@@ -26,3 +26,10 @@
 - [x] Code: the clickability check before every press in the page and by the pointer; walk plan by shape; shape keys;
       the miss cap and latency; the drag re-measured; document pictures by line and sheet; the requirement renamed.
 - [x] Plants (21, all caught), suite, guard, push; the Mac render of the real desk copy (problems, seconds).
+
+## Re-review of 9d4dcf1 (2026-12-14): render checks every control
+- [ ] Tests first (tests/test_desk_render_controls.py, xfail): every control of every card checked without pressing
+      (overlay over a cut picture, step button, second pick, "Neither is right", "No text" on an in-page walked card,
+      ⁇ at opacity 0.05, "Use proposed", "Old style"), a control gone, Edit hidden on the Done side; a save over 5 s
+      a problem; no outward drag a problem.
+- [ ] Code, plants, suite, guard, push; the Mac render of the real desk copy.

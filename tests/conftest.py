@@ -150,7 +150,7 @@ BROWSER_FILES = {"test_browser_temp_root.py", "test_desk.py", "test_desk_product
                  "test_desk_scope.py", "test_official_read_kinds.py", "test_rehearse.py", "test_release.py",
                  "test_real_shaped_ids.py", "test_full_desk_page.py", "test_desk_real_desk.py",
                  "test_desk_question_marks.py", "test_desk_organize.py", "test_desk_round_room.py",
-                 "test_desk_langcheck_done.py", "test_desk_render_real.py", "test_desk_render_gate.py"}
+                 "test_desk_langcheck_done.py", "test_desk_render_real.py", "test_desk_render_gate.py", "test_desk_render_controls.py"}
 BROWSER_STARTS = [0]
 
 
