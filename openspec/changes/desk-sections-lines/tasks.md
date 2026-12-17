@@ -1,0 +1,8 @@
+# Tasks: desk-sections-lines (release 40)
+
+- [x] Proposal (owner's request 2026-12-17, told back in chat; records/owner_words/2026-12-17-desk-sections-lines.txt).
+- [x] Delta requirements.
+- [ ] Tests first: the section label, per-section counts, the line row (marks, current, tap opens, All side), the All
+      side (counts, order, done view, save opens next), render's checks; each with a planted fault.
+- [ ] Code: the page (label, counts, line row, All side), render's checks.
+- [ ] Independent review; full suite; push; release.
