@@ -18,7 +18,8 @@ from test_full_desk_page import CAPTURE, PHONE, _built, _cards, _synced, live  #
 
 TASK_KINDS = {"read": ("read", "recheck", "testread"), "cut": ("cutfix",), "document": ("document",),
               "choice": ("choice",), "messages": ("msg",)}
-COUNT_FROM, COUNT_TO = "const OPEN_ONLY = '[data-status=\"open\"]';", "const OPEN_ONLY = '';"
+COUNT_FROM = "n.dataset.task === task && nav.onSide(n, side) && nav.found(n)"         # release 40: count by the side
+COUNT_TO = "n.dataset.task === task && (nav.onSide(n, side) || isDone(n)) && nav.found(n)"
 NEXT_FROM, NEXT_TO = "nav.finished(node);", ""
 KEY_FROM, KEY_TO = 'key: (button.card || card.card) + "/" + card.about', 'key: card.kind + "/" + card.about'
 

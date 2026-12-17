@@ -6,13 +6,11 @@ with not yet labeled - we have this interface with buttons for row number and si
 The planted desk (test_full_desk_page) has Training lines docA with three done and two waiting reading cards, so one
 group holds both kinds of line.
 """
-import pytest
 
 from test_desk_organize import _finish, _open_page, _visible_cards
 from test_desk_production import _desk, made_live  # noqa: F401
 from test_full_desk_page import _built, _cards, live  # noqa: F401
 
-X = pytest.mark.xfail(reason="tests-first: release 40, desk sections and lines (2026-12-17)", strict=True)
 LABEL_FROM = 'node.appendChild(el("p", { "class": "section-label", "data-section": card.section || "" }, card.section));'
 MARK_FROM = 'if (isDone(nodes[id])) b.dataset.labelled = "1";'
 ALL_COUNT_FROM = 'return side === "all" ? node.dataset.status !== "message" : '
@@ -54,7 +52,6 @@ def _line_order(data, task):
 
 # --- The section on every card ------------------------------------------------------------------------------------------
 
-@X
 def test_every_card_shows_its_section(live, capsys):
     """desk: Every card shows its section"""
     folder = _built(live, capsys)
@@ -70,7 +67,6 @@ def test_every_card_shows_its_section(live, capsys):
     assert first and set(first) == {"section-label"}                                  # the label comes first
 
 
-@X
 def test_task_buttons_count_each_section(live, capsys):
     """desk: Every card shows its section"""
     folder = _built(live, capsys)
@@ -90,7 +86,6 @@ def test_task_buttons_count_each_section(live, capsys):
     assert narrowed.strip() == ""                                    # under one section the button's count says it
 
 
-@X
 def test_known_bad_a_card_without_its_section(live, capsys):
     """desk: Every card shows its section
 
@@ -107,7 +102,6 @@ def test_known_bad_a_card_without_its_section(live, capsys):
 
 # --- The document's lines as numbered buttons -----------------------------------------------------------------------------
 
-@X
 def test_the_line_row_marks_each_line_of_the_document(live, capsys):
     """desk: The document's lines as numbered buttons"""
     folder = _built(live, capsys)
@@ -127,7 +121,6 @@ def test_the_line_row_marks_each_line_of_the_document(live, capsys):
         assert _line_row(page) == []
 
 
-@X
 def test_a_line_button_opens_that_card(live, capsys):
     """desk: The document's lines as numbered buttons"""
     folder = _built(live, capsys)
@@ -149,7 +142,6 @@ def test_a_line_button_opens_that_card(live, capsys):
         assert page.evaluate("window.__saves.length") == 0                           # nothing written
 
 
-@X
 def test_known_bad_a_line_row_without_its_marks(live, capsys):
     """desk: The document's lines as numbered buttons
 
@@ -166,7 +158,6 @@ def test_known_bad_a_line_row_without_its_marks(live, capsys):
 
 # --- The All side --------------------------------------------------------------------------------------------------------
 
-@X
 def test_the_all_side_counts_and_lists_every_card(live, capsys):
     """desk: The All side"""
     folder = _built(live, capsys)
@@ -195,7 +186,6 @@ def test_the_all_side_counts_and_lists_every_card(live, capsys):
                 assert page.is_visible(f'{sel} input[name="text"]') and not page.is_visible(f"{sel} .done-view")
 
 
-@X
 def test_a_save_on_the_all_side_opens_the_next_waiting(live, capsys):
     """desk: The All side"""
     folder = _built(live, capsys)
@@ -214,7 +204,6 @@ def test_a_save_on_the_all_side_opens_the_next_waiting(live, capsys):
         assert _visible_cards(page) == [waiting[1]]
 
 
-@X
 def test_known_bad_an_all_side_that_counts_waiting_only(live, capsys):
     """desk: The All side
 

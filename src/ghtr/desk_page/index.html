@@ -109,6 +109,29 @@ background:var(--bg)}
 #desk[data-side="done"] .card[data-status="done"]:not([data-editing]) .candidates .act,
 #desk[data-side="done"] .card[data-status="check"]:not([data-editing]) .candidates .act{display:none}
 .saved-text mark{background:#ffe08a;color:inherit;border-radius:2px}
+#desk[data-side="all"] .card[data-status="done"] .done-view,
+#desk[data-side="all"] .card[data-status="check"] .done-view{display:block}
+#desk[data-side="all"] .card[data-status="done"]:not([data-editing]) form,
+#desk[data-side="all"] .card[data-status="check"]:not([data-editing]) form,
+#desk[data-side="all"] .card[data-status="done"]:not([data-editing]) .candidates .act,
+#desk[data-side="all"] .card[data-status="check"]:not([data-editing]) .candidates .act{display:none}
+/* release 40: the section on every card, counts per section, the document's lines, the All side */
+.section-label{display:inline-block;margin:0 0 6px;padding:2px 10px;border-radius:999px;font-size:.85rem;font-weight:700;
+border:1px solid currentColor;color:var(--muted);background:var(--bg)}
+.section-label[data-section="Training lines"]{color:#2f6fbf;background:rgba(47,111,191,.12)}
+.section-label[data-section="Validation lines"]{color:#a8650f;background:rgba(168,101,15,.13)}
+.section-label[data-section="Modern test"]{color:#8a4fc0;background:rgba(138,79,192,.13)}
+.section-label[data-section="Documents"]{color:#2f8a55;background:rgba(47,138,85,.13)}
+@media (prefers-color-scheme: dark){.section-label[data-section="Training lines"]{color:#7fb2f0}
+.section-label[data-section="Validation lines"]{color:#e8b066}.section-label[data-section="Modern test"]{color:#c59af0}
+.section-label[data-section="Documents"]{color:#7fd29a}}
+.task .label{display:flex;flex-direction:column;min-width:0}
+.per-section{font-size:.85rem;color:var(--muted);font-weight:400}
+.lines{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.lines-title{color:var(--muted);font-size:.9rem;margin-right:2px}
+.lines button.line{min-width:44px;font-variant-numeric:tabular-nums}
+.lines button[data-labelled]{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.lines button[aria-current="true"]{outline:3px solid var(--accent);outline-offset:1px;font-weight:700}
 </style></head>
 <body><p id="store-state" class="store-state" data-state="connecting">Connecting to the store…</p>
 <main id="desk"></main>

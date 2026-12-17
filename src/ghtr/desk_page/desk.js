@@ -13,6 +13,9 @@
 // proposal and "Use proposed"; a reading save says which text it started from (started_from); one switch, Waiting /
 // Done, over the same tasks and views (#side=done), Done newest save first with the saved text, its time, the letters
 // changed from the hint and Edit; a search box on both sides.
+// Release 40 (the owner, 2026-12-17): every card names its section at its top, and each task button its count per
+// section; above the shown card a row of numbered buttons, one per line of its document (✓ when labelled) that opens
+// a line; a third side, All, shows a task's waiting and labelled cards together in line order (#side=all).
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
@@ -157,19 +160,39 @@
   // --- Parts and tallies ----------------------------------------------------------------------------------------------
   const PART_TITLES = { open: "To do", done: "Done", messages: "Messages" };
   const parts = {};
+  const slots = [];                             // the All side's list: each card moved there leaves a slot behind
+  function gather(ids) {
+    restore();
+    const list = parts.all.querySelector(".cards");
+    for (const id of ids) {
+      const node = nodes[id];
+      const slot = document.createComment("");
+      node.parentNode.insertBefore(slot, node);
+      slots.push([slot, node]);
+      list.appendChild(node);
+    }
+  }
+  function restore() {                          // every card back in its own part, where it was built
+    while (slots.length) {
+      const [slot, node] = slots.pop();
+      slot.parentNode.replaceChild(node, slot);
+    }
+  }
+  function moveTo(node, list) {                // a card on the All side's list stays there: its slot moves (release 40)
+    const entry = slots.find((e) => e[1] === node);
+    list.insertBefore(entry ? entry[0] : node, list.firstChild);
+  }
 
   function moveToDone(node) {
     node.dataset.status = "done";
-    const list = parts.done.querySelector(".cards");
-    list.insertBefore(node, list.firstChild);
+    moveTo(node, parts.done.querySelector(".cards"));
     tally();
   }
 
   function moveToOpen(node) {
     if (node.dataset.status === "open") return;
     node.dataset.status = "open";
-    const list = parts.open.querySelector(".cards");
-    list.insertBefore(node, list.firstChild);
+    moveTo(node, parts.open.querySelector(".cards"));
     tally();
   }
 
@@ -621,6 +644,9 @@
                   origin: card.prefill && card.prefill.source !== "owner" ? "hint" : "typed" };
     node._inputs = inputs;
     node._ctx = ctx;
+    if (card.status !== "message" && card.section) {
+      node.appendChild(el("p", { "class": "section-label", "data-section": card.section || "" }, card.section));
+    }
     node.appendChild(el("h3", { tabindex: "-1" }, card.title));
     node.appendChild(el("p", { "class": "place" }, placeText(card)));
     node.appendChild(el("p", { "class": "ask" }, kind.ask));
@@ -741,10 +767,9 @@
   }
 
   // --- Tasks, sections, one card at a time (release 37); Waiting / Done and the search (release 39) -------------------
-  const OPEN_ONLY = '[data-status="open"]';
   const TASKS = data.tasks || [];               // [task, words on its button, its card kinds]
   const SECTIONS = data.sections || [];         // the sections with cards, in the page's order (Messages apart)
-  const SIDES = [["waiting", "Waiting"], ["done", "Done"]];
+  const SIDES = [["waiting", "Waiting"], ["done", "Done"], ["all", "All"]];
   const nodes = {};                             // card id -> its node
   const inSection = (node, section) => section === "All" || node.dataset.section === section;
   const isDone = (node) => node.dataset.status === "done" || node.dataset.status === "check";
@@ -752,19 +777,41 @@
   const address = () => new URLSearchParams(location.hash.replace(/^#/, "")).toString();
   const savedAt = (id) => (nodes[id] && nodes[id]._saved && nodes[id]._saved.at) || "";
   const newestFirst = (a, b) => (savedAt(b.id) > savedAt(a.id)) - (savedAt(b.id) < savedAt(a.id));
+  const byId = Object.fromEntries(data.cards.map((c) => [c.id, c]));
+  const LINE_RANK = (() => {                    // line order (release 40): section in the page's order, then the
+    const first = {}, rank = {};                // document as the build first lists it, then the chip
+    data.cards.forEach((c) => { const g = c.section + "\u0000" + c.group; if (!(g in first)) first[g] = Object.keys(first).length; });
+    const key = (c) => [SECTIONS.indexOf(c.section), first[c.section + "\u0000" + c.group], Number(c.chip) || 0];
+    const sorted = data.cards.slice().sort((a, b) => {
+      const x = key(a), y = key(b);
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    });
+    sorted.forEach((c, i) => { rank[c.id] = i; });
+    return rank;
+  })();
+  const inLineOrder = (a, b) => LINE_RANK[a.id] - LINE_RANK[b.id];
+
   const nav = {
     ready: false, view: "home", side: "waiting", task: null, section: "All", list: false, query: "", queue: [],
     index: 0,
     found(node) {                               // the section and the search (as typed, never case-mapped)
       return inSection(node, nav.section) && (!nav.query || (node.dataset.search || "").includes(nav.query));
     },
-    onSide(node, side) {
-      return (side || nav.side) === "done" ? isDone(node) : node.dataset.status === "open";
+    onSide(node, which) {
+      const side = which || nav.side;
+      return side === "all" ? node.dataset.status !== "message" : side === "done" ? isDone(node) : node.dataset.status === "open";
     },
     count(task, side) {                         // the task's cards on a side, as they stand on the page now
-      const done = (side || nav.side) === "done";
-      return [...document.querySelectorAll(".card" + (done ? "" : OPEN_ONLY) + '[data-task="' + task + '"]')]
-        .filter((n) => (!done || isDone(n)) && nav.found(n)).length;
+      return Object.values(nodes).filter((n) => n.dataset.task === task && nav.onSide(n, side) && nav.found(n)).length;
+    },
+    perSection(task) {                          // release 40: the task's count in each section on this side
+      const out = [];
+      for (const section of SECTIONS) {
+        const n = Object.values(nodes).filter((node) => node.dataset.task === task && node.dataset.section === section &&
+          nav.onSide(node) && (!nav.query || (node.dataset.search || "").includes(nav.query))).length;
+        if (n) out.push(section + " " + n);
+      }
+      return out.join(" · ");
     },
     sideCount(side) {
       return Object.values(nodes).filter((n) => n.dataset.status !== "message" && nav.onSide(n, side) && nav.found(n))
@@ -797,7 +844,11 @@
         const live = messages || n > 0;           // a task with none on this side shows 0 and is not a button
         const item = el(live ? "button" : "span", live ? { type: "button", "class": "task" } : { "class": "task none" });
         item.dataset.task = task;
-        item.appendChild(el("span", { "class": "words" }, words));
+        const label = el("span", { "class": "label" });
+        label.appendChild(el("span", { "class": "words" }, words));
+        const per = messages || nav.section !== "All" ? "" : nav.perSection(task);
+        if (per) label.appendChild(el("span", { "class": "per-section" }, per));
+        item.appendChild(label);
         if (!messages) item.appendChild(el("span", { "class": "n" }, String(n)));
         if (live) item.addEventListener("click", () => nav.go({ view: "task", task: task, list: false }));
         tasks.appendChild(item);
@@ -807,6 +858,10 @@
       const kinds = taskOf(nav.task)[2];        // → group → chip), Done newest save first
       const queue = data.cards.filter((c) => kinds.includes(c.kind) && nodes[c.id] &&
         (nav.task === "messages" || nav.onSide(nodes[c.id])) && nav.found(nodes[c.id]));
+      if (nav.side === "all") {                 // release 40: waiting and labelled together, in line order
+        queue.sort(inLineOrder);
+        gather(queue.map((c) => c.id));
+      } else restore();
       if (nav.side === "done") {
         queue.sort(newestFirst);
         const list = parts.done.querySelector(".cards");    // the list view shows the page's order: newest first too
@@ -818,7 +873,7 @@
     },
     current() { return nav.queue[nav.index]; },
     finished(node) {                            // a save finished this card: open the task's next open card (after
-      if (nav.view !== "task" || nav.side !== "waiting" || nav.list || node.dataset.card !== nav.current()) return;
+      if (nav.view !== "task" || nav.side === "done" || nav.list || node.dataset.card !== nav.current()) return;
       const open = (i) => nodes[nav.queue[i]].dataset.status === "open";            // the last, a skipped one)
       let next = nav.index + 1;
       while (next < nav.queue.length && !open(next)) next += 1;
@@ -837,6 +892,40 @@
       if (by > 0 && i >= nav.queue.length) i = nav.queue.findIndex((id, k) => k !== nav.index && nav.isOpen(k));
       return i >= 0 && i < nav.queue.length ? i : null;
     },
+    jump(id) {                                  // release 40: a line button opens its card (on All if not on this side)
+      let i = nav.queue.indexOf(id);
+      if (i < 0 && nav.side !== "all") {
+        nav.go({ side: "all" });
+        i = nav.queue.indexOf(id);
+      }
+      if (i < 0) return;
+      nav.index = i;
+      nav.show();
+      nav.focus();
+    },
+    lines() {                                   // release 40: the shown card's document, one button per line
+      const row = document.getElementById("lines");
+      row.textContent = "";
+      const single = nav.view === "task" && !nav.list && nav.task !== "messages";
+      const shown = single ? byId[nav.current()] : null;
+      const kinds = taskOf(nav.task)[2];
+      const ids = !shown ? [] : data.cards.filter((c) => nodes[c.id] && kinds.includes(c.kind) &&
+          c.status !== "message" && c.section === shown.section && c.group === shown.group &&
+          inSection(nodes[c.id], nav.section))
+        .sort((a, b) => (Number(a.chip) || 0) - (Number(b.chip) || 0)).map((c) => c.id);
+      row.hidden = ids.length < 2;
+      if (row.hidden) return;
+      row.appendChild(el("span", { "class": "lines-title" }, shown.group + ":"));
+      for (const id of ids) {
+        const b = el("button", { type: "button", "class": "small line", "data-line": id }, String(byId[id].chip));
+        if (isDone(nodes[id])) b.dataset.labelled = "1";
+        if (b.dataset.labelled) b.appendChild(document.createTextNode(" ✓"));
+        b.setAttribute("aria-label", "Line " + byId[id].chip + (b.dataset.labelled ? ", labelled" : ", waiting"));
+        if (id === shown.id) b.setAttribute("aria-current", "true");
+        b.addEventListener("click", () => nav.jump(id));
+        row.appendChild(b);
+      }
+    },
     step(by) {                                  // ‹ / Skip ›: another card of the task, nothing saved
       const i = nav.target(by);
       if (i === null) return;
@@ -854,6 +943,7 @@
       const view = nav.view, single = view === "task" && !nav.list && nav.task !== "messages";
       root.dataset.view = view;
       root.dataset.side = view === "all" ? "" : nav.side;
+      if (!(view === "task" && nav.side === "all")) restore();
       document.getElementById("home").hidden = view !== "home";
       document.getElementById("bar").hidden = view !== "task";
       document.getElementById("find").hidden = view === "all";
@@ -863,7 +953,7 @@
       for (const [id, node] of Object.entries(nodes)) {
         node.hidden = !(view === "all" || (view === "task" && (single ? id === nav.current() : queued.has(id))));
       }
-      const words = taskOf(nav.task)[1] + (nav.side === "done" ? " · Done" : "");
+      const words = taskOf(nav.task)[1] + (nav.side === "done" ? " · Done" : nav.side === "all" ? " · All" : "");
       document.getElementById("task-title").textContent = words + (nav.section === "All" ? "" : " · " + nav.section);
       const position = document.getElementById("position");
       position.hidden = !(single && nav.current());
@@ -879,10 +969,11 @@
       end.hidden = !(single && !nav.current());
       end.textContent = nav.side === "done" ? "No more done cards in this task. Tap ‹ Tasks for the others."
         : "All done in this task. Tap ‹ Tasks for the others.";
+      nav.lines();
       if (view === "home") nav.home();
     },
     hash() {
-      const view = nav.view, side = nav.side === "done" ? { side: "done" } : {};
+      const view = nav.view, side = nav.side === "waiting" ? {} : { side: nav.side };
       const p = view === "task"
         ? Object.assign({ task: nav.task, section: nav.section }, side, nav.list ? { list: "1" } : {})
         : view === "home" ? Object.assign(nav.section === "All" ? {} : { section: nav.section }, side)
@@ -902,7 +993,8 @@
     fromAddress() {                             // the view the page address names (a reload keeps the choice)
       const p = new URLSearchParams(location.hash.replace(/^#/, ""));
       const section = SECTIONS.includes(p.get("section")) ? p.get("section") : "All";
-      const side = p.get("side") === "done" || p.get("view") === "done" ? "done" : "waiting";   // #view=done: before 39
+      const side = p.get("side") === "done" || p.get("view") === "done" ? "done"     // #view=done: before 39
+        : p.get("side") === "all" ? "all" : "waiting";
       const task = p.get("task");
       if (task && TASKS.some((t) => t[0] === task)) {
         return { view: "task", task: task, section: section, side: side, list: p.get("list") === "1" };
@@ -951,6 +1043,8 @@
   listSwitch.addEventListener("click", () => nav.go({ list: !nav.list }));
   bar.appendChild(listSwitch);
   root.appendChild(bar);
+  root.appendChild(el("div", { id: "lines", "class": "lines", role: "group", "aria-label": "The document's lines",
+                               hidden: "" }));
   root.appendChild(el("p", { id: "end", "class": "end" }, "All done in this task. Tap ‹ Tasks for the others."));
   const head = el("div", { id: "all-head" });
   const tallies = el("div", { id: "tally", "class": "tally" });
@@ -970,6 +1064,9 @@
     parts[part] = section;
     root.appendChild(section);
   }
+  parts.all = el("section", { "class": "part", "data-part": "all" });   // the All side's list (release 40): no heading
+  parts.all.appendChild(el("div", { "class": "cards" }));
+  root.appendChild(parts.all);
   for (const card of data.cards) {
     const node = render(card);
     if (node) {

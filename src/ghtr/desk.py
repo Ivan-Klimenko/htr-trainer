@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
+from urllib.parse import urlencode
 
 from . import ledger, oldtest, release, routing, testset
 from .named_desk import NAMED_BUDGET  # noqa: F401  (the desk for named lines: its default budget)
@@ -1028,6 +1029,7 @@ FOUND = """els => els.map(e => ({id: e.dataset.card, text: e.innerText,
   pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length,
   ask: e.querySelector('.ask') ? e.querySelector('.ask').innerText.trim() : '',
   place: e.querySelector('.place') ? e.querySelector('.place').innerText : '',
+  section: e.querySelector('.section-label') ? e.querySelector('.section-label').innerText.trim() : null,
   unlabelled: [...e.querySelectorAll('input, textarea, select')].filter(f => {
     const l = f.id && document.querySelector('label[for="' + f.id + '"]');
     return !(l && l.innerText.trim()); }).map(f => f.name || f.tagName.toLowerCase()),
@@ -1397,6 +1399,8 @@ def page_checks(card, found, version):
     out += [f"a button without its plain words ({label})" for label in found["wordless"]]
     if card.get("chip") and f"chip {card['chip']} as of v{version}" not in found["place"]:
         out.append("does not show its place")
+    if card.get("section") and card.get("status") != "message" and found.get("section") != card["section"]:
+        out.append("does not show its section")          # release 40
     hint = card.get("hint") or {}
     if hint.get("text") and "hint by " not in found["text"]:
         out.append("does not show who made its hint")
@@ -2075,6 +2079,7 @@ def walk_tasks(b, url, page_cards, rules):
     page.goto(url)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
     problems += done_order(page, cards, tasks)
+    problems += all_side(page, cards, tasks, page_cards.get("sections", []))
     sections = ["All", *page_cards.get("sections", [])]
     for section in sections:
         page.click(f"#home [data-section={json.dumps(section)}]")
@@ -2298,6 +2303,81 @@ def done_order(page, cards, tasks):
                 break
         page.click("#back")
     page.click('#sides [data-side="waiting"]')
+    return problems
+
+
+def line_order(cards, sections):
+    """Release 40: the All side's order: section in the page's order, then the document as the build first lists it,
+    then the chip."""
+    first = {}
+    for c in cards:
+        first.setdefault((c.get("section"), c.get("group")), len(first))
+    rank = {s: i for i, s in enumerate(sections)}
+    return sorted(cards, key=lambda c: (rank.get(c.get("section"), len(rank)), first[(c.get("section"), c.get("group"))],
+                                        int(c.get("chip") or 0)))
+
+
+LINE_ROW = """() => [...document.querySelectorAll('#lines button[data-line]')].filter(e => e.offsetParent !== null)
+  .map(e => [e.dataset.line, e.dataset.labelled === '1', e.innerText.includes('\u2713'),
+             e.getAttribute('aria-current') === 'true'])"""
+SHOWN = """() => [...document.querySelectorAll('.card')].filter(e => e.offsetParent !== null).map(e => e.dataset.card)"""
+
+
+def _go(page, address, card_id=None):
+    """The view a page address names, by the address (the browser's own way back and forward); waits for its first
+    card, or for the home screen."""
+    page.evaluate("h => { location.hash = h; }", address)
+    if card_id is None:
+        page.wait_for_selector("#home:not([hidden])", timeout=10000)
+    else:
+        page.wait_for_function(f"() => JSON.stringify(({SHOWN})()) === {json.dumps(json.dumps([card_id]))}",
+                               timeout=10000)
+
+
+def all_side(page, cards, tasks, sections):
+    """Release 40: on the All side each task counts all its cards; in each task the first document (in line order)
+    with two or more of its cards shows one line button per card, in chip order, "✓" on each labelled one, the shown
+    card as the current one, and a labelled line's button opens it with its saved view. The page is put back on the
+    Waiting side's home."""
+    problems = []
+    rendered = set(page.evaluate("[...document.querySelectorAll('.card')].map(e => e.dataset.card)"))
+    cards = [c for c in cards if c["id"] in rendered]      # a card the page cannot render is named by the card checks
+    page.click('#sides [data-side="all"]')
+    shown = _shown_counts(page)
+    for task in tasks:
+        want = sum(1 for c in cards if c["task"] == task and c.get("status") != "message")
+        n = shown.get(task, [None, None])[1]
+        if n != want:
+            problems.append(f"All, task {task}: the page counts {n}, the build has {want} cards")
+    for task in tasks:
+        mine = line_order([c for c in cards if c["task"] == task and c.get("status") != "message"], sections)
+        for section in sections:
+            here = [c for c in mine if c["section"] == section]
+            if not here:
+                continue
+            group = sorted((c for c in here if c.get("group") == here[0].get("group")), key=lambda c: int(c["chip"]))
+            if len(group) < 2:
+                continue
+            try:
+                _go(page, "side=all&" + urlencode({"task": task, "section": section}), here[0]["id"])
+            except Exception:
+                problems.append(f"task {task}: the All side in section {section} does not open on {here[0]['id']}")
+                break
+            labelled = [c.get("status") in ("done", "check") for c in group]
+            want = [[c["id"], m, m, c["id"] == here[0]["id"]] for c, m in zip(group, labelled)]
+            got = page.evaluate(LINE_ROW)
+            if got != want:
+                problems.append(f"task {task}: the line row on {here[0]['id']} shows {got}, the build gives {want}")
+                break
+            done = next((c for c, m in zip(group, labelled) if m and c["id"] != here[0]["id"]), None)
+            if done:
+                page.click(f'#lines button[data-line={json.dumps(done["id"])}]')
+                sel = _selector(done["id"])
+                if page.evaluate(SHOWN) != [done["id"]] or not page.is_visible(f"{sel} .done-view"):
+                    problems.append(f"task {task}: the line button of {done['id']} does not open it with its saved "
+                                    "text")
+            break
+    _go(page, "")
     return problems
 
 

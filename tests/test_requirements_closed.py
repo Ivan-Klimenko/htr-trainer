@@ -18,10 +18,8 @@ SPECS = ROOT / "openspec" / "changes" / "initial-requirements" / "specs"
 # Left for the round after the named-desk hints (2026-12-03, research): a "maybe: X" hint where exactly one in-lexicon
 # candidate fits a differing place.
 BUILDING = {"test_adapter.py": "answer-position loss: waits for the GPU measurement (0.2.20)", "test_cut_marks.py": "cut marks (card A, 2026-12-02)",
-            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)",
-            "test_desk_sections_lines.py": "release 40, desk sections and lines (2026-12-17)"}    # tests-first files of the step in progress
-LATER = {("desk", "Every card shows its section"): "release 40", ("desk", "The document's lines as numbered buttons"):
-         "release 40", ("desk", "The All side"): "release 40"}    # later steps' requirements, each with its step, until its test arrives
+            "test_own_rule_read.py": "own-rule read at read time (2026-12-02)"}    # tests-first files of the step in progress
+LATER = {}    # later steps' requirements, each with its step, until its test arrives
 
 
 def requirements():
