@@ -16,10 +16,12 @@ rule: never wait on a question).
    do (Modern test, Training lines, Validation lines, Other scripts (kept, not scored), Documents). On the home screen
    each task button also shows its count per section on the chosen side when the section filter is All (for example
    "Training lines 176 · Validation lines 144").
-2. **The document's lines as numbered buttons.** Above the card in the one-at-a-time view, a row of buttons, one per
-   card of the same task, section filter and group (the document), numbered by the card's chip, in chip order:
-   "✓" on a labelled one (done or a cut check), plain on one still waiting, the shown one marked as the current. Tapping
-   one opens that card; a card not on the chosen side opens on the All side. A group with one card shows no row.
+2. **The lines as numbered buttons.** Above the card in the one-at-a-time view, a strip of buttons, one per card of the
+   same task in the shown card's section, in line order, numbered 1 to N: "✓" on a labelled one (done or a cut check),
+   plain on one still waiting, the shown one marked as the current and scrolled into view; about three rows high, it
+   scrolls inside itself. Tapping one opens that card; a card not on the chosen side opens on the All side. (First
+   drafted per document; on the real desk 191 of 299 documents have one reading card, so it follows the old desk's
+   numbered set instead.)
 3. **An All side.** The switch becomes Waiting / Done / All. All shows every card of a task (waiting and labelled), in
    line order (section, then document, then chip), with the same task buttons, sections, one-at-a-time and list views; a labelled card shows its
    saved text and Edit as on the Done side, a waiting one its form. The side is kept in the address (`#side=all`). A

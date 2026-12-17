@@ -1029,7 +1029,8 @@ FOUND = """els => els.map(e => ({id: e.dataset.card, text: e.innerText,
   pressed: e.querySelectorAll('[aria-pressed=true],[checked]').length,
   ask: e.querySelector('.ask') ? e.querySelector('.ask').innerText.trim() : '',
   place: e.querySelector('.place') ? e.querySelector('.place').innerText : '',
-  section: e.querySelector('.section-label') ? e.querySelector('.section-label').innerText.trim() : null,
+  section: e.firstElementChild && e.firstElementChild.classList.contains('section-label') &&
+    getComputedStyle(e.firstElementChild).display !== 'none' ? e.firstElementChild.textContent.trim() : null,
   unlabelled: [...e.querySelectorAll('input, textarea, select')].filter(f => {
     const l = f.id && document.querySelector('label[for="' + f.id + '"]');
     return !(l && l.innerText.trim()); }).map(f => f.name || f.tagName.toLowerCase()),
@@ -2079,7 +2080,8 @@ def walk_tasks(b, url, page_cards, rules):
     page.goto(url)
     page.wait_for_function("window.__deskReady === true", timeout=30000)
     problems += done_order(page, cards, tasks)
-    problems += all_side(page, cards, tasks, page_cards.get("sections", []))
+    found_all, strips = all_side(page, cards, tasks, page_cards.get("sections", []))
+    problems += found_all
     sections = ["All", *page_cards.get("sections", [])]
     for section in sections:
         page.click(f"#home [data-section={json.dumps(section)}]")
@@ -2134,7 +2136,8 @@ def walk_tasks(b, url, page_cards, rules):
         page.click("#back")
     latency = page.evaluate("window.__latency")
     context.close()
-    return {"sections": len(sections), "walked": walked, "walked by pointer": by_pointer, "walk shapes": shapes,
+    return {"sections": len(sections), "line strips checked": strips, "walked": walked, "walked by pointer": by_pointer,
+            "walk shapes": shapes,
             "skipped": skipped_all, "save latency": latency}, problems
 
 
@@ -2307,18 +2310,21 @@ def done_order(page, cards, tasks):
 
 
 def line_order(cards, sections):
-    """Release 40: the All side's order: section in the page's order, then the document as the build first lists it,
-    then the chip."""
-    first = {}
-    for c in cards:
-        first.setdefault((c.get("section"), c.get("group")), len(first))
+    """Release 40: the All side's order, the page's: section in the page's order, then the group (document) by name,
+    then the chip (as place_cards numbers chips; never by status, review M2)."""
     rank = {s: i for i, s in enumerate(sections)}
-    return sorted(cards, key=lambda c: (rank.get(c.get("section"), len(rank)), first[(c.get("section"), c.get("group"))],
+    return sorted(cards, key=lambda c: (rank.get(c.get("section"), len(rank)), str(c.get("group")),
                                         int(c.get("chip") or 0)))
 
 
+def strip_marks(card):
+    """The mark a line button carries: "1" (✓) a done card, "check" (·) a cut check nobody saved, "" waiting."""
+    return {"done": "1", "check": "check"}.get(card.get("status"), "")
+
+
 LINE_ROW = """() => [...document.querySelectorAll('#lines button[data-line]')].filter(e => e.offsetParent !== null)
-  .map(e => [e.dataset.line, e.dataset.labelled === '1', e.innerText.includes('\u2713'),
+  .map(e => [e.dataset.line, e.firstChild.textContent.trim(), e.dataset.labelled || '',
+             e.innerText.includes('\u2713') ? '1' : e.innerText.includes('\u00b7') ? 'check' : '',
              e.getAttribute('aria-current') === 'true'])"""
 SHOWN = """() => [...document.querySelectorAll('.card')].filter(e => e.offsetParent !== null).map(e => e.dataset.card)"""
 
@@ -2335,10 +2341,10 @@ def _go(page, address, card_id=None):
 
 
 def all_side(page, cards, tasks, sections):
-    """Release 40: on the All side each task counts all its cards; in each task the first document (in line order)
-    with two or more of its cards shows one line button per card, in chip order, "✓" on each labelled one, the shown
-    card as the current one, and a labelled line's button opens it with its saved view. The page is put back on the
-    Waiting side's home."""
+    """Release 40: on the All side each task counts all its cards; in each task the first section with two or more of
+    its cards shows one numbered line button per card, in line order, "✓" on each labelled one, the shown card as the
+    current one, and a labelled line's button opens it with its saved view. The page is put back on the Waiting side's
+    home. -> (problems, the number of line strips checked)."""
     problems = []
     rendered = set(page.evaluate("[...document.querySelectorAll('.card')].map(e => e.dataset.card)"))
     cards = [c for c in cards if c["id"] in rendered]      # a card the page cannot render is named by the card checks
@@ -2349,36 +2355,47 @@ def all_side(page, cards, tasks, sections):
         n = shown.get(task, [None, None])[1]
         if n != want:
             problems.append(f"All, task {task}: the page counts {n}, the build has {want} cards")
+    strips = 0
     for task in tasks:
         mine = line_order([c for c in cards if c["task"] == task and c.get("status") != "message"], sections)
         for section in sections:
             here = [c for c in mine if c["section"] == section]
-            if not here:
+            if len(here) < 2:
                 continue
-            group = sorted((c for c in here if c.get("group") == here[0].get("group")), key=lambda c: int(c["chip"]))
-            if len(group) < 2:
-                continue
-            try:
-                _go(page, "side=all&" + urlencode({"task": task, "section": section}), here[0]["id"])
-            except Exception:
-                problems.append(f"task {task}: the All side in section {section} does not open on {here[0]['id']}")
-                break
-            labelled = [c.get("status") in ("done", "check") for c in group]
-            want = [[c["id"], m, m, c["id"] == here[0]["id"]] for c, m in zip(group, labelled)]
-            got = page.evaluate(LINE_ROW)
-            if got != want:
-                problems.append(f"task {task}: the line row on {here[0]['id']} shows {got}, the build gives {want}")
-                break
-            done = next((c for c, m in zip(group, labelled) if m and c["id"] != here[0]["id"]), None)
-            if done:
-                page.click(f'#lines button[data-line={json.dumps(done["id"])}]')
-                sel = _selector(done["id"])
-                if page.evaluate(SHOWN) != [done["id"]] or not page.is_visible(f"{sel} .done-view"):
-                    problems.append(f"task {task}: the line button of {done['id']} does not open it with its saved "
-                                    "text")
+            strips += 1
+            for side, first in (("all", here[0]), ("waiting", next((c for c in cards if c["task"] == task and
+                                                                     c["section"] == section and
+                                                                     c.get("status") == "open"), None))):
+                if first is None:
+                    continue
+                address = ("side=all&" if side == "all" else "") + urlencode({"task": task, "section": section})
+                try:
+                    _go(page, address, first["id"])
+                except Exception:
+                    problems.append(f"task {task}: the {side} side in section {section} does not open on {first['id']}")
+                    break
+                want = [[c["id"], str(i + 1), strip_marks(c), strip_marks(c), c["id"] == first["id"]]
+                        for i, c in enumerate(here)]
+                got = page.evaluate(LINE_ROW)
+                if got != want:
+                    bad = next(i for i, (a, b) in enumerate(zip(got + [None] * len(want), want)) if a != b)
+                    problems.append(f"task {task}: the line strip on {first['id']} ({side}) shows {got[bad:bad + 3]}, "
+                                    f"the build gives {want[bad:bad + 3]}")
+                    break
+                done = next((c for c in here if c.get("status") == "done" and c["id"] != first["id"]), None)
+                if done:                          # a labelled line opens, on the All side when not on this one
+                    page.click(f'#lines button[data-line={json.dumps(done["id"])}]')
+                    sel = _selector(done["id"])
+                    if (page.evaluate(SHOWN) != [done["id"]] or not page.is_visible(f"{sel} .done-view")
+                            or "side=all" not in page.evaluate("location.hash")):
+                        problems.append(f"task {task}: the line button of {done['id']} ({side}) does not open it on "
+                                        "the All side with its saved text")
             break
+    if not strips and any(len([c for c in cards if c["task"] == t and c["section"] == s]) > 1
+                          for t in tasks for s in sections):
+        problems.append("no line strip was checked")
     _go(page, "")
-    return problems
+    return problems, strips
 
 
 def _reading_button(kinds, card):

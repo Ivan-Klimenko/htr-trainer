@@ -14,8 +14,8 @@
 // Done, over the same tasks and views (#side=done), Done newest save first with the saved text, its time, the letters
 // changed from the hint and Edit; a search box on both sides.
 // Release 40 (the owner, 2026-12-17): every card names its section at its top, and each task button its count per
-// section; above the shown card a row of numbered buttons, one per line of its document (✓ when labelled) that opens
-// a line; a third side, All, shows a task's waiting and labelled cards together in line order (#side=all).
+// section; above the shown card a strip of numbered buttons, one per line of the task in its section (✓ when
+// labelled) that opens a line; a third side, All, shows a task's waiting and labelled cards together in line order (#side=all).
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("desk-data").textContent);
@@ -197,6 +197,7 @@
   }
 
   function tally() {
+    if (nav.ready && nav.view === "task") nav.lines();              // review L4: the strip's marks follow each save
     const count = (status) => document.querySelectorAll('.card[data-status="' + status + '"]').length;
     for (const status of ["open", "done", "check"]) {
       const n = document.querySelector('#tally [data-tally="' + status + '"] .n');
@@ -607,7 +608,7 @@
       one.appendChild(el("p", { "class": "muted" }, "reading " + c.name + (c.by ? ", by " + c.by : "")));
       let pick = null;
       const row = actionRow(per.label + " " + c.name, per.says, async () => {
-        if (root.dataset.side === "done" && isDone(node) && !node.dataset.editing) return;   // inert until Edit
+        if (["done", "all"].includes(root.dataset.side) && isDone(node) && !node.dataset.editing) return;   // inert until Edit
         ctx.choice = c.name;
         if (await save(card, per, ctx, node)) {          // pressed only once the store kept the pick (finding 3)
           for (const b of picks) b.setAttribute("aria-pressed", String(b === pick));
@@ -779,12 +780,11 @@
   const newestFirst = (a, b) => (savedAt(b.id) > savedAt(a.id)) - (savedAt(b.id) < savedAt(a.id));
   const byId = Object.fromEntries(data.cards.map((c) => [c.id, c]));
   const LINE_RANK = (() => {                    // line order (release 40): section in the page's order, then the
-    const first = {}, rank = {};                // document as the build first lists it, then the chip
-    data.cards.forEach((c) => { const g = c.section + "\u0000" + c.group; if (!(g in first)) first[g] = Object.keys(first).length; });
-    const key = (c) => [SECTIONS.indexOf(c.section), first[c.section + "\u0000" + c.group], Number(c.chip) || 0];
+    const rank = {};                            // group (document) by name, then the chip, as the build numbers chips
+    const key = (c) => [SECTIONS.indexOf(c.section), String(c.group), Number(c.chip) || 0];
     const sorted = data.cards.slice().sort((a, b) => {
       const x = key(a), y = key(b);
-      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+      return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || x[2] - y[2];
     });
     sorted.forEach((c, i) => { rank[c.id] = i; });
     return rank;
@@ -894,7 +894,7 @@
     },
     jump(id) {                                  // release 40: a line button opens its card (on All if not on this side)
       let i = nav.queue.indexOf(id);
-      if (i < 0 && nav.side !== "all") {
+      if (i < 0 && nav.side !== "all" && nodes[id] && nav.found(nodes[id])) {     // review M1: a failed tap changes nothing
         nav.go({ side: "all" });
         i = nav.queue.indexOf(id);
       }
@@ -903,28 +903,39 @@
       nav.show();
       nav.focus();
     },
-    lines() {                                   // release 40: the shown card's document, one button per line
+    lines() {                                   // release 40: the task's lines in the shown card's section, 1..N
       const row = document.getElementById("lines");
       row.textContent = "";
       const single = nav.view === "task" && !nav.list && nav.task !== "messages";
       const shown = single ? byId[nav.current()] : null;
       const kinds = taskOf(nav.task)[2];
+      const section = !shown ? null : nav.section === "All" ? shown.section : nav.section;
       const ids = !shown ? [] : data.cards.filter((c) => nodes[c.id] && kinds.includes(c.kind) &&
-          c.status !== "message" && c.section === shown.section && c.group === shown.group &&
-          inSection(nodes[c.id], nav.section))
-        .sort((a, b) => (Number(a.chip) || 0) - (Number(b.chip) || 0)).map((c) => c.id);
+          c.status !== "message" && c.section === section && (!nav.query ||
+          (nodes[c.id].dataset.search || "").includes(nav.query))).sort(inLineOrder).map((c) => c.id);
       row.hidden = ids.length < 2;
       if (row.hidden) return;
-      row.appendChild(el("span", { "class": "lines-title" }, shown.group + ":"));
-      for (const id of ids) {
-        const b = el("button", { type: "button", "class": "small line", "data-line": id }, String(byId[id].chip));
+      const labelled = ids.filter((id) => nodes[id].dataset.status === "done").length;
+      const checks = ids.filter((id) => nodes[id].dataset.status === "check").length;
+      row.appendChild(el("p", { "class": "lines-title" }, section + " · " + labelled + " ✓ of " + ids.length +
+                         (checks ? ", " + checks + " · (a check only if the box looks wrong)" : "") +
+                         " (✓ labelled; tap a number to open it)"));
+      const strip = el("div", { "class": "strip" });
+      let current = null;
+      ids.forEach((id, i) => {
+        const b = el("button", { type: "button", "class": "small line", "data-line": id }, String(i + 1));
         if (isDone(nodes[id])) b.dataset.labelled = "1";
-        if (b.dataset.labelled) b.appendChild(document.createTextNode(" ✓"));
-        b.setAttribute("aria-label", "Line " + byId[id].chip + (b.dataset.labelled ? ", labelled" : ", waiting"));
-        if (id === shown.id) b.setAttribute("aria-current", "true");
+        if (b.dataset.labelled && nodes[id].dataset.status === "check") b.dataset.labelled = "check";   // review L3
+        const mark = { "1": " ✓", check: " ·" }[b.dataset.labelled] || "";
+        if (mark) b.appendChild(document.createTextNode(mark));
+        b.setAttribute("aria-label", "Line " + (i + 1) + ", " + byId[id].title + ({ "1": ", labelled",
+          check: ", a check only if the box looks wrong" }[b.dataset.labelled] || ", waiting"));
+        if (id === shown.id) { b.setAttribute("aria-current", "true"); current = b; }
         b.addEventListener("click", () => nav.jump(id));
-        row.appendChild(b);
-      }
+        strip.appendChild(b);
+      });
+      row.appendChild(strip);
+      if (current) strip.scrollTop = current.offsetTop - (strip.clientHeight - current.offsetHeight) / 2;   // its own box
     },
     step(by) {                                  // ‹ / Skip ›: another card of the task, nothing saved
       const i = nav.target(by);
@@ -1043,7 +1054,7 @@
   listSwitch.addEventListener("click", () => nav.go({ list: !nav.list }));
   bar.appendChild(listSwitch);
   root.appendChild(bar);
-  root.appendChild(el("div", { id: "lines", "class": "lines", role: "group", "aria-label": "The document's lines",
+  root.appendChild(el("div", { id: "lines", "class": "lines", role: "group", "aria-label": "The lines of this section",
                                hidden: "" }));
   root.appendChild(el("p", { id: "end", "class": "end" }, "All done in this task. Tap ‹ Tasks for the others."));
   const head = el("div", { id: "all-head" });

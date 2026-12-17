@@ -127,10 +127,13 @@ border:1px solid currentColor;color:var(--muted);background:var(--bg)}
 .section-label[data-section="Documents"]{color:#7fd29a}}
 .task .label{display:flex;flex-direction:column;min-width:0}
 .per-section{font-size:.85rem;color:var(--muted);font-weight:400}
-.lines{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
-.lines-title{color:var(--muted);font-size:.9rem;margin-right:2px}
-.lines button.line{min-width:44px;font-variant-numeric:tabular-nums}
-.lines button[data-labelled]{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.lines{margin:6px 0}
+.lines-title{color:var(--muted);font-size:.9rem;margin:0 0 4px}
+.lines .strip{display:flex;flex-wrap:wrap;gap:6px;max-height:148px;overflow-y:auto;position:relative;padding:3px;
+border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.lines button.line{min-width:48px;min-height:44px;font-variant-numeric:tabular-nums}
+.lines button[data-labelled="1"]{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.lines button[data-labelled="check"]{color:var(--muted);border-style:dashed}
 .lines button[aria-current="true"]{outline:3px solid var(--accent);outline-offset:1px;font-weight:700}
 </style></head>
 <body><p id="store-state" class="store-state" data-state="connecting">Connecting to the store…</p>
